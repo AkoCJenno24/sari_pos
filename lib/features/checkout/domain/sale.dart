@@ -3,6 +3,8 @@ import 'quick_sale.dart';
 
 typedef Product = ({String name, int price});
 
+enum PaymentMethod { cash, gcash, maya }
+
 class Sale {
   Sale._(
     this.items,
@@ -10,8 +12,11 @@ class Sale {
     this.total,
     this.cash,
     this.exact,
-    this.completed,
-  );
+    this.completed, {
+    this.method = PaymentMethod.cash,
+    this.reference = '',
+    this.walletVerified = false,
+  });
   Sale.empty() : this._(const {}, const {}, 0, '', false, false);
 
   final Map<Product, int> items;
@@ -20,14 +25,26 @@ class Sale {
   final String cash;
   final bool exact;
   final bool completed;
+  final PaymentMethod method;
+  final String reference;
+  final bool walletVerified;
 
   bool get isEmpty => items.isEmpty && quickItems.isEmpty;
+  bool get isWallet => method != PaymentMethod.cash;
   int get count =>
       items.values.fold(0, (sum, q) => sum + q) +
       quickItems.values.fold(0, (sum, q) => sum + q);
-  int? get received => parseCash(cash);
-  int? get balance => received == null ? null : received! - total;
-  bool get canConfirm => !completed && !isEmpty && (balance ?? -1) >= 0;
+  int? get received => isWallet ? total : parseCash(cash);
+  int? get balance => isWallet
+      ? 0
+      : received == null
+      ? null
+      : received! - total;
+  bool get canConfirm {
+    if (completed || isEmpty) return false;
+    if (isWallet) return walletVerified;
+    return (balance ?? -1) >= 0;
+  }
 
   Sale adjust(Product product, {bool remove = false}) {
     final q = items[product] ?? 0;
@@ -45,6 +62,9 @@ class Sale {
       '',
       false,
       false,
+      method: method,
+      reference: reference,
+      walletVerified: false,
     );
   }
 
@@ -69,14 +89,91 @@ class Sale {
       '',
       false,
       false,
+      method: method,
+      reference: reference,
+      walletVerified: false,
     );
   }
 
-  Sale enter(String value) =>
-      completed ? this : Sale._(items, quickItems, total, value, false, false);
+  Sale selectMethod(PaymentMethod next) => completed
+      ? this
+      : Sale._(
+          items,
+          quickItems,
+          total,
+          '',
+          false,
+          false,
+          method: next,
+          reference: next == PaymentMethod.cash ? '' : reference,
+          walletVerified: false,
+        );
+
+  Sale setReference(String value) => completed
+      ? this
+      : Sale._(
+          items,
+          quickItems,
+          total,
+          cash,
+          exact,
+          false,
+          method: method,
+          reference: value,
+          walletVerified: walletVerified,
+        );
+
+  Sale setWalletVerified(bool value) => completed
+      ? this
+      : Sale._(
+          items,
+          quickItems,
+          total,
+          cash,
+          exact,
+          false,
+          method: method,
+          reference: reference,
+          walletVerified: value,
+        );
+
+  Sale enter(String value) => completed
+      ? this
+      : Sale._(
+          items,
+          quickItems,
+          total,
+          value,
+          false,
+          false,
+          method: method,
+          reference: reference,
+          walletVerified: walletVerified,
+        );
   Sale exactAmount() => completed
       ? this
-      : Sale._(items, quickItems, total, decimalAmount(total), true, false);
-  Sale confirm() =>
-      canConfirm ? Sale._(items, quickItems, total, cash, exact, true) : this;
+      : Sale._(
+          items,
+          quickItems,
+          total,
+          decimalAmount(total),
+          true,
+          false,
+          method: method,
+          reference: reference,
+          walletVerified: walletVerified,
+        );
+  Sale confirm() => canConfirm
+      ? Sale._(
+          items,
+          quickItems,
+          total,
+          cash,
+          exact,
+          true,
+          method: method,
+          reference: reference,
+          walletVerified: walletVerified,
+        )
+      : this;
 }

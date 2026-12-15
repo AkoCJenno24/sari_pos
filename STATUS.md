@@ -1,10 +1,18 @@
 # Project status
 
-Current phase | POS-007 (Checkout polish & full acceptance coverage) implemented for internal review. Android SDK/NDK/JDK set up and release APK installed on physical itel S688LN; owner device feedback pending.
-Next | Commit POS-007, optionally install updated APK onto itel S688LN, or proceed to POS-008 (Wallet entries: GCash & Maya).
+Current phase | POS-008 (Wallet entries: GCash & Maya) implemented — Increment 1 (POS-003–POS-008: Sell offline) complete for internal review.
+Next | Commit POS-008, optionally rebuild & install the updated APK on your itel S688LN to test POS-003–POS-008 together offline, or proceed to Increment 2: POS-009 (Tingi & purchasing) and POS-010 (Stock adjustments).
 POS-001 owner acceptance | Approved 15 December 2026.
 POS-002 owner acceptance | Pending.
-POS-003 / POS-004 / POS-005 / POS-006 / POS-007 owner acceptance | Pending.
+POS-003 – POS-008 owner acceptance | Pending.
+
+## 2026-12-15 | POS-008 Wallet entries (GCash & Maya)
+
+- Extended [sale.dart](lib/features/checkout/domain/sale.dart) and [checkout.dart](lib/features/checkout/application/checkout.dart) with single-select `PaymentMethod` (`cash`, `gcash`, `maya`), optional `reference`, and explicit `walletVerified` confirmation (invalidated automatically when cart or method changes; one immediate method per sale).
+- Upgraded [schema.drift](lib/infrastructure/database/schema.drift) and [database.dart](lib/infrastructure/database/database.dart) to version 4 with transactional `v1/v2/v3 -> v4` migration: `payments` now supports `cash`, `gcash`, and `maya` with nullable non-blank `reference`, `verified_by_owner = 1`, and `change_given = 0` for digital receipts, and `dailySalesSummary` tracks `cash_applied`, `gcash_total`, and `maya_total` separately.
+- Updated [local_sales.dart](lib/infrastructure/database/local_sales.dart), [daily_summary.dart](lib/features/dashboard/domain/daily_summary.dart), [payment.dart](lib/features/checkout/presentation/payment.dart), [receipt.dart](lib/features/checkout/presentation/receipt.dart), and [dashboard.dart](lib/features/dashboard/dashboard.dart): GCash/Maya prompt the owner to verify transfer before confirming, support optional reference numbers, display separate digital totals with no wallet balances and zero drawer cash movement, and preserve the compact 320 × 568 cash layout without scrolling.
+- Formatted all 31 Dart files, ran `flutter analyze` with no issues, and passed all 41 tests across [money_test.dart](test/core/money_test.dart), [product_test.dart](test/features/product_test.dart), [checkout_test.dart](test/features/checkout_test.dart), [local_sales_test.dart](test/database/local_sales_test.dart), and [widget_test.dart](test/widget_test.dart) (including the ₱150 GCash without ref + ₱60 Maya with ref scenario from `TASKS.md`).
+- Partial wallet + utang split remains wired to arrive with customer accounts in POS-011/POS-012. Physical device test feedback from `itel_S688LN` remains pending.
 
 ## 2026-12-15 | POS-007 Checkout & Android toolchain setup
 

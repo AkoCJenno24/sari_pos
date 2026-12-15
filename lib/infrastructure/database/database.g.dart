@@ -2952,7 +2952,8 @@ class Payments extends Table with TableInfo<Payments, Payment> {
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL CHECK (method = \'cash\')',
+    $customConstraints:
+        'NOT NULL CHECK (method IN (\'cash\', \'gcash\', \'maya\'))',
   );
   static const VerificationMeta _receivedMeta = const VerificationMeta(
     'received',
@@ -2987,6 +2988,31 @@ class Payments extends Table with TableInfo<Payments, Payment> {
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL CHECK (change_given >= 0 AND received = applied + change_given)',
   );
+  static const VerificationMeta _referenceMeta = const VerificationMeta(
+    'reference',
+  );
+  late final GeneratedColumn<String> reference = GeneratedColumn<String>(
+    'reference',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints:
+        'CHECK (reference IS NULL OR length(trim(reference)) > 0)',
+  );
+  static const VerificationMeta _verifiedByOwnerMeta = const VerificationMeta(
+    'verifiedByOwner',
+  );
+  late final GeneratedColumn<int> verifiedByOwner = GeneratedColumn<int>(
+    'verified_by_owner',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    $customConstraints:
+        'NOT NULL DEFAULT 0 CHECK (verified_by_owner IN (0, 1))',
+    defaultValue: const CustomExpression('0'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2994,6 +3020,8 @@ class Payments extends Table with TableInfo<Payments, Payment> {
     received,
     applied,
     changeGiven,
+    reference,
+    verifiedByOwner,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3047,6 +3075,21 @@ class Payments extends Table with TableInfo<Payments, Payment> {
     } else if (isInserting) {
       context.missing(_changeGivenMeta);
     }
+    if (data.containsKey('reference')) {
+      context.handle(
+        _referenceMeta,
+        reference.isAcceptableOrUnknown(data['reference']!, _referenceMeta),
+      );
+    }
+    if (data.containsKey('verified_by_owner')) {
+      context.handle(
+        _verifiedByOwnerMeta,
+        verifiedByOwner.isAcceptableOrUnknown(
+          data['verified_by_owner']!,
+          _verifiedByOwnerMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3076,6 +3119,14 @@ class Payments extends Table with TableInfo<Payments, Payment> {
         DriftSqlType.int,
         data['${effectivePrefix}change_given'],
       )!,
+      reference: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reference'],
+      ),
+      verifiedByOwner: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}verified_by_owner'],
+      )!,
     );
   }
 
@@ -3086,6 +3137,7 @@ class Payments extends Table with TableInfo<Payments, Payment> {
 
   @override
   List<String> get customConstraints => const [
+    'CHECK ((method = \'cash\' AND reference IS NULL) OR (method IN (\'gcash\', \'maya\') AND verified_by_owner = 1 AND change_given = 0))',
     'FOREIGN KEY (id, applied) REFERENCES sales(id, total)',
   ];
   @override
@@ -3098,12 +3150,16 @@ class Payment extends DataClass implements Insertable<Payment> {
   final int received;
   final int applied;
   final int changeGiven;
+  final String? reference;
+  final int verifiedByOwner;
   const Payment({
     required this.id,
     required this.method,
     required this.received,
     required this.applied,
     required this.changeGiven,
+    this.reference,
+    required this.verifiedByOwner,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3113,6 +3169,10 @@ class Payment extends DataClass implements Insertable<Payment> {
     map['received'] = Variable<int>(received);
     map['applied'] = Variable<int>(applied);
     map['change_given'] = Variable<int>(changeGiven);
+    if (!nullToAbsent || reference != null) {
+      map['reference'] = Variable<String>(reference);
+    }
+    map['verified_by_owner'] = Variable<int>(verifiedByOwner);
     return map;
   }
 
@@ -3123,6 +3183,10 @@ class Payment extends DataClass implements Insertable<Payment> {
       received: Value(received),
       applied: Value(applied),
       changeGiven: Value(changeGiven),
+      reference: reference == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reference),
+      verifiedByOwner: Value(verifiedByOwner),
     );
   }
 
@@ -3137,6 +3201,8 @@ class Payment extends DataClass implements Insertable<Payment> {
       received: serializer.fromJson<int>(json['received']),
       applied: serializer.fromJson<int>(json['applied']),
       changeGiven: serializer.fromJson<int>(json['change_given']),
+      reference: serializer.fromJson<String?>(json['reference']),
+      verifiedByOwner: serializer.fromJson<int>(json['verified_by_owner']),
     );
   }
   @override
@@ -3148,6 +3214,8 @@ class Payment extends DataClass implements Insertable<Payment> {
       'received': serializer.toJson<int>(received),
       'applied': serializer.toJson<int>(applied),
       'change_given': serializer.toJson<int>(changeGiven),
+      'reference': serializer.toJson<String?>(reference),
+      'verified_by_owner': serializer.toJson<int>(verifiedByOwner),
     };
   }
 
@@ -3157,12 +3225,16 @@ class Payment extends DataClass implements Insertable<Payment> {
     int? received,
     int? applied,
     int? changeGiven,
+    Value<String?> reference = const Value.absent(),
+    int? verifiedByOwner,
   }) => Payment(
     id: id ?? this.id,
     method: method ?? this.method,
     received: received ?? this.received,
     applied: applied ?? this.applied,
     changeGiven: changeGiven ?? this.changeGiven,
+    reference: reference.present ? reference.value : this.reference,
+    verifiedByOwner: verifiedByOwner ?? this.verifiedByOwner,
   );
   Payment copyWithCompanion(PaymentsCompanion data) {
     return Payment(
@@ -3173,6 +3245,10 @@ class Payment extends DataClass implements Insertable<Payment> {
       changeGiven: data.changeGiven.present
           ? data.changeGiven.value
           : this.changeGiven,
+      reference: data.reference.present ? data.reference.value : this.reference,
+      verifiedByOwner: data.verifiedByOwner.present
+          ? data.verifiedByOwner.value
+          : this.verifiedByOwner,
     );
   }
 
@@ -3183,13 +3259,23 @@ class Payment extends DataClass implements Insertable<Payment> {
           ..write('method: $method, ')
           ..write('received: $received, ')
           ..write('applied: $applied, ')
-          ..write('changeGiven: $changeGiven')
+          ..write('changeGiven: $changeGiven, ')
+          ..write('reference: $reference, ')
+          ..write('verifiedByOwner: $verifiedByOwner')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, method, received, applied, changeGiven);
+  int get hashCode => Object.hash(
+    id,
+    method,
+    received,
+    applied,
+    changeGiven,
+    reference,
+    verifiedByOwner,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3198,7 +3284,9 @@ class Payment extends DataClass implements Insertable<Payment> {
           other.method == this.method &&
           other.received == this.received &&
           other.applied == this.applied &&
-          other.changeGiven == this.changeGiven);
+          other.changeGiven == this.changeGiven &&
+          other.reference == this.reference &&
+          other.verifiedByOwner == this.verifiedByOwner);
 }
 
 class PaymentsCompanion extends UpdateCompanion<Payment> {
@@ -3207,6 +3295,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
   final Value<int> received;
   final Value<int> applied;
   final Value<int> changeGiven;
+  final Value<String?> reference;
+  final Value<int> verifiedByOwner;
   final Value<int> rowid;
   const PaymentsCompanion({
     this.id = const Value.absent(),
@@ -3214,6 +3304,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     this.received = const Value.absent(),
     this.applied = const Value.absent(),
     this.changeGiven = const Value.absent(),
+    this.reference = const Value.absent(),
+    this.verifiedByOwner = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PaymentsCompanion.insert({
@@ -3222,6 +3314,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     required int received,
     required int applied,
     required int changeGiven,
+    this.reference = const Value.absent(),
+    this.verifiedByOwner = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        method = Value(method),
@@ -3234,6 +3328,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Expression<int>? received,
     Expression<int>? applied,
     Expression<int>? changeGiven,
+    Expression<String>? reference,
+    Expression<int>? verifiedByOwner,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3242,6 +3338,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       if (received != null) 'received': received,
       if (applied != null) 'applied': applied,
       if (changeGiven != null) 'change_given': changeGiven,
+      if (reference != null) 'reference': reference,
+      if (verifiedByOwner != null) 'verified_by_owner': verifiedByOwner,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3252,6 +3350,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Value<int>? received,
     Value<int>? applied,
     Value<int>? changeGiven,
+    Value<String?>? reference,
+    Value<int>? verifiedByOwner,
     Value<int>? rowid,
   }) {
     return PaymentsCompanion(
@@ -3260,6 +3360,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       received: received ?? this.received,
       applied: applied ?? this.applied,
       changeGiven: changeGiven ?? this.changeGiven,
+      reference: reference ?? this.reference,
+      verifiedByOwner: verifiedByOwner ?? this.verifiedByOwner,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3282,6 +3384,12 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     if (changeGiven.present) {
       map['change_given'] = Variable<int>(changeGiven.value);
     }
+    if (reference.present) {
+      map['reference'] = Variable<String>(reference.value);
+    }
+    if (verifiedByOwner.present) {
+      map['verified_by_owner'] = Variable<int>(verifiedByOwner.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3296,6 +3404,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
           ..write('received: $received, ')
           ..write('applied: $applied, ')
           ..write('changeGiven: $changeGiven, ')
+          ..write('reference: $reference, ')
+          ..write('verifiedByOwner: $verifiedByOwner, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3818,7 +3928,7 @@ abstract class _$StoreDatabase extends GeneratedDatabase {
 
   Selectable<DailySalesSummaryResult> dailySalesSummary(String businessDate) {
     return customSelect(
-      'SELECT COUNT(s.id) AS sale_count, COALESCE(SUM(s.total), 0) AS sales_total, COALESCE(SUM(p.applied), 0) AS cash_applied FROM operations AS o JOIN sales AS s ON s.id = o.id LEFT JOIN payments AS p ON p.id = o.id AND p.method = \'cash\' WHERE o.kind = \'sale\' AND o.business_date = ?1',
+      'SELECT COUNT(s.id) AS sale_count, COALESCE(SUM(s.total), 0) AS sales_total, COALESCE(SUM(CASE WHEN p.method = \'cash\' THEN p.applied ELSE 0 END), 0) AS cash_applied, COALESCE(SUM(CASE WHEN p.method = \'gcash\' THEN p.applied ELSE 0 END), 0) AS gcash_total, COALESCE(SUM(CASE WHEN p.method = \'maya\' THEN p.applied ELSE 0 END), 0) AS maya_total FROM operations AS o JOIN sales AS s ON s.id = o.id LEFT JOIN payments AS p ON p.id = o.id WHERE o.kind = \'sale\' AND o.business_date = ?1',
       variables: [Variable<String>(businessDate)],
       readsFrom: {this.sales, this.payments, this.operations},
     ).map(
@@ -3826,6 +3936,8 @@ abstract class _$StoreDatabase extends GeneratedDatabase {
         saleCount: row.read<int>('sale_count'),
         salesTotal: row.read<int>('sales_total'),
         cashApplied: row.read<int>('cash_applied'),
+        gcashTotal: row.read<int>('gcash_total'),
+        mayaTotal: row.read<int>('maya_total'),
       ),
     );
   }
@@ -6390,6 +6502,8 @@ typedef $PaymentsCreateCompanionBuilder = PaymentsCompanion Function({
   required int received,
   required int applied,
   required int changeGiven,
+  Value<String?> reference,
+  Value<int> verifiedByOwner,
   Value<int> rowid,
 });
 typedef $PaymentsUpdateCompanionBuilder = PaymentsCompanion Function({
@@ -6398,6 +6512,8 @@ typedef $PaymentsUpdateCompanionBuilder = PaymentsCompanion Function({
   Value<int> received,
   Value<int> applied,
   Value<int> changeGiven,
+  Value<String?> reference,
+  Value<int> verifiedByOwner,
   Value<int> rowid,
 });
 
@@ -6431,6 +6547,16 @@ class $PaymentsFilterComposer extends Composer<_$StoreDatabase, Payments> {
 
   ColumnFilters<int> get changeGiven => $composableBuilder(
     column: $table.changeGiven,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reference => $composableBuilder(
+    column: $table.reference,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get verifiedByOwner => $composableBuilder(
+    column: $table.verifiedByOwner,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6467,6 +6593,16 @@ class $PaymentsOrderingComposer extends Composer<_$StoreDatabase, Payments> {
     column: $table.changeGiven,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get reference => $composableBuilder(
+    column: $table.reference,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get verifiedByOwner => $composableBuilder(
+    column: $table.verifiedByOwner,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $PaymentsAnnotationComposer extends Composer<_$StoreDatabase, Payments> {
@@ -6491,6 +6627,14 @@ class $PaymentsAnnotationComposer extends Composer<_$StoreDatabase, Payments> {
 
   GeneratedColumn<int> get changeGiven => $composableBuilder(
     column: $table.changeGiven,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get reference =>
+      $composableBuilder(column: $table.reference, builder: (column) => column);
+
+  GeneratedColumn<int> get verifiedByOwner => $composableBuilder(
+    column: $table.verifiedByOwner,
     builder: (column) => column,
   );
 }
@@ -6528,6 +6672,8 @@ class $PaymentsTableManager
                 Value<int> received = const Value.absent(),
                 Value<int> applied = const Value.absent(),
                 Value<int> changeGiven = const Value.absent(),
+                Value<String?> reference = const Value.absent(),
+                Value<int> verifiedByOwner = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PaymentsCompanion(
                 id: id,
@@ -6535,6 +6681,8 @@ class $PaymentsTableManager
                 received: received,
                 applied: applied,
                 changeGiven: changeGiven,
+                reference: reference,
+                verifiedByOwner: verifiedByOwner,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6544,6 +6692,8 @@ class $PaymentsTableManager
                 required int received,
                 required int applied,
                 required int changeGiven,
+                Value<String?> reference = const Value.absent(),
+                Value<int> verifiedByOwner = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PaymentsCompanion.insert(
                 id: id,
@@ -6551,6 +6701,8 @@ class $PaymentsTableManager
                 received: received,
                 applied: applied,
                 changeGiven: changeGiven,
+                reference: reference,
+                verifiedByOwner: verifiedByOwner,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -7077,10 +7229,14 @@ class DailySalesSummaryResult {
   final int saleCount;
   final int salesTotal;
   final int cashApplied;
+  final int gcashTotal;
+  final int mayaTotal;
   DailySalesSummaryResult({
     required this.saleCount,
     required this.salesTotal,
     required this.cashApplied,
+    required this.gcashTotal,
+    required this.mayaTotal,
   });
 }
 

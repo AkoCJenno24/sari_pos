@@ -170,6 +170,7 @@ class Payment extends StatelessWidget {
                         ),
                       ),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         tooltip: t(
                           'Remove one ${line.key.name}',
                           'Bawasan ang ${line.key.name}',
@@ -184,6 +185,7 @@ class Payment extends StatelessWidget {
                       ),
                       Flexible(child: Text('${line.value}', style: strong)),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         tooltip: t(
                           'Add one ${line.key.name}',
                           'Dagdagan ang ${line.key.name}',
@@ -240,99 +242,199 @@ class Payment extends StatelessWidget {
                   ),
               ],
             );
-            final controls = <Widget>[
-              _Summary(sale),
-              Row(
+            final methodLabel = switch (sale.method) {
+              PaymentMethod.cash => t('Cash', 'Cash'),
+              PaymentMethod.gcash => 'GCash',
+              PaymentMethod.maya => 'Maya',
+            };
+            final methodSelector = <Widget>[
+              Wrap(
+                spacing: 6,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(t.cash),
-                        MoneyText(
-                          sale.cash.isEmpty ? '—' : '₱${sale.cash}',
-                          style: strong,
-                        ),
-                      ],
+                  for (final m in PaymentMethod.values)
+                    ChoiceChip(
+                      key: ValueKey('method-${m.name}'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      label: Text(switch (m) {
+                        PaymentMethod.cash => 'Cash',
+                        PaymentMethod.gcash => 'GCash',
+                        PaymentMethod.maya => 'Maya',
+                      }),
+                      selected: sale.method == m,
+                      onSelected: (_) => checkout.selectMethod(m),
                     ),
-                  ),
-                  Flexible(
-                    child: TextButton(
-                      onPressed: checkout.exact,
-                      child: Text(
-                        t('Exact Amount', 'Eksaktong halaga'),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
               ),
-              if (invalid)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    sale.cash.length > 17 || !sale.cash.contains('.')
-                        ? t(
-                            'Amount too large. Delete digits.',
-                            'Sobrang laki. Bawasan ang halaga.',
-                          )
-                        : t(
-                            'Use up to 2 decimals.',
-                            'Hanggang 2 desimal lang.',
-                          ),
-                    style: const TextStyle(color: error),
-                  ),
+              const SizedBox(height: 4),
+            ];
+            final walletControls = <Widget>[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: const BoxDecoration(
+                  color: mint,
+                  borderRadius: corners,
                 ),
-              for (final row in ['123', '456', '789', '.0<'])
-                Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final key in row.split(''))
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: Material(
-                            color: Colors.white,
-                            borderRadius: corners,
-                            child: InkWell(
-                              key: ValueKey('cash-$key'),
-                              borderRadius: corners,
-                              onTap: key == '<'
-                                  ? checkout.delete
-                                  : () => checkout.key(key),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  minHeight: 48,
-                                ),
-                                child: Center(
-                                  child: key == '<'
-                                      ? Icon(
-                                          Icons.backspace_outlined,
-                                          semanticLabel: t('Delete', 'Burahin'),
-                                          color: ink,
-                                        )
-                                      : Text(key, style: amount),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                    Text(
+                      '${t.total} · $methodLabel',
+                      style: const TextStyle(
+                        color: teal,
+                        fontWeight: FontWeight.bold,
                       ),
+                    ),
+                    MoneyText(pesos(sale.total)),
+                    Text(
+                      t(
+                        'No cash drawer change. Verify transfer outside this app.',
+                        'Walang galaw sa cash drawer. Suriin ang transfer bago kumpirmahin.',
+                      ),
+                      style: const TextStyle(fontSize: 13, color: ink),
+                    ),
                   ],
                 ),
+              ),
+              gap,
+              TextFormField(
+                key: const ValueKey('wallet-reference'),
+                initialValue: sale.reference,
+                onChanged: checkout.setReference,
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: t(
+                    'Reference number (optional)',
+                    'Reference number (opsyonal)',
+                  ),
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              CheckboxListTile(
+                key: const ValueKey('wallet-verified'),
+                contentPadding: EdgeInsets.zero,
+                value: sale.walletVerified,
+                onChanged: (v) => checkout.setWalletVerified(v ?? false),
+                title: Text(
+                  t(
+                    'I checked and confirmed the $methodLabel receipt',
+                    'Nasuri at nakumpirma ko ang bayad sa $methodLabel',
+                  ),
+                ),
+              ),
               gap,
               FilledButton(
                 onPressed: sale.canConfirm
                     ? () => _submit(context, checkout)
                     : null,
-                child: Text(t('Confirm cash', 'Kumpirmahin')),
+                child: Text(
+                  t('Confirm $methodLabel', 'Kumpirmahin ang $methodLabel'),
+                ),
               ),
             ];
 
             return LayoutBuilder(
               builder: (context, box) {
+                final compact = box.maxHeight < 540;
+                final keyHeight = compact ? 40.0 : 48.0;
+                final cashControls = <Widget>[
+                  _Summary(sale, compact: compact),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(t.cash),
+                            MoneyText(
+                              sale.cash.isEmpty ? '—' : '₱${sale.cash}',
+                              style: strong,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Flexible(
+                        child: TextButton(
+                          onPressed: checkout.exact,
+                          child: Text(
+                            t('Exact Amount', 'Eksaktong halaga'),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (invalid)
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        sale.cash.length > 17 || !sale.cash.contains('.')
+                            ? t(
+                                'Amount too large. Delete digits.',
+                                'Sobrang laki. Bawasan ang halaga.',
+                              )
+                            : t(
+                                'Use up to 2 decimals.',
+                                'Hanggang 2 desimal lang.',
+                              ),
+                        style: const TextStyle(color: error),
+                      ),
+                    ),
+                  for (final row in ['123', '456', '789', '.0<'])
+                    Row(
+                      children: [
+                        for (final key in row.split(''))
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.all(1),
+                              child: Material(
+                                color: Colors.white,
+                                borderRadius: corners,
+                                child: InkWell(
+                                  key: ValueKey('cash-$key'),
+                                  borderRadius: corners,
+                                  onTap: key == '<'
+                                      ? checkout.delete
+                                      : () => checkout.key(key),
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      minHeight: keyHeight,
+                                    ),
+                                    child: Center(
+                                      child: key == '<'
+                                          ? Icon(
+                                              Icons.backspace_outlined,
+                                              semanticLabel: t(
+                                                'Delete',
+                                                'Burahin',
+                                              ),
+                                              color: ink,
+                                            )
+                                          : Text(key, style: amount),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  SizedBox(height: compact ? 4 : 8),
+                  FilledButton(
+                    onPressed: sale.canConfirm
+                        ? () => _submit(context, checkout)
+                        : null,
+                    child: Text(t('Confirm cash', 'Kumpirmahin')),
+                  ),
+                ];
+                final activeControls = <Widget>[
+                  ...methodSelector,
+                  ...(sale.isWallet ? walletControls : cashControls),
+                ];
                 final large = MediaQuery.textScalerOf(context).scale(16) > 19;
                 if (large ||
                     box.maxHeight <
@@ -346,7 +448,7 @@ class Payment extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         SizedBox(height: large ? 220 : 128, child: lines),
-                        ...controls,
+                        ...activeControls,
                       ],
                     ),
                   );
@@ -355,7 +457,7 @@ class Payment extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(child: lines),
-                    ...controls,
+                    ...activeControls,
                   ],
                 );
               },
@@ -368,8 +470,9 @@ class Payment extends StatelessWidget {
 }
 
 class _Summary extends StatelessWidget {
-  const _Summary(this.sale);
+  const _Summary(this.sale, {this.compact = false});
   final Sale sale;
+  final bool compact;
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
@@ -401,7 +504,10 @@ class _Summary extends StatelessWidget {
       liveRegion: true,
       container: true,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: compact ? 4 : 8,
+        ),
         decoration: BoxDecoration(
           color: short ? const Color(0xffffede7) : mint,
           borderRadius: corners,

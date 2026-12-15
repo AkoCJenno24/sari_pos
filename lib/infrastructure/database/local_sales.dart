@@ -153,6 +153,8 @@ class LocalSales implements SaleStore, StoreWorkspace {
       knownProfit: costRow.knownProfit,
       unknownCostSales: costRow.unknownCostSales,
       cashMovement: salesRow.cashApplied,
+      gcashTotal: salesRow.gcashTotal,
+      mayaTotal: salesRow.mayaTotal,
       lowStockCount: products.where((p) => p.isLowStock).length,
       lastReceipt: receipt,
     );
@@ -165,10 +167,15 @@ class LocalSales implements SaleStore, StoreWorkspace {
     }
     final lines = sale.items.entries.toList();
     final quickLines = sale.quickItems.entries.toList();
+    final cleanRef = sale.reference.trim();
+    final refOrNull = sale.isWallet && cleanRef.isNotEmpty ? cleanRef : null;
     final digest = sha256
         .convert(
           utf8.encode(
             jsonEncode([
+              sale.method.name,
+              refOrNull,
+              sale.walletVerified,
               sale.received,
               sale.total,
               for (final line in lines)
@@ -304,19 +311,26 @@ class LocalSales implements SaleStore, StoreWorkspace {
         }
       }
       if (total != sale.total) throw StateError('Line totals differ');
-      final received = sale.received!;
-      await db.customStatement("INSERT INTO payments VALUES (?,'cash',?,?,?)", [
-        id,
-        received,
-        total,
-        received - total,
-      ]);
+      final received = sale.isWallet ? total : sale.received!;
+      final changeGiven = sale.isWallet ? 0 : received - total;
+      await db.customStatement(
+        'INSERT INTO payments (id, method, received, applied, change_given, reference, verified_by_owner) VALUES (?,?,?,?,?,?,?)',
+        [
+          id,
+          sale.method.name,
+          received,
+          total,
+          changeGiven,
+          refOrNull,
+          sale.isWallet ? 1 : 0,
+        ],
+      );
       return (
         id: id,
         sequence: seq,
         total: total,
         received: received,
-        change: received - total,
+        change: changeGiven,
       );
     });
   }

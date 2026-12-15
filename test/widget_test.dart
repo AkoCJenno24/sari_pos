@@ -34,6 +34,9 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
   int _seq = 1;
   int _saleCount = 0;
   int _salesTotal = 0;
+  int _cashMovement = 0;
+  int _gcashTotal = 0;
+  int _mayaTotal = 0;
   int _knownProfit = 0;
   int _unknownCostSales = 0;
   SavedReceipt? _last;
@@ -71,6 +74,14 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     _seq++;
     _saleCount++;
     _salesTotal += sale.total;
+    switch (sale.method) {
+      case PaymentMethod.cash:
+        _cashMovement += sale.total;
+      case PaymentMethod.gcash:
+        _gcashTotal += sale.total;
+      case PaymentMethod.maya:
+        _mayaTotal += sale.total;
+    }
     for (final entry in sale.items.entries) {
       _unknownCostSales += entry.key.price * entry.value;
     }
@@ -100,7 +111,9 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     salesTotal: _salesTotal,
     knownProfit: _knownProfit,
     unknownCostSales: _unknownCostSales,
-    cashMovement: _salesTotal,
+    cashMovement: _cashMovement,
+    gcashTotal: _gcashTotal,
+    mayaTotal: _mayaTotal,
     lowStockCount: _products.where((p) => p.isLowStock).length,
     lastReceipt: _last,
   );
@@ -706,6 +719,83 @@ void main() {
 
       expect(find.text('2 sales'), findsOneWidget);
       expect(find.text('₱45.00'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'POS-008 records GCash without ref and Maya with ref, showing separate totals and no cash change',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+
+      bool confirmEnabled(String label) =>
+          tester
+              .widget<FilledButton>(find.widgetWithText(FilledButton, label))
+              .onPressed !=
+          null;
+
+      final store = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: store));
+      await tester.pumpAndSettle();
+
+      // 1. ₱150 GCash sale without reference
+      await tap(tester, 'New Sale');
+      await tester.tap(find.byKey(const ValueKey('quick-sale-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-sale-price')),
+        '150',
+      );
+      await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Review & Pay');
+
+      await tester.tap(find.byKey(const ValueKey('method-gcash')));
+      await tester.pumpAndSettle();
+      expect(confirmEnabled('Confirm GCash'), isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('wallet-verified')));
+      await tester.pumpAndSettle();
+      expect(confirmEnabled('Confirm GCash'), isTrue);
+      await tap(tester, 'Confirm GCash');
+      expect(find.text('GCash'), findsOneWidget);
+      expect(find.textContaining('Verified by owner'), findsOneWidget);
+
+      // 2. ₱60 Maya sale with reference
+      await tap(tester, 'New Sale');
+      await tester.tap(find.byKey(const ValueKey('quick-sale-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-sale-price')),
+        '60',
+      );
+      await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Review & Pay');
+
+      await tester.tap(find.byKey(const ValueKey('method-maya')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('wallet-reference')),
+        'MAYA-123',
+      );
+      await tester.tap(find.byKey(const ValueKey('wallet-verified')));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Confirm Maya');
+      expect(find.text('Maya'), findsOneWidget);
+      expect(find.text('Reference: MAYA-123'), findsOneWidget);
+      await tap(tester, 'Back to Dashboard');
+
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('digital-receipts-card')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('GCash ₱150.00'), findsOneWidget);
+      expect(find.text('Maya ₱60.00'), findsOneWidget);
+      expect(find.text('Totals only · no wallet balance'), findsOneWidget);
+      expect(find.text('+₱210.00'), findsNothing);
     },
   );
 }

@@ -33,7 +33,11 @@ class Checkout extends ValueNotifier<Sale> {
   void addQuick(QuickSaleLine line) => value = value.adjustQuick(line);
   void removeQuick(QuickSaleLine line) =>
       value = value.adjustQuick(line, remove: true);
-  void clearCash() => value = value.enter('');
+  void selectMethod(PaymentMethod method) => value = value.selectMethod(method);
+  void setReference(String reference) => value = value.setReference(reference);
+  void setWalletVerified(bool verified) =>
+      value = value.setWalletVerified(verified);
+  void clearCash() => value = value.enter('').setWalletVerified(false);
   void exact() => value = value.exactAmount();
   void delete() {
     final cash = value.cash;

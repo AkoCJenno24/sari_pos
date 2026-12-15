@@ -51,32 +51,61 @@ class Receipt extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(t.change, style: strong),
-                        MoneyText(
-                          pesos(change),
-                          style: amount.copyWith(fontSize: 42, color: teal),
-                        ),
-                        const Divider(),
-                        for (final entry in [
-                          (t.total, total),
-                          (t.cash, received),
-                        ])
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  entry.$1,
-                                  style: const TextStyle(fontSize: 16),
-                                ),
-                              ),
-                              Flexible(
-                                child: MoneyText(
-                                  pesos(entry.$2),
-                                  style: strong,
-                                ),
-                              ),
-                            ],
+                        if (sale.isWallet) ...[
+                          Text(
+                            sale.method == PaymentMethod.gcash
+                                ? 'GCash'
+                                : 'Maya',
+                            style: strong,
                           ),
+                          MoneyText(
+                            pesos(total),
+                            style: amount.copyWith(fontSize: 42, color: teal),
+                          ),
+                          Text(
+                            t(
+                              'Verified by owner · no cash drawer change',
+                              'Nakumpirma · walang galaw sa cash drawer',
+                            ),
+                            style: const TextStyle(fontSize: 14, color: ink),
+                          ),
+                          if (sale.reference.trim().isNotEmpty)
+                            Text(
+                              '${t("Reference", "Reference")}: ${sale.reference.trim()}',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: ink,
+                              ),
+                            ),
+                        ] else ...[
+                          Text(t.change, style: strong),
+                          MoneyText(
+                            pesos(change),
+                            style: amount.copyWith(fontSize: 42, color: teal),
+                          ),
+                          const Divider(),
+                          for (final entry in [
+                            (t.total, total),
+                            (t.cash, received),
+                          ])
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    entry.$1,
+                                    style: const TextStyle(fontSize: 16),
+                                  ),
+                                ),
+                                Flexible(
+                                  child: MoneyText(
+                                    pesos(entry.$2),
+                                    style: strong,
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
                         if (!sale.isEmpty) ...[
                           const Divider(),
                           for (final line in sale.items.entries)

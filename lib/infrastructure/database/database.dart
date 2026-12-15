@@ -18,7 +18,7 @@ String manilaDay(DateTime utc) => utc
 class StoreDatabase extends _$StoreDatabase {
   StoreDatabase(super.e);
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => transaction(() async {
@@ -26,7 +26,7 @@ class StoreDatabase extends _$StoreDatabase {
       await seed();
     }),
     onUpgrade: (m, from, to) async {
-      if ((from == 1 || from == 2) && to == 3) {
+      if ((from == 1 || from == 2 || from == 3) && to == 4) {
         await transaction(() async {
           if (from < 2) {
             await customStatement(
@@ -76,6 +76,25 @@ CREATE TABLE sale_lines_v3 (
             await customStatement(
               'CREATE INDEX sold_unit ON sale_lines(unit_id)',
             );
+          }
+          if (from < 4) {
+            await customStatement('''
+CREATE TABLE payments_v4 (
+ id TEXT PRIMARY KEY NOT NULL,
+ method TEXT NOT NULL CHECK(method IN ('cash','gcash','maya')),
+ received INTEGER NOT NULL CHECK(received>=0),
+ applied INTEGER NOT NULL CHECK(applied>=0),
+ change_given INTEGER NOT NULL CHECK(change_given>=0 AND received=applied+change_given),
+ reference TEXT CHECK(reference IS NULL OR length(trim(reference))>0),
+ verified_by_owner INTEGER NOT NULL DEFAULT 0 CHECK(verified_by_owner IN (0,1)),
+ CHECK((method='cash' AND reference IS NULL) OR (method IN ('gcash','maya') AND verified_by_owner=1 AND change_given=0)),
+ FOREIGN KEY(id,applied) REFERENCES sales(id,total)
+)''');
+            await customStatement(
+              'INSERT INTO payments_v4 SELECT id, method, received, applied, change_given, NULL, 0 FROM payments',
+            );
+            await customStatement('DROP TABLE payments');
+            await customStatement('ALTER TABLE payments_v4 RENAME TO payments');
           }
         });
         return;

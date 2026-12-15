@@ -108,6 +108,8 @@ class _DashboardState extends State<Dashboard> {
               unknownCostSales: data.unknownCostSales,
               expensesTotal: data.expensesTotal,
               cashMovement: data.cashMovement,
+              gcashTotal: data.gcashTotal,
+              mayaTotal: data.mayaTotal,
               hasOpeningCash: data.hasOpeningCash,
               outstandingUtang: data.outstandingUtang,
               lowStockCount: data.lowStockCount,
@@ -255,6 +257,61 @@ class _DashboardState extends State<Dashboard> {
                     );
                   },
                 ),
+                if (summary.hasDigitalReceipts) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    key: const ValueKey('digital-receipts-card'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: corners,
+                      border: Border.all(color: const Color(0xffc6ddd5)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t('Digital receipts', 'Bayad sa e-wallet'),
+                          style: strong,
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'GCash ${pesos(summary.gcashTotal)}',
+                                style: const TextStyle(
+                                  color: teal,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                'Maya ${pesos(summary.mayaTotal)}',
+                                style: const TextStyle(
+                                  color: teal,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          t(
+                            'Totals only · no wallet balance',
+                            'Kabuuan lang · walang wallet balance',
+                          ),
+                          style: const TextStyle(
+                            color: Color(0xff526b65),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (summary.lowStockCount > 0 && workspace != null) ...[
                   const SizedBox(height: 12),
                   Material(
