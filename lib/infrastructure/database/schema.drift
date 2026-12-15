@@ -1,0 +1,117 @@
+CREATE TABLE stores (
+ id TEXT PRIMARY KEY NOT NULL,
+ singleton INTEGER NOT NULL UNIQUE CHECK(singleton = 1),
+ time_zone TEXT NOT NULL
+);
+CREATE TABLE operations (
+ id TEXT PRIMARY KEY NOT NULL,
+ store_id TEXT NOT NULL REFERENCES stores(id),
+ seq INTEGER NOT NULL UNIQUE,
+ kind TEXT NOT NULL CHECK(kind IN ('opening','sale')),
+ recorded_at INTEGER NOT NULL,
+ business_date TEXT NOT NULL,
+ request_digest TEXT NOT NULL
+);
+CREATE INDEX by_date ON operations(business_date,seq);
+CREATE TABLE products (
+ id TEXT PRIMARY KEY NOT NULL,
+ name TEXT NOT NULL CHECK(length(trim(name))>0),
+ tracked INTEGER NOT NULL CHECK(tracked IN (0,1)),
+ category TEXT,
+ favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1)),
+ image_key TEXT,
+ low_stock_threshold INTEGER CHECK(low_stock_threshold IS NULL OR low_stock_threshold>=0)
+);
+CREATE TABLE units (
+ id TEXT PRIMARY KEY NOT NULL,
+ product_id TEXT NOT NULL REFERENCES products(id),
+ label TEXT NOT NULL,
+ pieces_per_unit INTEGER NOT NULL CHECK(pieces_per_unit>0),
+ price INTEGER NOT NULL CHECK(price>=0),
+ barcode TEXT CHECK(barcode IS NULL OR length(trim(barcode))>0),
+ UNIQUE(product_id,label),
+ UNIQUE(id,product_id)
+);
+CREATE UNIQUE INDEX base_piece ON units(product_id) WHERE pieces_per_unit=1;
+CREATE UNIQUE INDEX unit_barcode ON units(barcode) WHERE barcode IS NOT NULL;
+CREATE TABLE sales (
+ id TEXT PRIMARY KEY NOT NULL REFERENCES operations(id),
+ total INTEGER NOT NULL CHECK(total>=0),
+ UNIQUE(id,total)
+);
+CREATE TABLE sale_lines (
+ id TEXT PRIMARY KEY NOT NULL,
+ sale_id TEXT NOT NULL REFERENCES sales(id),
+ position INTEGER NOT NULL,
+ unit_id TEXT NOT NULL,
+ product_id TEXT NOT NULL,
+ name_snapshot TEXT NOT NULL,
+ unit_label TEXT NOT NULL,
+ factor INTEGER NOT NULL CHECK(factor>0),
+ quantity INTEGER NOT NULL CHECK(quantity>0),
+ unit_price INTEGER NOT NULL CHECK(unit_price>=0),
+ FOREIGN KEY(unit_id,product_id) REFERENCES units(id,product_id),
+ UNIQUE(sale_id,position),
+ UNIQUE(id,sale_id,product_id)
+);
+CREATE INDEX sold_unit ON sale_lines(unit_id);
+CREATE TABLE cost_parts (
+ id TEXT PRIMARY KEY NOT NULL,
+ line_id TEXT NOT NULL REFERENCES sale_lines(id),
+ part_no INTEGER NOT NULL,
+ pieces INTEGER NOT NULL CHECK(pieces>0),
+ revenue INTEGER NOT NULL CHECK(revenue>=0),
+ cost_total INTEGER,
+ status TEXT NOT NULL,
+ CHECK((status='known' AND cost_total IS NOT NULL AND cost_total>=0)
+ OR (status IN ('unknown','shortage') AND cost_total IS NULL)),
+ UNIQUE(line_id,part_no)
+);
+CREATE TABLE payments (
+ id TEXT PRIMARY KEY NOT NULL,
+ method TEXT NOT NULL CHECK(method='cash'),
+ received INTEGER NOT NULL CHECK(received>=0),
+ applied INTEGER NOT NULL CHECK(applied>=0),
+ change_given INTEGER NOT NULL CHECK(change_given>=0 AND received=applied+change_given),
+ FOREIGN KEY(id,applied) REFERENCES sales(id,total)
+);
+CREATE TABLE stock_moves (
+ id TEXT PRIMARY KEY NOT NULL,
+ operation_id TEXT NOT NULL REFERENCES operations(id),
+ product_id TEXT NOT NULL REFERENCES products(id),
+ sale_line_id TEXT UNIQUE,
+ pieces_delta INTEGER NOT NULL,
+ value_delta INTEGER,
+ CHECK((sale_line_id IS NULL AND pieces_delta>=0) OR (sale_line_id IS NOT NULL AND pieces_delta<0)),
+ FOREIGN KEY(sale_line_id,operation_id,product_id) REFERENCES sale_lines(id,sale_id,product_id)
+);
+CREATE INDEX stock_history ON stock_moves(product_id,operation_id);
+
+catalogRows:
+SELECT u.id, u.product_id, p.name, u.price, p.tracked, u.label, u.pieces_per_unit,
+ p.category, p.favorite, p.image_key, p.low_stock_threshold, u.barcode,
+ (SELECT SUM(m.pieces_delta) FROM stock_moves m WHERE m.product_id=p.id) AS available
+FROM units u JOIN products p ON u.product_id=p.id ORDER BY p.favorite DESC, p.name;
+
+latestReceipt:
+SELECT o.id, o.seq, s.total, p.received, p.change_given FROM operations o
+JOIN sales s ON s.id=o.id JOIN payments p ON p.id=o.id ORDER BY o.seq DESC LIMIT 1;
+
+dailySalesSummary:
+SELECT
+ COUNT(s.id) AS sale_count,
+ COALESCE(SUM(s.total), 0) AS sales_total,
+ COALESCE(SUM(p.applied), 0) AS cash_applied
+FROM operations o
+JOIN sales s ON s.id=o.id
+LEFT JOIN payments p ON p.id=o.id AND p.method='cash'
+WHERE o.kind='sale' AND o.business_date = :businessDate;
+
+dailyCostSummary:
+SELECT
+ COALESCE(SUM(CASE WHEN c.status='known' THEN c.revenue - c.cost_total ELSE 0 END), 0) AS known_profit,
+ COALESCE(SUM(CASE WHEN c.status!='known' THEN c.revenue ELSE 0 END), 0) AS unknown_cost_sales
+FROM operations o
+JOIN sale_lines l ON l.sale_id=o.id
+JOIN cost_parts c ON c.line_id=l.id
+WHERE o.kind='sale' AND o.business_date = :businessDate;

@@ -1,0 +1,101 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/design.dart';
+import '../../../core/money.dart';
+import '../../../l10n/language.dart';
+import '../application/checkout.dart';
+import '../domain/sale.dart';
+
+class Receipt extends StatelessWidget {
+  const Receipt(this.sale, this.checkout, {super.key, required this.onNewSale});
+  final Sale sale;
+  final Checkout checkout;
+  final VoidCallback onNewSale;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Language.of(context);
+    final saved = checkout.lastReceipt;
+    final total = saved?.total ?? sale.total;
+    final received = saved?.received ?? sale.received!;
+    final change = saved?.change ?? sale.balance!;
+    return PopScope<void>(
+      canPop: false,
+      child: DemoPage(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                children: [
+                  const SizedBox(height: 24),
+                  if (saved != null)
+                    Text(
+                      '${t("Saved on device", "Naka-save sa device")} #${saved.sequence}',
+                      textAlign: TextAlign.center,
+                    ),
+                  const Icon(Icons.check_circle, size: 56, color: teal),
+                  gap,
+                  Text(
+                    t('Demo sale complete', 'Tapos na ang demo'),
+                    style: strong,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 20),
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: const BoxDecoration(
+                      color: mint,
+                      borderRadius: corners,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t.change, style: strong),
+                        MoneyText(
+                          pesos(change),
+                          style: amount.copyWith(fontSize: 42, color: teal),
+                        ),
+                        const Divider(),
+                        for (final entry in [
+                          (t.total, total),
+                          (t.cash, received),
+                        ])
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  entry.$1,
+                                  style: const TextStyle(fontSize: 16),
+                                ),
+                              ),
+                              Flexible(
+                                child: MoneyText(
+                                  pesos(entry.$2),
+                                  style: strong,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            FilledButton(onPressed: onNewSale, child: Text(t.newSale)),
+            gap,
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () {
+                checkout.reset();
+                Navigator.popUntil(context, (route) => route.isFirst);
+              },
+              child: Text(t('Back to Dashboard', 'Bumalik sa Simula')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
