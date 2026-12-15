@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/design.dart';
 import '../../core/money.dart';
 import '../../l10n/language.dart';
+import '../catalog/application/barcode_scanner.dart';
 import '../catalog/application/store_workspace.dart';
 import '../catalog/presentation/products_page.dart';
 import '../checkout/application/checkout.dart';
@@ -10,8 +11,13 @@ import '../checkout/presentation/selection.dart';
 import 'domain/daily_summary.dart';
 
 class Dashboard extends StatefulWidget {
-  const Dashboard(this.checkout, {super.key});
+  const Dashboard(
+    this.checkout, {
+    super.key,
+    this.scanner = const OfflineBarcodeScanner(),
+  });
   final Checkout checkout;
+  final BarcodeScanner scanner;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -382,7 +388,9 @@ class _DashboardState extends State<Dashboard> {
               checkout.reset();
               await Navigator.push(
                 context,
-                MaterialPageRoute<void>(builder: (_) => Selection(checkout)),
+                MaterialPageRoute<void>(
+                  builder: (_) => Selection(checkout, scanner: widget.scanner),
+                ),
               );
               if (mounted) _refresh();
             },

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app/design.dart';
+import 'features/catalog/application/barcode_scanner.dart';
 import 'features/checkout/application/checkout.dart';
 import 'features/dashboard/dashboard.dart';
 import 'l10n/language.dart';
@@ -11,8 +12,9 @@ import 'features/checkout/application/sale_store.dart';
 void main() => runApp(SariPos(store: openStore()));
 
 class SariPos extends StatefulWidget {
-  const SariPos({super.key, this.store});
+  const SariPos({super.key, this.store, this.scanner});
   final SaleStore? store;
+  final BarcodeScanner? scanner;
   @override
   State<SariPos> createState() => _SariPosState();
 }
@@ -36,6 +38,9 @@ class _SariPosState extends State<SariPos> {
       toggle: () => setState(() => filipino = !filipino),
       child: child!,
     ),
-    home: Dashboard(checkout),
+    home: Dashboard(
+      checkout,
+      scanner: widget.scanner ?? const OfflineBarcodeScanner(),
+    ),
   );
 }

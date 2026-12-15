@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sari_pos/features/catalog/domain/product.dart';
+import 'package:sari_pos/features/catalog/domain/product_search.dart';
 
 void main() {
   test(
@@ -121,5 +122,58 @@ void main() {
     expect(below.isLowStock, isTrue);
     expect(atThreshold.isLowStock, isFalse);
     expect(untracked.isLowStock, isFalse);
+  });
+
+  test('POS-005 search filters by favorite, category, name and barcode', () {
+    const items = [
+      StoreProduct(
+        id: '1',
+        unitId: 'u1',
+        name: 'Coffee',
+        price: 1300,
+        tracked: true,
+        category: 'Drinks',
+        favorite: false,
+      ),
+      StoreProduct(
+        id: '2',
+        unitId: 'u2',
+        name: 'Sardines',
+        price: 2500,
+        tracked: true,
+        category: 'Canned',
+        favorite: true,
+        barcode: '4800012345678',
+      ),
+      StoreProduct(
+        id: '3',
+        unitId: 'u3',
+        name: 'Soap',
+        price: 1900,
+        tracked: true,
+        category: 'Toiletries',
+        favorite: false,
+      ),
+    ];
+
+    expect(extractCategories(items), ['Canned', 'Drinks', 'Toiletries']);
+    expect(filterProducts(items, favoritesOnly: true).map((p) => p.name), [
+      'Sardines',
+    ]);
+    expect(filterProducts(items, category: 'Canned').map((p) => p.name), [
+      'Sardines',
+    ]);
+    // Name search finds items even if favoritesOnly is active.
+    expect(
+      filterProducts(
+        items,
+        favoritesOnly: true,
+        query: 'soa',
+      ).map((p) => p.name),
+      ['Soap'],
+    );
+    expect(findByBarcode(items, ' 4800012345678 ')?.name, 'Sardines');
+    expect(findByBarcode(items, '0000000'), isNull);
+    expect(findByBarcode(items, '   '), isNull);
   });
 }

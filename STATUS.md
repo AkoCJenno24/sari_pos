@@ -1,10 +1,19 @@
 # Project status
 
-Current phase | POS-003 (bilingual daily dashboard) and POS-004 (product setup) implemented for internal review. Native device verification pending.
-Next | Confirm repo organization, review POS-003/POS-004, or proceed to POS-005 (find products: favorites, categories, search, offline barcode scan) and POS-006 (Quick Sale). Native Android restart check remains pending Android SDK/JDK and a connected phone.
+Current phase | POS-005 (find products: favorites, categories, name search, offline scan) implemented for internal review. Native device verification pending.
+Next | Review POS-003–POS-005 or proceed to POS-006 (Quick Sale). Native Android camera scanning and restart checks remain pending Android SDK/JDK and a connected phone.
 POS-001 owner acceptance | Approved 15 December 2026.
 POS-002 owner acceptance | Pending.
-POS-003 / POS-004 owner acceptance | Pending.
+POS-003 / POS-004 / POS-005 owner acceptance | Pending.
+
+## 2026-12-15 | POS-005 find products & repo organization
+
+- Organized the repository: moved 13 planning/spec Markdown documents into `docs/` with 130 verified local links (0 broken), removed `build/`, and initialized Git on `main`.
+- Added pure Dart catalog filtering and barcode matching in [product_search.dart](lib/features/catalog/domain/product_search.dart) (`extractCategories`, `filterProducts`, `findByBarcode`).
+- Added an offline `BarcodeScanner` interface and default `OfflineBarcodeScanner` dialog in [barcode_scanner.dart](lib/features/catalog/application/barcode_scanner.dart), wired through [main.dart](lib/main.dart) and [dashboard.dart](lib/features/dashboard/dashboard.dart).
+- Updated [selection.dart](lib/features/checkout/presentation/selection.dart) with name/barcode search, Favorites / All / Category filter chips (opening on Favorites when any favorite exists), offline barcode scan (+1 piece on match), and graceful camera-denied fallback that leaves name search and the grid usable.
+- Formatted all 29 Dart files, ran `flutter analyze` with no issues, and passed all 33 tests across [money_test.dart](test/core/money_test.dart), [product_test.dart](test/features/product_test.dart), [checkout_test.dart](test/features/checkout_test.dart), [local_sales_test.dart](test/database/local_sales_test.dart), and [widget_test.dart](test/widget_test.dart).
+- Still unverified: native Android/iOS camera barcode scanning plugin integration, physical device restart, Back gestures, airplane mode, and accessibility trials.
 
 ## 2026-12-15 | POS-002 hardening, POS-003 bilingual dashboard & POS-004 product setup
 

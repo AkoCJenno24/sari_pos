@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sari_pos/features/catalog/application/barcode_scanner.dart';
 import 'package:sari_pos/features/catalog/application/store_workspace.dart';
 import 'package:sari_pos/features/catalog/domain/product.dart';
 import 'package:sari_pos/features/checkout/application/sale_store.dart';
@@ -464,4 +465,102 @@ void main() {
       expect(find.text('₱25.00 missing cost'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'POS-005 finds the same item by favorite, category, name and offline scan',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+
+      final store = FakeWorkspace();
+      await store.addProduct(
+        const NewProductInput(
+          name: 'Sardines',
+          price: 2500,
+          tracked: true,
+          openingStock: 10,
+          category: 'Canned',
+          favorite: true,
+          imageKey: 'canned',
+          barcode: '4800012345678',
+        ),
+      );
+
+      await tester.pumpWidget(SariPos(store: store));
+      await tester.pumpAndSettle();
+      await tap(tester, 'New Sale');
+
+      // 1. Opens on Favorites when favorites exist -> add 1 Sardines
+      expect(find.text('Sardines'), findsOneWidget);
+      expect(find.text('Coffee'), findsNothing);
+      await tap(tester, 'Sardines');
+      expect(find.text('1 item'), findsOneWidget);
+
+      // 2. Find by Category -> add 1 Sardines
+      await tester.tap(find.byKey(const ValueKey('filter-cat-Canned')));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Sardines');
+      expect(find.text('2 items'), findsOneWidget);
+
+      // 3. Find by Name search -> add 1 Sardines
+      await tester.enterText(
+        find.byKey(const ValueKey('product-search')),
+        'sard',
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, 'Sardines');
+      expect(find.text('3 items'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('clear-product-search')));
+      await tester.pumpAndSettle();
+
+      // 4. Find by Offline barcode scan -> add 1 Sardines
+      await tester.tap(find.byKey(const ValueKey('scan-barcode')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('offline-barcode-input')),
+        '4800012345678',
+      );
+      await tester.tap(find.byKey(const ValueKey('offline-barcode-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('4 items'), findsOneWidget);
+      expect(find.text('₱100.00'), findsOneWidget);
+    },
+  );
+
+  testWidgets('POS-005 denied camera access leaves name search usable', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 700);
+    addTearDown(tester.view.reset);
+
+    final store = FakeWorkspace();
+    await tester.pumpWidget(
+      SariPos(store: store, scanner: const _DeniedCameraScanner()),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'New Sale');
+
+    await tester.tap(find.byKey(const ValueKey('scan-barcode')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('scanner-notice')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('product-search')),
+      'soa',
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'Soap');
+    expect(find.text('1 item'), findsOneWidget);
+    expect(find.text('₱19.00'), findsWidgets);
+  });
+}
+
+class _DeniedCameraScanner implements BarcodeScanner {
+  const _DeniedCameraScanner();
+
+  @override
+  Future<ScanResult> scan(BuildContext context) async =>
+      (status: ScanStatus.permissionDenied, code: null);
 }

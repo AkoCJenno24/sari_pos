@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/design.dart';
 import '../../../core/money.dart';
 import '../../../l10n/language.dart';
+import '../../catalog/application/barcode_scanner.dart';
 import '../../catalog/application/store_workspace.dart';
 import '../../catalog/domain/product.dart';
+import '../../catalog/domain/product_search.dart';
 import '../../catalog/presentation/product_icons.dart';
 import '../application/checkout.dart';
 import '../data/catalog.dart';
@@ -13,8 +15,13 @@ import 'payment.dart';
 import 'receipt.dart';
 
 class Selection extends StatefulWidget {
-  const Selection(this.checkout, {super.key});
+  const Selection(
+    this.checkout, {
+    super.key,
+    this.scanner = const OfflineBarcodeScanner(),
+  });
   final Checkout checkout;
+  final BarcodeScanner scanner;
 
   @override
   State<Selection> createState() => _SelectionState();
@@ -22,7 +29,12 @@ class Selection extends StatefulWidget {
 
 class _SelectionState extends State<Selection> {
   Checkout get checkout => widget.checkout;
+  final _search = TextEditingController();
   Future<List<StoreProduct>>? _catalogFuture;
+  bool _favoritesOnly = false;
+  String? _selectedCategory;
+  bool _initializedTab = false;
+  String? _scannerNotice;
 
   @override
   void initState() {
@@ -30,6 +42,12 @@ class _SelectionState extends State<Selection> {
     if (checkout.store case final StoreWorkspace workspace) {
       _catalogFuture = workspace.listProducts();
     }
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   List<StoreProduct> _fallbackProducts() => [
@@ -43,6 +61,60 @@ class _SelectionState extends State<Selection> {
         imageKey: p.name.toLowerCase(),
       ),
   ];
+
+  void _syncInitialTab(List<StoreProduct> products) {
+    if (_initializedTab) return;
+    _initializedTab = true;
+    // Open on favorites when any favorite item exists; otherwise show all.
+    _favoritesOnly = products.any((p) => p.favorite);
+  }
+
+  Future<void> _scanBarcode(List<StoreProduct> products) async {
+    final t = Language.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await widget.scanner.scan(context);
+    if (!mounted) return;
+
+    switch (result.status) {
+      case ScanStatus.cancelled:
+        return;
+      case ScanStatus.permissionDenied:
+      case ScanStatus.unavailable:
+        setState(() {
+          _scannerNotice = t(
+            'Camera access is unavailable. Use name search or tap items below.',
+            'Hindi magamit ang camera. Maghanap gamit ang pangalan o pumili sa ibaba.',
+          );
+        });
+        return;
+      case ScanStatus.scanned:
+        final code = result.code ?? '';
+        final match = findByBarcode(products, code);
+        setState(() => _scannerNotice = null);
+        if (match == null) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                t(
+                  'No product found for barcode $code.',
+                  'Walang panindang tugma sa barcode $code.',
+                ),
+              ),
+            ),
+          );
+          return;
+        }
+        checkout.add(match.toSaleProduct());
+        messenger.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              t('Added 1 ${match.name}', 'Nadagdag: 1 ${match.name}'),
+            ),
+          ),
+        );
+    }
+  }
 
   Future<void> _discard(BuildContext context) async {
     final t = Language.of(context);
@@ -97,41 +169,184 @@ class _SelectionState extends State<Selection> {
                   child: FutureBuilder<List<StoreProduct>>(
                     future: _catalogFuture,
                     builder: (context, snapshot) {
-                      final products = _catalogFuture == null
+                      final loaded = _catalogFuture == null
                           ? _fallbackProducts()
-                          : snapshot.data ?? _fallbackProducts();
+                          : snapshot.data;
+                      if (loaded != null) _syncInitialTab(loaded);
+                      final products = loaded ?? _fallbackProducts();
+                      final categories = extractCategories(products);
+                      final filtered = filterProducts(
+                        products,
+                        favoritesOnly: _favoritesOnly,
+                        category: _selectedCategory,
+                        query: _search.text,
+                      );
+
                       return ListView(
                         children: [
                           Text(t.newSale, style: amount),
                           gap,
-                          Text(
-                            t(
-                              'Tap an item to add one piece.',
-                              'Pindutin para magdagdag ng isa.',
-                            ),
-                            style: const TextStyle(fontSize: 16),
-                          ),
-                          const SizedBox(height: 16),
-                          LayoutBuilder(
-                            builder: (context, box) {
-                              final single =
-                                  MediaQuery.textScalerOf(context).scale(18) >
-                                  26;
-                              return Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final product in products)
-                                    SizedBox(
-                                      width: single
-                                          ? box.maxWidth
-                                          : (box.maxWidth - 8) / 2,
-                                      child: _Tile(product, sale, checkout),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  key: const ValueKey('product-search'),
+                                  controller: _search,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    hintText: t(
+                                      'Search name or barcode',
+                                      'Maghanap ng paninda',
                                     ),
-                                ],
-                              );
-                            },
+                                    prefixIcon: const Icon(Icons.search),
+                                    suffixIcon: _search.text.isNotEmpty
+                                        ? IconButton(
+                                            key: const ValueKey(
+                                              'clear-product-search',
+                                            ),
+                                            tooltip: t('Clear', 'Burahin'),
+                                            onPressed: () {
+                                              _search.clear();
+                                              setState(() {});
+                                            },
+                                            icon: const Icon(Icons.close),
+                                          )
+                                        : null,
+                                    border: const OutlineInputBorder(
+                                      borderRadius: corners,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton.filledTonal(
+                                key: const ValueKey('scan-barcode'),
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                tooltip: t(
+                                  'Scan barcode',
+                                  'I-scan ang barcode',
+                                ),
+                                onPressed: () => _scanBarcode(products),
+                                icon: const Icon(Icons.qr_code_scanner),
+                              ),
+                            ],
                           ),
+                          if (_scannerNotice != null) ...[
+                            gap,
+                            Container(
+                              key: const ValueKey('scanner-notice'),
+                              padding: const EdgeInsets.all(10),
+                              decoration: const BoxDecoration(
+                                color: Color(0xffffede7),
+                                borderRadius: corners,
+                              ),
+                              child: Text(
+                                _scannerNotice!,
+                                style: const TextStyle(color: error),
+                              ),
+                            ),
+                          ],
+                          gap,
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                ChoiceChip(
+                                  key: const ValueKey('filter-favorites'),
+                                  label: Text(t('Favorites', 'Paborito')),
+                                  selected:
+                                      _search.text.trim().isEmpty &&
+                                      _favoritesOnly,
+                                  onSelected: (_) => setState(() {
+                                    _search.clear();
+                                    _favoritesOnly = true;
+                                    _selectedCategory = null;
+                                  }),
+                                ),
+                                const SizedBox(width: 8),
+                                ChoiceChip(
+                                  key: const ValueKey('filter-all'),
+                                  label: Text(t('All', 'Lahat')),
+                                  selected:
+                                      _search.text.trim().isEmpty &&
+                                      !_favoritesOnly &&
+                                      _selectedCategory == null,
+                                  onSelected: (_) => setState(() {
+                                    _search.clear();
+                                    _favoritesOnly = false;
+                                    _selectedCategory = null;
+                                  }),
+                                ),
+                                for (final category in categories) ...[
+                                  const SizedBox(width: 8),
+                                  ChoiceChip(
+                                    key: ValueKey('filter-cat-$category'),
+                                    label: Text(category),
+                                    selected:
+                                        _search.text.trim().isEmpty &&
+                                        !_favoritesOnly &&
+                                        _selectedCategory == category,
+                                    onSelected: (_) => setState(() {
+                                      _search.clear();
+                                      _favoritesOnly = false;
+                                      _selectedCategory = category;
+                                    }),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          gap,
+                          if (filtered.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 24),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    t(
+                                      'No matching products.',
+                                      'Walang nahanap na paninda.',
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  gap,
+                                  TextButton(
+                                    onPressed: () => setState(() {
+                                      _search.clear();
+                                      _favoritesOnly = false;
+                                      _selectedCategory = null;
+                                    }),
+                                    child: Text(
+                                      t('Show all items', 'Ipakita lahat'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            LayoutBuilder(
+                              builder: (context, box) {
+                                final single =
+                                    MediaQuery.textScalerOf(context).scale(18) >
+                                    26;
+                                return Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final product in filtered)
+                                      SizedBox(
+                                        width: single
+                                            ? box.maxWidth
+                                            : (box.maxWidth - 8) / 2,
+                                        child: _Tile(product, sale, checkout),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
                         ],
                       );
                     },
