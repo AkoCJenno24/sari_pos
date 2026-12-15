@@ -10,6 +10,9 @@ import '../../features/catalog/domain/product.dart';
 import '../../features/catalog/domain/stock_adjustment.dart';
 import '../../features/checkout/application/sale_store.dart';
 import '../../features/checkout/domain/sale.dart';
+import '../../features/cloud/application/cloud_gateway.dart';
+import '../../features/cloud/domain/backup_and_account.dart';
+import '../../features/cloud/domain/plan_entitlements.dart';
 import '../../features/customers/domain/customer.dart';
 import '../../features/dashboard/domain/daily_summary.dart';
 import '../../features/history/domain/corrections_and_history.dart';
@@ -2446,6 +2449,560 @@ ORDER BY o.seq DESC
       );
     }
     return result;
+  }
+
+  static const _snapshotTables = <String>[
+    'stores',
+    'operations',
+    'products',
+    'units',
+    'customers',
+    'sales',
+    'sale_lines',
+    'cost_parts',
+    'payments',
+    'purchases',
+    'purchase_lines',
+    'price_changes',
+    'returns',
+    'return_lines',
+    'stock_moves',
+    'debt_entries',
+    'expenses',
+    'owner_moves',
+    'day_counts',
+    'refunds',
+    'settlements',
+    'cost_revisions',
+  ];
+
+  Future<Map<String, String>> _readSettings() async {
+    final rows = await db
+        .customSelect('SELECT setting_key, setting_value FROM app_settings')
+        .get();
+    return {
+      for (final r in rows)
+        r.read<String>('setting_key'): r.read<String>('setting_value'),
+    };
+  }
+
+  Future<void> _putSetting(String key, String? value) async {
+    if (value == null) {
+      await db.customStatement(
+        'DELETE FROM app_settings WHERE setting_key = ?',
+        [key],
+      );
+    } else {
+      await db.customStatement(
+        'INSERT OR REPLACE INTO app_settings (setting_key, setting_value) VALUES (?,?)',
+        [key, value],
+      );
+    }
+  }
+
+  @override
+  Future<AccountBinding?> getAccountBinding() async {
+    final map = await _readSettings();
+    final ownerId = map['acct_owner_id'];
+    final email = map['acct_email'];
+    final storeId = map['acct_store_id'];
+    final storeName = map['acct_store_name'];
+    final regAt = int.tryParse(map['acct_registered_at'] ?? '');
+    if (ownerId == null ||
+        email == null ||
+        storeId == null ||
+        storeName == null ||
+        regAt == null) {
+      return null;
+    }
+    return AccountBinding(
+      ownerId: ownerId,
+      email: email,
+      storeId: storeId,
+      storeName: storeName,
+      registeredAt: regAt,
+      setupCompletedAt: int.tryParse(map['acct_setup_completed_at'] ?? ''),
+    );
+  }
+
+  Future<void> _saveAccountBinding(AccountBinding b) async {
+    await _putSetting('acct_owner_id', b.ownerId);
+    await _putSetting('acct_email', b.email);
+    await _putSetting('acct_store_id', b.storeId);
+    await _putSetting('acct_store_name', b.storeName);
+    await _putSetting('acct_registered_at', '${b.registeredAt}');
+    await _putSetting(
+      'acct_setup_completed_at',
+      b.setupCompletedAt != null ? '${b.setupCompletedAt}' : null,
+    );
+  }
+
+  Future<PlanRecord> _readPlanRecord() async {
+    final map = await _readSettings();
+    return PlanRecord(
+      setupCompletedAt: int.tryParse(map['acct_setup_completed_at'] ?? ''),
+      trialStartsAt: int.tryParse(map['plan_trial_starts_at'] ?? ''),
+      trialEndsAt: int.tryParse(map['plan_trial_ends_at'] ?? ''),
+      paidExpiresAt: int.tryParse(map['plan_paid_expires_at'] ?? ''),
+      offlineClockWatermark: int.tryParse(map['plan_clock_watermark'] ?? ''),
+      confirmedOnlineExpiredAt: int.tryParse(
+        map['plan_confirmed_expired_at'] ?? '',
+      ),
+    );
+  }
+
+  Future<void> _savePlanRecord(PlanRecord record) async {
+    await _putSetting(
+      'acct_setup_completed_at',
+      record.setupCompletedAt != null ? '${record.setupCompletedAt}' : null,
+    );
+    await _putSetting(
+      'plan_trial_starts_at',
+      record.trialStartsAt != null ? '${record.trialStartsAt}' : null,
+    );
+    await _putSetting(
+      'plan_trial_ends_at',
+      record.trialEndsAt != null ? '${record.trialEndsAt}' : null,
+    );
+    await _putSetting(
+      'plan_paid_expires_at',
+      record.paidExpiresAt != null ? '${record.paidExpiresAt}' : null,
+    );
+    await _putSetting(
+      'plan_clock_watermark',
+      record.offlineClockWatermark != null
+          ? '${record.offlineClockWatermark}'
+          : null,
+    );
+    await _putSetting(
+      'plan_confirmed_expired_at',
+      record.confirmedOnlineExpiredAt != null
+          ? '${record.confirmedOnlineExpiredAt}'
+          : null,
+    );
+  }
+
+  @override
+  Future<AccountBinding> registerOnlineAccount({
+    required CloudGateway gateway,
+    required String email,
+    required String storeName,
+    String? password,
+    bool completeSetup = true,
+  }) async {
+    final storeRow = await db
+        .customSelect('SELECT id FROM stores LIMIT 1')
+        .getSingle();
+    final localStoreId = storeRow.read<String>('id');
+    final now = clock().toUtc();
+    final binding = await gateway.registerOnline(
+      email: email,
+      storeName: storeName,
+      localStoreId: localStoreId,
+      password: password,
+      completeSetup: completeSetup,
+      now: now,
+    );
+    final existingPlan = await _readPlanRecord();
+    final nextPlan = completeSetup
+        ? existingPlan.completeSetup(now)
+        : existingPlan;
+    await db.transaction(() async {
+      await _saveAccountBinding(binding);
+      await _savePlanRecord(nextPlan);
+    });
+    return binding;
+  }
+
+  @override
+  Future<PlanEntitlement> completeStoreSetup({CloudGateway? gateway}) async {
+    final binding = await getAccountBinding();
+    if (binding == null) throw BackupConflict.notRegistered;
+    final now = clock().toUtc();
+    final current = await _readPlanRecord();
+    final next = current.completeSetup(now);
+    final updatedBinding = AccountBinding(
+      ownerId: binding.ownerId,
+      email: binding.email,
+      storeId: binding.storeId,
+      storeName: binding.storeName,
+      registeredAt: binding.registeredAt,
+      setupCompletedAt: next.setupCompletedAt,
+    );
+    await db.transaction(() async {
+      await _saveAccountBinding(updatedBinding);
+      await _savePlanRecord(next);
+    });
+    if (gateway != null) {
+      await gateway.savePlanRecord(
+        ownerId: binding.ownerId,
+        storeId: binding.storeId,
+        storeName: binding.storeName,
+        record: next,
+      );
+    }
+    return evaluatePlanEntitlement(
+      record: next,
+      now: now,
+      isOnline: gateway != null,
+    );
+  }
+
+  @override
+  Future<AccountBinding> updateStoreProfile({
+    required String storeName,
+    CloudGateway? gateway,
+  }) async {
+    final binding = await getAccountBinding();
+    if (binding == null) throw BackupConflict.notRegistered;
+    final clean = storeName.trim();
+    if (clean.isEmpty) throw ArgumentError('Store name cannot be empty');
+    final updated = AccountBinding(
+      ownerId: binding.ownerId,
+      email: binding.email,
+      storeId: binding.storeId,
+      storeName: clean,
+      registeredAt: binding.registeredAt,
+      setupCompletedAt: binding.setupCompletedAt,
+    );
+    await db.transaction(() => _saveAccountBinding(updated));
+    if (gateway != null) {
+      final plan = await _readPlanRecord();
+      await gateway.savePlanRecord(
+        ownerId: updated.ownerId,
+        storeId: updated.storeId,
+        storeName: updated.storeName,
+        record: plan,
+      );
+    }
+    return updated;
+  }
+
+  @override
+  Future<PlanEntitlement> getPlanEntitlement({bool isOnline = false}) async {
+    final now = clock().toUtc();
+    final nowMs = now.millisecondsSinceEpoch;
+    var record = await _readPlanRecord();
+    // Advance monotonic offline clock watermark so offline restarts cannot
+    // extend the 7-day grace window.
+    if (record.offlineClockWatermark == null ||
+        nowMs > record.offlineClockWatermark!) {
+      record = record.copyWith(offlineClockWatermark: nowMs);
+      await db.transaction(() => _savePlanRecord(record));
+    }
+    return evaluatePlanEntitlement(
+      record: record,
+      now: now,
+      isOnline: isOnline,
+    );
+  }
+
+  @override
+  Future<PlanEntitlement> syncPlanWithCloud(CloudGateway gateway) async {
+    final binding = await getAccountBinding();
+    if (binding == null) throw BackupConflict.notRegistered;
+    final now = clock().toUtc();
+    final nowMs = now.millisecondsSinceEpoch;
+    final local = await _readPlanRecord();
+    final remote = await gateway.fetchPlanRecord(
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+    );
+
+    // Merge remote renewal/setup state while strictly preserving immutable
+    // trial start/end timestamps.
+    var merged = PlanRecord(
+      setupCompletedAt: local.setupCompletedAt ?? remote?.setupCompletedAt,
+      trialStartsAt: local.trialStartsAt ?? remote?.trialStartsAt,
+      trialEndsAt: local.trialEndsAt ?? remote?.trialEndsAt,
+      paidExpiresAt: _laterMs(local.paidExpiresAt, remote?.paidExpiresAt),
+      offlineClockWatermark: _laterMs(local.offlineClockWatermark, nowMs),
+      confirmedOnlineExpiredAt: local.confirmedOnlineExpiredAt,
+    );
+
+    final onlineEval = evaluatePlanEntitlement(
+      record: merged,
+      now: now,
+      isOnline: true,
+    );
+    if (!onlineEval.isPremium &&
+        (onlineEval.status == PlanStatus.trialExpired ||
+            onlineEval.status == PlanStatus.paidExpired)) {
+      merged = merged.copyWith(confirmedOnlineExpiredAt: nowMs);
+    } else if (onlineEval.isPremium) {
+      merged = merged.copyWith(clearConfirmedExpired: true);
+    }
+
+    await db.transaction(() => _savePlanRecord(merged));
+    final finalEval = evaluatePlanEntitlement(
+      record: merged,
+      now: now,
+      isOnline: true,
+    );
+    // If paid expiry is past its 30-day recovery version transition, prune
+    // older cloud backups while leaving local history intact.
+    if (finalEval.status == PlanStatus.paidExpired &&
+        !finalEval.canRestoreOlderBackups) {
+      await gateway.pruneExpiredPaidBackups(
+        ownerId: binding.ownerId,
+        storeId: binding.storeId,
+      );
+    }
+    return finalEval;
+  }
+
+  @override
+  Future<PlanEntitlement> applyPaidSubscription({
+    required DateTime paidExpiresAt,
+    CloudGateway? gateway,
+  }) async {
+    final binding = await getAccountBinding();
+    if (binding == null) throw BackupConflict.notRegistered;
+    final now = clock().toUtc();
+    final current = await _readPlanRecord();
+    final next = current.withPaidExpiry(paidExpiresAt, verifiedAt: now);
+    await db.transaction(() => _savePlanRecord(next));
+    if (gateway != null) {
+      await gateway.savePlanRecord(
+        ownerId: binding.ownerId,
+        storeId: binding.storeId,
+        storeName: binding.storeName,
+        record: next,
+      );
+    }
+    return evaluatePlanEntitlement(
+      record: next,
+      now: now,
+      isOnline: gateway != null,
+    );
+  }
+
+  @override
+  Future<RecoveryState> getRecoveryState() async {
+    final map = await _readSettings();
+    final maxSeqRow = await db
+        .customSelect('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM operations')
+        .getSingle();
+    return RecoveryState(
+      generation: int.tryParse(map['rec_generation'] ?? '') ?? 1,
+      acknowledgedSeq: int.tryParse(map['rec_ack_seq'] ?? '') ?? 0,
+      highestSeq: maxSeqRow.read<int>('max_seq'),
+      lastSuccessAt: int.tryParse(map['rec_last_success_at'] ?? ''),
+      lastVersionId: map['rec_last_version_id'],
+    );
+  }
+
+  Future<StoreSnapshot> _exportSnapshot(AccountBinding binding) async {
+    return db.transaction(() async {
+      final maxSeqRow = await db
+          .customSelect(
+            'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM operations',
+          )
+          .getSingle();
+      final throughSeq = maxSeqRow.read<int>('max_seq');
+      final tables = <String, List<Map<String, Object?>>>{};
+      for (final table in _snapshotTables) {
+        final orderBy = table == 'operations' ? ' ORDER BY seq ASC' : '';
+        final rows = await db
+            .customSelect('SELECT * FROM $table$orderBy')
+            .get();
+        tables[table] = [
+          for (final r in rows) Map<String, Object?>.from(r.data),
+        ];
+      }
+      final hash = StoreSnapshot.computeManifestHash(
+        schemaVersion: db.schemaVersion,
+        throughSeq: throughSeq,
+        tables: tables,
+      );
+      return StoreSnapshot(
+        versionId: ids.v4(),
+        ownerId: binding.ownerId,
+        storeId: binding.storeId,
+        schemaVersion: db.schemaVersion,
+        throughSeq: throughSeq,
+        createdAt: clock().toUtc().millisecondsSinceEpoch,
+        tables: tables,
+        manifestHash: hash,
+      );
+    });
+  }
+
+  Future<void> _ackBackup(CloudBackupMeta meta) => db.transaction(() async {
+    await _putSetting('rec_ack_seq', '${meta.throughSeq}');
+    await _putSetting('rec_last_success_at', '${meta.publishedAt}');
+    await _putSetting('rec_last_version_id', meta.versionId);
+  });
+
+  @override
+  Future<CloudBackupMeta> backupNow(CloudGateway gateway) async {
+    final binding = await getAccountBinding();
+    if (binding == null) throw BackupConflict.notRegistered;
+    final entitlement = await getPlanEntitlement(isOnline: true);
+    final snapshot = await _exportSnapshot(binding);
+    final meta = entitlement.isPremium
+        ? await gateway.uploadPremiumBackup(
+            ownerId: binding.ownerId,
+            storeId: binding.storeId,
+            snapshot: snapshot,
+            recordDailyPoint: true,
+            dayKey: utcDayKey(clock()),
+          )
+        : await gateway.uploadFreeBackup(
+            ownerId: binding.ownerId,
+            storeId: binding.storeId,
+            snapshot: snapshot,
+          );
+    // Acknowledge locally only after cloud publication succeeds.
+    await _ackBackup(meta);
+    return meta;
+  }
+
+  @override
+  Future<CloudBackupMeta?> autoSyncIfEligible(
+    CloudGateway gateway, {
+    bool recordDailyPoint = false,
+  }) async {
+    final binding = await getAccountBinding();
+    if (binding == null) return null;
+    final entitlement = await getPlanEntitlement(isOnline: true);
+    if (!entitlement.canAutoBackup) return null;
+    final rec = await getRecoveryState();
+    if (!rec.hasPendingChanges && !recordDailyPoint) return null;
+    final snapshot = await _exportSnapshot(binding);
+    final meta = await gateway.uploadPremiumBackup(
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+      snapshot: snapshot,
+      recordDailyPoint: recordDailyPoint,
+      dayKey: utcDayKey(clock()),
+    );
+    await _ackBackup(meta);
+    return meta;
+  }
+
+  @override
+  Future<List<CloudBackupMeta>> listCloudBackups(CloudGateway gateway) async {
+    final binding = await getAccountBinding();
+    if (binding == null) throw BackupConflict.notRegistered;
+    final entitlement = await getPlanEntitlement(isOnline: true);
+    if (entitlement.status == PlanStatus.paidExpired &&
+        !entitlement.canRestoreOlderBackups) {
+      await gateway.pruneExpiredPaidBackups(
+        ownerId: binding.ownerId,
+        storeId: binding.storeId,
+      );
+    }
+    final backups = await gateway.listBackups(
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+    );
+    if (!entitlement.canRestoreOlderBackups && backups.length > 1) {
+      return [backups.first];
+    }
+    return backups;
+  }
+
+  @override
+  Future<void> restoreFromPayload(
+    String rawPayload, {
+    required String expectedOwnerId,
+  }) async {
+    final snapshot = StoreSnapshot.parseAndVerify(
+      rawPayload,
+      expectedOwnerId: expectedOwnerId,
+      maxSupportedSchema: db.schemaVersion,
+    );
+
+    await db.transaction(() async {
+      await db.customStatement('UPDATE stores SET singleton=singleton WHERE 0');
+      await db.customStatement('UPDATE operations SET reverses_id = NULL');
+      for (final table in _snapshotTables.reversed) {
+        await db.customStatement('DELETE FROM $table');
+      }
+      for (final table in _snapshotTables) {
+        final rows = snapshot.tables[table] ?? const [];
+        for (final row in rows) {
+          final cols = row.keys.toList();
+          final placeholders = List.filled(cols.length, '?').join(',');
+          final values = [for (final c in cols) row[c]];
+          await db.customStatement(
+            'INSERT INTO $table (${cols.join(',')}) VALUES ($placeholders)',
+            values,
+          );
+        }
+      }
+      final fkErrors = await db.customSelect('PRAGMA foreign_key_check').get();
+      if (fkErrors.isNotEmpty) {
+        throw StateError('Snapshot failed foreign key validation');
+      }
+      final currentGen =
+          int.tryParse((await _readSettings())['rec_generation'] ?? '') ?? 1;
+      await _putSetting('rec_generation', '${currentGen + 1}');
+      await _putSetting('rec_ack_seq', '${snapshot.throughSeq}');
+      await _putSetting('rec_last_success_at', '${snapshot.createdAt}');
+      await _putSetting('rec_last_version_id', snapshot.versionId);
+    });
+  }
+
+  @override
+  Future<void> restoreFromCloud({
+    required CloudGateway gateway,
+    required String email,
+    String? password,
+    String? versionId,
+  }) async {
+    final binding = await gateway.signInOnline(
+      email: email,
+      password: password,
+    );
+    final remotePlan = await gateway.fetchPlanRecord(
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+    );
+    final now = clock().toUtc();
+    if (remotePlan != null) {
+      final ent = evaluatePlanEntitlement(
+        record: remotePlan,
+        now: now,
+        isOnline: true,
+      );
+      if (ent.status == PlanStatus.paidExpired && !ent.canRestoreOlderBackups) {
+        await gateway.pruneExpiredPaidBackups(
+          ownerId: binding.ownerId,
+          storeId: binding.storeId,
+        );
+      }
+    }
+    final backups = await gateway.listBackups(
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+    );
+    if (backups.isEmpty) throw BackupConflict.noBackupFound;
+    final target = versionId != null
+        ? backups.firstWhere(
+            (b) => b.versionId == versionId,
+            orElse: () => throw BackupConflict.noBackupFound,
+          )
+        : backups.first;
+    final payload = await gateway.downloadBackupPayload(
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+      versionId: target.versionId,
+    );
+    await restoreFromPayload(payload, expectedOwnerId: binding.ownerId);
+    await db.transaction(() async {
+      await _saveAccountBinding(binding);
+      if (remotePlan != null) {
+        await _savePlanRecord(remotePlan);
+      }
+    });
+  }
+
+  static int? _laterMs(int? a, int? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return a >= b ? a : b;
   }
 
   @override

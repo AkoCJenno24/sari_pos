@@ -1,10 +1,30 @@
 # Project status
 
-Current phase | Phase 3 complete (POS-003–POS-023 and POS-032–POS-035 implemented and verified offline).
-Next | Phase 4 (POS-024 Internal trading day: rebuild & install the release APK on your physical phone to run a full offline trading day and reconcile all 8 reports), or commit Phase 3 changes first.
+Current phase | Phase 6 complete and accepted (POS-001–POS-028 and POS-032–POS-035 implemented, verified offline and live against Supabase `sari-pos` on physical Android 15 hardware).
+Next | Optional post-MVP enhancements (native camera barcode plugin, native biometric `local_auth`, native OS share-sheet plugin, or future web owner dashboard).
 POS-001 owner acceptance | Approved 15 December 2026.
-POS-002 owner acceptance | Pending.
-POS-003 – POS-023, POS-032 – POS-035 owner acceptance | Pending.
+POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December 2026 (verified on physical itel S688LN, Android 15, live Supabase `sari-pos` release APK).
+
+## 2026-12-15 | Phase 6 · POS-027 Automatic uploads, POS-028 Trial & plan entitlements, and live Supabase wiring
+
+- Provisioned live Supabase project `sari-pos` (`xjckrrmncwqsmlxcjodm`, `ap-southeast-1`, `https://xjckrrmncwqsmlxcjodm.supabase.co`) and applied [20261215000001_sari_pos_cloud_schema.sql](supabase/migrations/20261215000001_sari_pos_cloud_schema.sql): `public.stores` (with immutable `trial_starts_at`/`trial_ends_at` trigger), `public.store_backups`, private Storage bucket `sari-pos-backups`, and `TO authenticated` owner-scoped RLS policies across tables and storage (`get_advisors(security)` returned 0 lints).
+- Added pure Dart POS-028 plan, 60-day trial, 7-day monotonic offline grace, and independent 30-day paid-expiry backup transition evaluator in [plan_entitlements.dart](lib/features/cloud/domain/plan_entitlements.dart).
+- Extended [cloud_gateway.dart](lib/features/cloud/application/cloud_gateway.dart), [store_workspace.dart](lib/features/catalog/application/store_workspace.dart), and [local_sales.dart](lib/infrastructure/database/local_sales.dart) with `uploadPremiumBackup` (atomic `auto_latest` + 30-daily-point rolling retention), `pruneExpiredPaidBackups`, `completeStoreSetup`, `updateStoreProfile`, `getPlanEntitlement`, `syncPlanWithCloud`, `applyPaidSubscription`, `autoSyncIfEligible`, and `listCloudBackups` on schema v11.
+- Added `supabase_flutter` (`2.18.5`), [supabase_config.dart](lib/infrastructure/supabase/supabase_config.dart) (using the modern publishable key with `--dart-define` overrides), [supabase_cloud_gateway.dart](lib/infrastructure/supabase/supabase_cloud_gateway.dart) (including explicit `BackupConflict.emailConfirmationRequired` handling), and `android.permission.INTERNET` in [AndroidManifest.xml](android/app/src/main/AndroidManifest.xml), wired offline-safely in [main.dart](lib/main.dart).
+- Updated [cloud_backup_page.dart](lib/features/cloud/presentation/cloud_backup_page.dart) with password field for Supabase Auth, clear email-confirmation guidance, Plan & Trial status card, **Complete Setup**, **Auto-Sync Pending Now**, **Sync Plan & Check Cloud Versions**, and selectable Cloud Recovery Points.
+- Formatted all 62 Dart files, ran `flutter analyze` with no issues, and passed all 117 tests across 12 test files, including [plan_and_cloud_test.dart](test/features/plan_and_cloud_test.dart), [local_sales_test.dart](test/database/local_sales_test.dart), and [widget_test.dart](test/widget_test.dart).
+- Built `build\app\outputs\flutter-apk\app-release.apk` (60.7 MB), installed on physical `itel S688LN` (`1557525595001075`, Android 15), and received owner confirmation after live Supabase verification.
+- Remaining optional native plugins / checks: native biometric (`local_auth`), native OS share-sheet (`share_plus`), native camera barcode plugin, and accessibility checks.
+
+## 2026-12-15 | Phase 4 acceptance & Phase 5 · POS-025 Registration & POS-026 Manual backup and restore
+
+- Logged owner acceptance of the Phase 4 (`POS-024`) internal trading-day trial on physical `itel S688LN` (`1557525595001075`, Android 15, v11 release APK) covering `POS-002`–`POS-024` and `POS-032`–`POS-035`.
+- Added pure Dart account binding, recovery state, email validation, and canonical SHA-256 `StoreSnapshot` serialization/verification in [backup_and_account.dart](lib/features/cloud/domain/backup_and_account.dart) (rejecting CSV/PDF report exports, tampered checksums, wrong owner accounts, and unsupported schema versions).
+- Added the `CloudGateway` abstraction and `SimulatedCloudGateway` in [cloud_gateway.dart](lib/features/cloud/application/cloud_gateway.dart) enforcing online-only registration/backup/restore, owner isolation, atomic upload replacement (interrupted uploads preserve the prior complete backup), and free-plan latest-only retention.
+- Extended [store_workspace.dart](lib/features/catalog/application/store_workspace.dart) and [local_sales.dart](lib/infrastructure/database/local_sales.dart) with `getAccountBinding`, `registerOnlineAccount`, `getRecoveryState`, `backupNow`, `restoreFromCloud`, and `restoreFromPayload` using existing schema v11 (`app_settings` for local binding/recovery cursor; full 22-table snapshot export excluding `app_settings`; transactional atomic restore with `PRAGMA foreign_key_check`).
+- Built [cloud_backup_page.dart](lib/features/cloud/presentation/cloud_backup_page.dart) (`CloudBackupPage` with first-use connectivity notice, email + store name registration, last backup timestamp, pending changes counter, **Back Up Now**, and **Restore from Cloud** confirmation) and wired the Dashboard **Backup** shortcut in [dashboard.dart](lib/features/dashboard/dashboard.dart).
+- Formatted all 58 Dart files, ran `flutter analyze` with no issues, and passed all 110 tests across all 11 test files, including [local_sales_test.dart](test/database/local_sales_test.dart) (offline registration block, online registration + offline restart/cash sale, Backup 1 -> Backup 2 -> interrupted Backup 3 keeps Backup 2, cross-account block, CSV/PDF export rejection, and full restore onto a fresh SQLite database) and [widget_test.dart](test/widget_test.dart).
+- Still unverified: live Supabase Auth & Storage adapter (`SupabaseCloudGateway`), physical replacement-phone restore test, native biometric/share/camera plugins, and accessibility checks. Automatic uploads and trial/plan access await Phase 6 (`POS-027`–`POS-028`).
 
 ## 2026-12-15 | Phase 3 completion · POS-032 Archives, POS-033 Digital overpayments, POS-034 Historical cost corrections & POS-035 Correction reasons
 

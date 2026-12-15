@@ -1,4 +1,7 @@
 import '../../checkout/domain/sale.dart';
+import '../../cloud/application/cloud_gateway.dart';
+import '../../cloud/domain/backup_and_account.dart';
+import '../../cloud/domain/plan_entitlements.dart';
 import '../../customers/domain/customer.dart';
 import '../../dashboard/domain/daily_summary.dart';
 import '../../history/domain/corrections_and_history.dart';
@@ -63,5 +66,41 @@ abstract interface class StoreWorkspace {
   Future<List<UnknownCostPartItem>> listUnknownCostParts();
   Future<int> applyCostRevision(CostRevisionInput input);
   Future<List<FinancialHistoryEntry>> listFinancialHistory();
+  Future<AccountBinding?> getAccountBinding();
+  Future<AccountBinding> registerOnlineAccount({
+    required CloudGateway gateway,
+    required String email,
+    required String storeName,
+    String? password,
+    bool completeSetup = true,
+  });
+  Future<PlanEntitlement> completeStoreSetup({CloudGateway? gateway});
+  Future<AccountBinding> updateStoreProfile({
+    required String storeName,
+    CloudGateway? gateway,
+  });
+  Future<PlanEntitlement> getPlanEntitlement({bool isOnline = false});
+  Future<PlanEntitlement> syncPlanWithCloud(CloudGateway gateway);
+  Future<PlanEntitlement> applyPaidSubscription({
+    required DateTime paidExpiresAt,
+    CloudGateway? gateway,
+  });
+  Future<RecoveryState> getRecoveryState();
+  Future<CloudBackupMeta> backupNow(CloudGateway gateway);
+  Future<CloudBackupMeta?> autoSyncIfEligible(
+    CloudGateway gateway, {
+    bool recordDailyPoint = false,
+  });
+  Future<List<CloudBackupMeta>> listCloudBackups(CloudGateway gateway);
+  Future<void> restoreFromCloud({
+    required CloudGateway gateway,
+    required String email,
+    String? password,
+    String? versionId,
+  });
+  Future<void> restoreFromPayload(
+    String rawPayload, {
+    required String expectedOwnerId,
+  });
   Future<DailySummary> dailySummary();
 }

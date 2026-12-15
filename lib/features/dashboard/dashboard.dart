@@ -8,6 +8,8 @@ import '../catalog/application/store_workspace.dart';
 import '../catalog/presentation/products_page.dart';
 import '../checkout/application/checkout.dart';
 import '../checkout/presentation/selection.dart';
+import '../cloud/application/cloud_gateway.dart';
+import '../cloud/presentation/cloud_backup_page.dart';
 import '../customers/presentation/customers_page.dart';
 import '../history/presentation/history_page.dart';
 import '../money/presentation/cash_drawer_page.dart';
@@ -23,16 +25,20 @@ class Dashboard extends StatefulWidget {
     super.key,
     this.scanner = const OfflineBarcodeScanner(),
     this.biometric = const UnavailableBiometricAuthenticator(),
+    this.cloudGateway,
   });
   final Checkout checkout;
   final BarcodeScanner scanner;
   final BiometricAuthenticator biometric;
+  final CloudGateway? cloudGateway;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
 
 class _DashboardState extends State<Dashboard> {
   Checkout get checkout => widget.checkout;
+  late final CloudGateway _gateway =
+      widget.cloudGateway ?? SimulatedCloudGateway();
   StoreWorkspace? get _workspace => checkout.store is StoreWorkspace
       ? checkout.store as StoreWorkspace
       : null;
@@ -559,6 +565,25 @@ class _DashboardState extends State<Dashboard> {
                         },
                         icon: const Icon(Icons.lock_outline),
                         label: Text(t('App Lock', 'Lock')),
+                      ),
+                    if (workspace != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('shortcut-backup'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  CloudBackupPage(workspace, gateway: _gateway),
+                            ),
+                          );
+                          if (mounted) _refresh();
+                        },
+                        icon: const Icon(Icons.cloud_outlined),
+                        label: Text(t('Backup', 'Backup')),
                       ),
                   ],
                 ),

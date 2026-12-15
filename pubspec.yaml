@@ -36,6 +36,7 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.6
   sqlite3: ^3.9.3
+  supabase_flutter: ^2.18.5
   uuid: ^4.7.0
 
 

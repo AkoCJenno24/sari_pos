@@ -1,0 +1,533 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../features/cloud/application/cloud_gateway.dart';
+import '../../features/cloud/domain/backup_and_account.dart';
+import '../../features/cloud/domain/plan_entitlements.dart';
+import 'supabase_config.dart';
+
+/// Live Supabase-backed [CloudGateway] using Supabase Auth, PostgREST
+/// (`public.stores`, `public.store_backups`), and private Storage bucket
+/// (`sari-pos-backups`) protected by row-level security.
+class SupabaseCloudGateway implements CloudGateway {
+  SupabaseCloudGateway(this._client);
+
+  final SupabaseClient _client;
+
+  Never _rethrowCloudError(Object error) {
+    if (error is BackupConflict) throw error;
+    if (error is SocketException || error is HttpException) {
+      throw BackupConflict.offlineUnavailable;
+    }
+    if (error is AuthException) {
+      final msg = error.message.toLowerCase();
+      if (msg.contains('email not confirmed') ||
+          msg.contains('email_not_confirmed')) {
+        throw BackupConflict.emailConfirmationRequired;
+      }
+      if (msg.contains('socket') ||
+          msg.contains('network') ||
+          msg.contains('failed host lookup') ||
+          msg.contains('connection')) {
+        throw BackupConflict.offlineUnavailable;
+      }
+      throw BackupConflict.unauthorizedAccount;
+    }
+    if (error is PostgrestException) {
+      if (error.code == '42501') throw BackupConflict.unauthorizedAccount;
+      throw BackupConflict.offlineUnavailable;
+    }
+    if (error is StorageException) {
+      if (error.statusCode == '403' || error.statusCode == '401') {
+        throw BackupConflict.unauthorizedAccount;
+      }
+      if (error.statusCode == '404') throw BackupConflict.noBackupFound;
+      throw BackupConflict.offlineUnavailable;
+    }
+    throw BackupConflict.offlineUnavailable;
+  }
+
+  String _requirePassword(String? password) {
+    final clean = password?.trim() ?? '';
+    if (clean.length < 6) {
+      throw ArgumentError('Password must be at least 6 characters');
+    }
+    return clean;
+  }
+
+  @override
+  Future<AccountBinding> registerOnline({
+    required String email,
+    required String storeName,
+    required String localStoreId,
+    String? password,
+    bool completeSetup = true,
+    DateTime? now,
+  }) async {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanStore = storeName.trim();
+    if (!isValidEmail(cleanEmail) || cleanStore.isEmpty) {
+      throw ArgumentError('Valid email and store name are required');
+    }
+    final secret = _requirePassword(password);
+    try {
+      AuthResponse auth;
+      try {
+        auth = await _client.auth.signUp(email: cleanEmail, password: secret);
+      } on AuthException catch (e) {
+        if (e.message.toLowerCase().contains('already registered')) {
+          auth = await _client.auth.signInWithPassword(
+            email: cleanEmail,
+            password: secret,
+          );
+        } else {
+          rethrow;
+        }
+      }
+      final user = auth.user ?? _client.auth.currentUser;
+      final session = auth.session ?? _client.auth.currentSession;
+      if (user == null) throw BackupConflict.unauthorizedAccount;
+      if (session == null) throw BackupConflict.emailConfirmationRequired;
+
+      final clock = (now ?? DateTime.now()).toUtc();
+      final plan = completeSetup
+          ? const PlanRecord().completeSetup(clock)
+          : const PlanRecord();
+
+      final row = await _client
+          .from('stores')
+          .upsert({
+            'id': localStoreId,
+            'owner_id': user.id,
+            'store_name': cleanStore,
+            'registered_at': clock.toIso8601String(),
+            if (plan.setupCompletedAt != null)
+              'setup_completed_at': _isoFromMs(plan.setupCompletedAt!),
+            if (plan.trialStartsAt != null)
+              'trial_starts_at': _isoFromMs(plan.trialStartsAt!),
+            if (plan.trialEndsAt != null)
+              'trial_ends_at': _isoFromMs(plan.trialEndsAt!),
+          }, onConflict: 'id')
+          .select()
+          .single();
+
+      return _bindingFromRow(row, email: cleanEmail);
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<AccountBinding> signInOnline({
+    required String email,
+    String? password,
+  }) async {
+    final cleanEmail = email.trim().toLowerCase();
+    final secret = _requirePassword(password);
+    try {
+      final auth = await _client.auth.signInWithPassword(
+        email: cleanEmail,
+        password: secret,
+      );
+      final user = auth.user ?? _client.auth.currentUser;
+      final session = auth.session ?? _client.auth.currentSession;
+      if (user == null) throw BackupConflict.unauthorizedAccount;
+      if (session == null) throw BackupConflict.emailConfirmationRequired;
+
+      final rows = await _client
+          .from('stores')
+          .select()
+          .eq('owner_id', user.id)
+          .order('registered_at', ascending: true)
+          .limit(1);
+      if (rows.isEmpty) throw BackupConflict.noBackupFound;
+      return _bindingFromRow(rows.first, email: cleanEmail);
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<CloudBackupMeta> uploadFreeBackup({
+    required String ownerId,
+    required String storeId,
+    required StoreSnapshot snapshot,
+  }) async {
+    final payload = _verifySnapshot(ownerId, storeId, snapshot);
+    final storagePath = '$ownerId/$storeId/${snapshot.versionId}.json';
+    try {
+      // 1. Upload payload first so any interruption leaves prior backup intact.
+      await _client.storage
+          .from(SupabaseConfig.backupBucket)
+          .uploadBinary(
+            storagePath,
+            Uint8List.fromList(utf8.encode(payload)),
+            fileOptions: const FileOptions(
+              contentType: 'application/json',
+              upsert: true,
+            ),
+          );
+
+      // 2. Publish metadata row.
+      await _client.from('store_backups').insert({
+        'version_id': snapshot.versionId,
+        'owner_id': ownerId,
+        'store_id': storeId,
+        'backup_kind': BackupKind.freeLatest.dbValue,
+        'day_key': null,
+        'through_seq': snapshot.throughSeq,
+        'schema_version': snapshot.schemaVersion,
+        'manifest_hash': snapshot.manifestHash,
+        'storage_path': storagePath,
+        'published_at': _isoFromMs(snapshot.createdAt),
+      });
+
+      // 3. Remove previous backups for this store (free plan keeps latest only).
+      final stale = await _client
+          .from('store_backups')
+          .select('version_id, storage_path')
+          .eq('store_id', storeId)
+          .neq('version_id', snapshot.versionId);
+      if (stale.isNotEmpty) {
+        final stalePaths = [for (final r in stale) r['storage_path'] as String];
+        final staleIds = [for (final r in stale) r['version_id'] as String];
+        await _client
+            .from('store_backups')
+            .delete()
+            .inFilter('version_id', staleIds);
+        await _client.storage
+            .from(SupabaseConfig.backupBucket)
+            .remove(stalePaths);
+      }
+
+      return CloudBackupMeta(
+        versionId: snapshot.versionId,
+        ownerId: ownerId,
+        storeId: storeId,
+        throughSeq: snapshot.throughSeq,
+        publishedAt: snapshot.createdAt,
+        manifestHash: snapshot.manifestHash,
+        backupKind: BackupKind.freeLatest,
+      );
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<CloudBackupMeta> uploadPremiumBackup({
+    required String ownerId,
+    required String storeId,
+    required StoreSnapshot snapshot,
+    required bool recordDailyPoint,
+    String? dayKey,
+  }) async {
+    final payload = _verifySnapshot(ownerId, storeId, snapshot);
+    final storagePath = '$ownerId/$storeId/${snapshot.versionId}.json';
+    try {
+      await _client.storage
+          .from(SupabaseConfig.backupBucket)
+          .uploadBinary(
+            storagePath,
+            Uint8List.fromList(utf8.encode(payload)),
+            fileOptions: const FileOptions(
+              contentType: 'application/json',
+              upsert: true,
+            ),
+          );
+
+      // Publish new auto_latest row first, then remove previous auto_latest/free_latest.
+      await _client.from('store_backups').insert({
+        'version_id': snapshot.versionId,
+        'owner_id': ownerId,
+        'store_id': storeId,
+        'backup_kind': BackupKind.autoLatest.dbValue,
+        'day_key': null,
+        'through_seq': snapshot.throughSeq,
+        'schema_version': snapshot.schemaVersion,
+        'manifest_hash': snapshot.manifestHash,
+        'storage_path': storagePath,
+        'published_at': _isoFromMs(snapshot.createdAt),
+      });
+
+      final oldLatest = await _client
+          .from('store_backups')
+          .select('version_id, storage_path')
+          .eq('store_id', storeId)
+          .inFilter('backup_kind', [
+            BackupKind.autoLatest.dbValue,
+            BackupKind.freeLatest.dbValue,
+          ])
+          .neq('version_id', snapshot.versionId);
+      if (oldLatest.isNotEmpty) {
+        await _client.from('store_backups').delete().inFilter('version_id', [
+          for (final r in oldLatest) r['version_id'] as String,
+        ]);
+        await _client.storage.from(SupabaseConfig.backupBucket).remove([
+          for (final r in oldLatest) r['storage_path'] as String,
+        ]);
+      }
+
+      if (recordDailyPoint) {
+        final key =
+            dayKey ??
+            utcDayKey(
+              DateTime.fromMillisecondsSinceEpoch(
+                snapshot.createdAt,
+                isUtc: true,
+              ),
+            );
+        final dailyVersionId = const Uuid().v5(
+          Namespace.url.value,
+          'sari-pos/daily/$storeId/$key/${snapshot.versionId}',
+        );
+        final dailyPath = '$ownerId/$storeId/$dailyVersionId.json';
+        await _client.storage
+            .from(SupabaseConfig.backupBucket)
+            .uploadBinary(
+              dailyPath,
+              Uint8List.fromList(utf8.encode(payload)),
+              fileOptions: const FileOptions(
+                contentType: 'application/json',
+                upsert: true,
+              ),
+            );
+        // Replace any existing daily_point for the same day_key.
+        final sameDay = await _client
+            .from('store_backups')
+            .select('version_id, storage_path')
+            .eq('store_id', storeId)
+            .eq('backup_kind', BackupKind.dailyPoint.dbValue)
+            .eq('day_key', key);
+        await _client.from('store_backups').insert({
+          'version_id': dailyVersionId,
+          'owner_id': ownerId,
+          'store_id': storeId,
+          'backup_kind': BackupKind.dailyPoint.dbValue,
+          'day_key': key,
+          'through_seq': snapshot.throughSeq,
+          'schema_version': snapshot.schemaVersion,
+          'manifest_hash': snapshot.manifestHash,
+          'storage_path': dailyPath,
+          'published_at': _isoFromMs(snapshot.createdAt),
+        });
+        if (sameDay.isNotEmpty) {
+          await _client.from('store_backups').delete().inFilter('version_id', [
+            for (final r in sameDay) r['version_id'] as String,
+          ]);
+          await _client.storage.from(SupabaseConfig.backupBucket).remove([
+            for (final r in sameDay) r['storage_path'] as String,
+          ]);
+        }
+
+        // Enforce 30-daily-point rolling window.
+        final allDaily = await _client
+            .from('store_backups')
+            .select('version_id, storage_path, day_key')
+            .eq('store_id', storeId)
+            .eq('backup_kind', BackupKind.dailyPoint.dbValue)
+            .order('day_key', ascending: true);
+        if (allDaily.length > kMaxDailyRecoveryPoints) {
+          final overflow = allDaily.sublist(
+            0,
+            allDaily.length - kMaxDailyRecoveryPoints,
+          );
+          await _client.from('store_backups').delete().inFilter('version_id', [
+            for (final r in overflow) r['version_id'] as String,
+          ]);
+          await _client.storage.from(SupabaseConfig.backupBucket).remove([
+            for (final r in overflow) r['storage_path'] as String,
+          ]);
+        }
+      }
+
+      return CloudBackupMeta(
+        versionId: snapshot.versionId,
+        ownerId: ownerId,
+        storeId: storeId,
+        throughSeq: snapshot.throughSeq,
+        publishedAt: snapshot.createdAt,
+        manifestHash: snapshot.manifestHash,
+        backupKind: BackupKind.autoLatest,
+      );
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<List<CloudBackupMeta>> listBackups({
+    required String ownerId,
+    required String storeId,
+  }) async {
+    try {
+      final rows = await _client
+          .from('store_backups')
+          .select()
+          .eq('owner_id', ownerId)
+          .eq('store_id', storeId)
+          .order('published_at', ascending: false);
+      return [
+        for (final r in rows)
+          CloudBackupMeta(
+            versionId: r['version_id'] as String,
+            ownerId: r['owner_id'] as String,
+            storeId: r['store_id'] as String,
+            throughSeq: (r['through_seq'] as num).toInt(),
+            publishedAt: DateTime.parse(r['published_at'] as String)
+                .toUtc()
+                .millisecondsSinceEpoch,
+            manifestHash: r['manifest_hash'] as String,
+            backupKind: BackupKind.fromDbValue(r['backup_kind'] as String),
+            dayKey: r['day_key'] as String?,
+          ),
+      ];
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<String> downloadBackupPayload({
+    required String ownerId,
+    required String storeId,
+    required String versionId,
+  }) async {
+    try {
+      final rows = await _client
+          .from('store_backups')
+          .select('storage_path')
+          .eq('owner_id', ownerId)
+          .eq('store_id', storeId)
+          .eq('version_id', versionId)
+          .limit(1);
+      if (rows.isEmpty) throw BackupConflict.noBackupFound;
+      final path = rows.first['storage_path'] as String;
+      final bytes = await _client.storage
+          .from(SupabaseConfig.backupBucket)
+          .download(path);
+      return utf8.decode(bytes);
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<void> pruneExpiredPaidBackups({
+    required String ownerId,
+    required String storeId,
+  }) async {
+    try {
+      final daily = await _client
+          .from('store_backups')
+          .select('version_id, storage_path')
+          .eq('owner_id', ownerId)
+          .eq('store_id', storeId)
+          .eq('backup_kind', BackupKind.dailyPoint.dbValue);
+      if (daily.isEmpty) return;
+      await _client.from('store_backups').delete().inFilter('version_id', [
+        for (final r in daily) r['version_id'] as String,
+      ]);
+      await _client.storage.from(SupabaseConfig.backupBucket).remove([
+        for (final r in daily) r['storage_path'] as String,
+      ]);
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<PlanRecord?> fetchPlanRecord({
+    required String ownerId,
+    required String storeId,
+  }) async {
+    try {
+      final rows = await _client
+          .from('stores')
+          .select(
+            'setup_completed_at, trial_starts_at, trial_ends_at, paid_expires_at',
+          )
+          .eq('owner_id', ownerId)
+          .eq('id', storeId)
+          .limit(1);
+      if (rows.isEmpty) return null;
+      final r = rows.first;
+      return PlanRecord(
+        setupCompletedAt: _msFromIso(r['setup_completed_at'] as String?),
+        trialStartsAt: _msFromIso(r['trial_starts_at'] as String?),
+        trialEndsAt: _msFromIso(r['trial_ends_at'] as String?),
+        paidExpiresAt: _msFromIso(r['paid_expires_at'] as String?),
+      );
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<void> savePlanRecord({
+    required String ownerId,
+    required String storeId,
+    required String storeName,
+    required PlanRecord record,
+  }) async {
+    try {
+      await _client
+          .from('stores')
+          .update({
+            'store_name': storeName,
+            if (record.setupCompletedAt != null)
+              'setup_completed_at': _isoFromMs(record.setupCompletedAt!),
+            if (record.trialStartsAt != null)
+              'trial_starts_at': _isoFromMs(record.trialStartsAt!),
+            if (record.trialEndsAt != null)
+              'trial_ends_at': _isoFromMs(record.trialEndsAt!),
+            'paid_expires_at': record.paidExpiresAt != null
+                ? _isoFromMs(record.paidExpiresAt!)
+                : null,
+          })
+          .eq('owner_id', ownerId)
+          .eq('id', storeId);
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  String _verifySnapshot(
+    String ownerId,
+    String storeId,
+    StoreSnapshot snapshot,
+  ) {
+    if (snapshot.ownerId != ownerId || snapshot.storeId != storeId) {
+      throw BackupConflict.unauthorizedAccount;
+    }
+    final payload = snapshot.toJsonString();
+    StoreSnapshot.parseAndVerify(
+      payload,
+      expectedOwnerId: ownerId,
+      maxSupportedSchema: snapshot.schemaVersion,
+    );
+    return payload;
+  }
+
+  AccountBinding _bindingFromRow(
+    Map<String, dynamic> row, {
+    required String email,
+  }) => AccountBinding(
+    ownerId: row['owner_id'] as String,
+    email: email,
+    storeId: row['id'] as String,
+    storeName: row['store_name'] as String,
+    registeredAt: _msFromIso(row['registered_at'] as String?) ?? 0,
+    setupCompletedAt: _msFromIso(row['setup_completed_at'] as String?),
+  );
+
+  static String _isoFromMs(int ms) =>
+      DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toIso8601String();
+
+  static int? _msFromIso(String? iso) =>
+      iso == null ? null : DateTime.parse(iso).toUtc().millisecondsSinceEpoch;
+}

@@ -10,6 +10,9 @@ import 'package:sari_pos/features/checkout/application/sale_store.dart';
 import 'package:sari_pos/features/checkout/data/catalog.dart';
 import 'package:sari_pos/features/checkout/domain/quick_sale.dart';
 import 'package:sari_pos/features/checkout/domain/sale.dart';
+import 'package:sari_pos/features/cloud/application/cloud_gateway.dart';
+import 'package:sari_pos/features/cloud/domain/backup_and_account.dart';
+import 'package:sari_pos/features/cloud/domain/plan_entitlements.dart';
 import 'package:sari_pos/features/customers/domain/customer.dart';
 import 'package:sari_pos/features/history/domain/corrections_and_history.dart';
 import 'package:sari_pos/features/history/domain/phase3_extensions.dart';
@@ -2778,249 +2781,918 @@ void main() {
     );
   });
 
-  test(
-    'POS-032 delete unused entries, block archive with open stock/utang, block delete when used, archive & restore cleanly',
-    () async {
-      // Unused entries can be permanently deleted.
-      final unusedProd = await store.addProduct(
-        const NewProductInput(name: 'Temp Snack', price: 1000, tracked: false),
+  test('POS-032 delete unused entries, block archive with open stock/utang, block delete when used, archive & restore cleanly', () async {
+    // Unused entries can be permanently deleted.
+    final unusedProd = await store.addProduct(
+      const NewProductInput(name: 'Temp Snack', price: 1000, tracked: false),
+    );
+    final unusedCust = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Temp Suki'),
+    );
+    await store.deleteProduct(unusedProd.id);
+    await store.deleteCustomer(unusedCust.id);
+    expect(
+      (await store.listProducts(includeArchived: true))
+          .where((p) => p.id == unusedProd.id),
+      isEmpty,
+    );
+    expect(
+      (await store.listCustomers(includeArchived: true))
+          .where((c) => c.id == unusedCust.id),
+      isEmpty,
+    );
+
+    // Used entries with open stock / utang cannot be archived OR deleted.
+    final prod = await store.addProduct(
+      const NewProductInput(
+        name: 'Archive Soda',
+        price: 2000,
+        tracked: true,
+        openingStock: 1,
+      ),
+    );
+    final cust = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Archive Suki'),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjust(prod.toSaleProduct())
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: cust.id, nickname: cust.nickname),
+    );
+    // Product now has 0 stock (resolved!), customer has ₱20 utang (unresolved!).
+    await expectLater(
+      store.deleteProduct(prod.id),
+      throwsA(ArchiveConflict.inUseCannotDelete),
+    );
+    await expectLater(
+      store.archiveCustomer(cust.id),
+      throwsA(ArchiveConflict.unresolvedUtang),
+    );
+    await expectLater(
+      store.deleteCustomer(cust.id),
+      throwsA(ArchiveConflict.inUseCannotDelete),
+    );
+
+    // Settle customer utang -> still cannot delete, can now archive both.
+    await store.recordRepayment(
+      RepaymentInput(customerId: cust.id, method: 'cash', received: 2000),
+    );
+    await expectLater(
+      store.deleteCustomer(cust.id),
+      throwsA(ArchiveConflict.inUseCannotDelete),
+    );
+
+    await store.archiveProduct(prod.id);
+    await store.archiveCustomer(cust.id);
+
+    // Active lists exclude archived entries.
+    expect((await store.listProducts()).where((p) => p.id == prod.id), isEmpty);
+    expect(
+      (await store.listCustomers()).where((c) => c.id == cust.id),
+      isEmpty,
+    );
+
+    // Restore preserves original transactions exactly once.
+    await store.restoreProduct(prod.id);
+    await store.restoreCustomer(cust.id);
+    expect(
+      (await store.listProducts()).where((p) => p.id == prod.id).length,
+      1,
+    );
+    final activity = await store.listCustomerActivity(cust.id);
+    expect(activity.map((a) => a.kind), ['repayment', 'sale']);
+  });
+
+  test('POS-033 digital overpayments (GCash & Maya): ₱200 toward ₱180 -> ₱20 refund owed, settle once -> net ₱180 digital, unchanged sales/profit/cash', () async {
+    for (final method in const ['gcash', 'maya']) {
+      final suki = await store.addCustomer(
+        NewCustomerInput(nickname: 'Suki-$method'),
       );
-      final unusedCust = await store.addCustomer(
-        const NewCustomerInput(nickname: 'Temp Suki'),
-      );
-      await store.deleteProduct(unusedProd.id);
-      await store.deleteCustomer(unusedCust.id);
-      expect(
-        (await store.listProducts(includeArchived: true))
-            .where((p) => p.id == unusedProd.id),
-        isEmpty,
-      );
-      expect(
-        (await store.listCustomers(includeArchived: true))
-            .where((c) => c.id == unusedCust.id),
-        isEmpty,
+      await store.recordOpeningBalance(
+        OpeningBalanceInput(customerId: suki.id, amount: 18000),
       );
 
-      // Used entries with open stock / utang cannot be archived OR deleted.
-      final prod = await store.addProduct(
-        const NewProductInput(
-          name: 'Archive Soda',
-          price: 2000,
-          tracked: true,
-          openingStock: 1,
+      final paid = await store.recordRepayment(
+        RepaymentInput(
+          customerId: suki.id,
+          method: method,
+          received: 20000,
+          walletVerified: true,
         ),
       );
-      final cust = await store.addCustomer(
-        const NewCustomerInput(nickname: 'Archive Suki'),
-      );
-      await store.save(
-        ids.v4(),
-        Sale.empty()
-            .adjust(prod.toSaleProduct())
-            .selectMethod(PaymentMethod.utang)
-            .selectCustomer(id: cust.id, nickname: cust.nickname),
-      );
-      // Product now has 0 stock (resolved!), customer has ₱20 utang (unresolved!).
-      await expectLater(
-        store.deleteProduct(prod.id),
-        throwsA(ArchiveConflict.inUseCannotDelete),
-      );
-      await expectLater(
-        store.archiveCustomer(cust.id),
-        throwsA(ArchiveConflict.unresolvedUtang),
-      );
-      await expectLater(
-        store.deleteCustomer(cust.id),
-        throwsA(ArchiveConflict.inUseCannotDelete),
-      );
-
-      // Settle customer utang -> still cannot delete, can now archive both.
-      await store.recordRepayment(
-        RepaymentInput(customerId: cust.id, method: 'cash', received: 2000),
-      );
-      await expectLater(
-        store.deleteCustomer(cust.id),
-        throwsA(ArchiveConflict.inUseCannotDelete),
-      );
-
-      await store.archiveProduct(prod.id);
-      await store.archiveCustomer(cust.id);
-
-      // Active lists exclude archived entries.
       expect(
-        (await store.listProducts()).where((p) => p.id == prod.id),
-        isEmpty,
+        (paid.received, paid.applied, paid.refundOwed, paid.changeGiven),
+        (20000, 18000, 2000, 0),
       );
-      expect(
-        (await store.listCustomers()).where((c) => c.id == cust.id),
-        isEmpty,
-      );
+      expect(paid.remainingBalance, 0);
 
-      // Restore preserves original transactions exactly once.
-      await store.restoreProduct(prod.id);
-      await store.restoreCustomer(cust.id);
-      expect(
-        (await store.listProducts()).where((p) => p.id == prod.id).length,
-        1,
-      );
-      final activity = await store.listCustomerActivity(cust.id);
-      expect(activity.map((a) => a.kind), ['repayment', 'sale']);
-    },
-  );
-
-  test(
-    'POS-033 digital overpayments (GCash & Maya): ₱200 toward ₱180 -> ₱20 refund owed, settle once -> net ₱180 digital, unchanged sales/profit/cash',
-    () async {
-      for (final method in const ['gcash', 'maya']) {
-        final suki = await store.addCustomer(
-          NewCustomerInput(nickname: 'Suki-$method'),
-        );
-        await store.recordOpeningBalance(
-          OpeningBalanceInput(customerId: suki.id, amount: 18000),
-        );
-
-        final paid = await store.recordRepayment(
-          RepaymentInput(
-            customerId: suki.id,
-            method: method,
-            received: 20000,
-            walletVerified: true,
-          ),
-        );
-        expect((paid.received, paid.applied, paid.refundOwed, paid.changeGiven), (
-          20000,
-          18000,
-          2000,
-          0,
-        ));
-        expect(paid.remainingBalance, 0);
-
-        // Restart before settling external wallet refund.
-        await store.close();
-        store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
-
-        final refunds = await store.listDigitalRefunds(customerId: suki.id);
-        expect(refunds.length, 1);
-        expect(refunds.single.settled, isFalse);
-        expect(refunds.single.amountDue, 2000);
-
-        await store.settleDigitalRefund(
-          DigitalRefundSettlementInput(
-            refundOperationId: refunds.single.refundOperationId,
-            reference: 'REF-20-$method',
-          ),
-        );
-        // Reject second settlement.
-        await expectLater(
-          store.settleDigitalRefund(
-            DigitalRefundSettlementInput(
-              refundOperationId: refunds.single.refundOperationId,
-            ),
-          ),
-          throwsA(RefundConflict.alreadySettled),
-        );
-      }
-
-      // Both GCash & Maya settled: net digital movement = 180 + 180 = 360 (₱360.00).
-      final report = await store.buildReport(
-        const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
-      );
-      expect(report.digitalRepaymentsNet, 36000);
-      expect(report.salesTotal, 0);
-      expect(report.knownGrossProfit, 0);
-      expect(report.netCashMovement, 0);
-    },
-  );
-
-  test(
-    'POS-034 & POS-035 historical cost correction (21x ₱12 unknown -> select 20 @ ₱8 => ₱160 cost, ₱80 profit, 1 stays flagged) & mandatory expense correction reason',
-    () async {
-      // Sell 21 units in separate ₱12 sales with unknown costs.
-      for (var i = 0; i < 21; i++) {
-        await store.save(
-          ids.v4(),
-          Sale.empty()
-              .adjustQuick(QuickSaleLine(id: 'u-$i', name: 'Candy', price: 1200))
-              .exactAmount(),
-        );
-      }
-
-      final unknownParts = await store.listUnknownCostParts();
-      expect(unknownParts.length, 21);
-
-      final selected20 = unknownParts.take(20).toList();
-      final preview = previewHistoricalCostRevision(
-        selectedParts: selected20,
-        unitCostPerPiece: 800,
-      );
-      expect((preview.revisedTotalCost, preview.revisedGrossProfit), (16000, 8000));
-
-      // POS-035: missing reason must fail without modifying DB.
-      await expectLater(
-        store.applyCostRevision(
-          CostRevisionInput(
-            partIds: [for (final p in selected20) p.partId],
-            unitCostPerPiece: 800,
-            reason: null,
-          ),
-        ),
-        throwsArgumentError,
-      );
-      expect((await store.listUnknownCostParts()).length, 21);
-
-      // Confirm with reason + notes.
-      final revisedCount = await store.applyCostRevision(
-        CostRevisionInput(
-          partIds: [for (final p in selected20) p.partId],
-          unitCostPerPiece: 800,
-          reason: CostRevisionReason.lateSupplierReceipt,
-          notes: 'Supplier invoice #44',
-        ),
-      );
-      expect(revisedCount, 20);
-
-      // Check reports & CSV export for the original period.
-      final report = await store.buildReport(
-        const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
-      );
-      expect(report.knownCogs, 16000);
-      expect(report.knownGrossProfit, 8000);
-      expect(report.unknownCostSales, 1200); // 21st sale stays flagged!
-      expect(generateReportCsv(report), contains('PHP 12.00'));
-
-      // POS-035: expense correction requires reason, reverses expense cleanly.
-      final exp = await store.recordExpense(
-        const ExpenseInput(category: 'Supplies', method: 'cash', amount: 5000),
-      );
-      await expectLater(
-        store.correctExpense(
-          ExpenseCorrectionInput(
-            expenseOperationId: exp.operationId,
-            reason: null,
-          ),
-        ),
-        throwsArgumentError,
-      );
-      await store.correctExpense(
-        ExpenseCorrectionInput(
-          expenseOperationId: exp.operationId,
-          reason: ExpenseCorrectionReason.wrongAmount,
-          notes: 'Double entered',
-        ),
-      );
-
+      // Restart before settling external wallet refund.
       await store.close();
       store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
 
-      final summary = await store.dailySummary();
-      expect(summary.expensesTotal, 0);
-      final history = await store.listFinancialHistory();
-      expect(history.any((h) => h.kind == 'cost_revision'), isTrue);
-      expect(history.any((h) => h.kind == 'expense_correction'), isTrue);
-      expect(
-        await store.db.customSelect('PRAGMA foreign_key_check').get(),
-        isEmpty,
+      final refunds = await store.listDigitalRefunds(customerId: suki.id);
+      expect(refunds.length, 1);
+      expect(refunds.single.settled, isFalse);
+      expect(refunds.single.amountDue, 2000);
+
+      await store.settleDigitalRefund(
+        DigitalRefundSettlementInput(
+          refundOperationId: refunds.single.refundOperationId,
+          reference: 'REF-20-$method',
+        ),
       );
-    },
-  );
+      // Reject second settlement.
+      await expectLater(
+        store.settleDigitalRefund(
+          DigitalRefundSettlementInput(
+            refundOperationId: refunds.single.refundOperationId,
+          ),
+        ),
+        throwsA(RefundConflict.alreadySettled),
+      );
+    }
+
+    // Both GCash & Maya settled: net digital movement = 180 + 180 = 360 (₱360.00).
+    final report = await store.buildReport(
+      const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+    );
+    expect(report.digitalRepaymentsNet, 36000);
+    expect(report.salesTotal, 0);
+    expect(report.knownGrossProfit, 0);
+    expect(report.netCashMovement, 0);
+  });
+
+  test('POS-034 & POS-035 historical cost correction (21x ₱12 unknown -> select 20 @ ₱8 => ₱160 cost, ₱80 profit, 1 stays flagged) & mandatory expense correction reason', () async {
+    // Sell 21 units in separate ₱12 sales with unknown costs.
+    for (var i = 0; i < 21; i++) {
+      await store.save(
+        ids.v4(),
+        Sale.empty()
+            .adjustQuick(QuickSaleLine(id: 'u-$i', name: 'Candy', price: 1200))
+            .exactAmount(),
+      );
+    }
+
+    final unknownParts = await store.listUnknownCostParts();
+    expect(unknownParts.length, 21);
+
+    final selected20 = unknownParts.take(20).toList();
+    final preview = previewHistoricalCostRevision(
+      selectedParts: selected20,
+      unitCostPerPiece: 800,
+    );
+    expect(
+      (preview.revisedTotalCost, preview.revisedGrossProfit),
+      (16000, 8000),
+    );
+
+    // POS-035: missing reason must fail without modifying DB.
+    await expectLater(
+      store.applyCostRevision(
+        CostRevisionInput(
+          partIds: [for (final p in selected20) p.partId],
+          unitCostPerPiece: 800,
+          reason: null,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    expect((await store.listUnknownCostParts()).length, 21);
+
+    // Confirm with reason + notes.
+    final revisedCount = await store.applyCostRevision(
+      CostRevisionInput(
+        partIds: [for (final p in selected20) p.partId],
+        unitCostPerPiece: 800,
+        reason: CostRevisionReason.lateSupplierReceipt,
+        notes: 'Supplier invoice #44',
+      ),
+    );
+    expect(revisedCount, 20);
+
+    // Check reports & CSV export for the original period.
+    final report = await store.buildReport(
+      const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+    );
+    expect(report.knownCogs, 16000);
+    expect(report.knownGrossProfit, 8000);
+    expect(report.unknownCostSales, 1200); // 21st sale stays flagged!
+    expect(generateReportCsv(report), contains('PHP 12.00'));
+
+    // POS-035: expense correction requires reason, reverses expense cleanly.
+    final exp = await store.recordExpense(
+      const ExpenseInput(category: 'Supplies', method: 'cash', amount: 5000),
+    );
+    await expectLater(
+      store.correctExpense(
+        ExpenseCorrectionInput(
+          expenseOperationId: exp.operationId,
+          reason: null,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    await store.correctExpense(
+      ExpenseCorrectionInput(
+        expenseOperationId: exp.operationId,
+        reason: ExpenseCorrectionReason.wrongAmount,
+        notes: 'Double entered',
+      ),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final summary = await store.dailySummary();
+    expect(summary.expensesTotal, 0);
+    final history = await store.listFinancialHistory();
+    expect(history.any((h) => h.kind == 'cost_revision'), isTrue);
+    expect(history.any((h) => h.kind == 'expense_correction'), isTrue);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-025 register once online, reopen offline and complete a cash sale without fresh sign-in', () async {
+    final gateway = SimulatedCloudGateway(online: false);
+    await expectLater(
+      store.registerOnlineAccount(
+        gateway: gateway,
+        email: 'nena@tindahan.ph',
+        storeName: 'Tindahan ni Nena',
+      ),
+      throwsA(BackupConflict.offlineUnavailable),
+    );
+
+    gateway.online = true;
+    final bound = await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'nena@tindahan.ph',
+      storeName: 'Tindahan ni Nena',
+    );
+    expect(bound.email, 'nena@tindahan.ph');
+
+    // Restart in airplane mode (offline gateway).
+    gateway.online = false;
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final reloaded = await store.getAccountBinding();
+    expect(reloaded, isNotNull);
+    expect(reloaded!.storeName, 'Tindahan ni Nena');
+
+    final receipt = await store.save(ids.v4(), sale);
+    expect(receipt.total, 4500);
+  });
+
+  test('POS-026 free manual backup, interrupted 3rd backup, account isolation, report-export rejection, and replacement phone restore', () async {
+    final gateway = SimulatedCloudGateway(online: true);
+    final acct = await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'owner@tindahan.ph',
+      storeName: 'Sari Store',
+    );
+
+    // Populate products, stock, sales, expenses, and utang.
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Linda'),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjust(catalog.first)
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Utilities', method: 'cash', amount: 3000),
+    );
+
+    // 1st backup succeeds.
+    final b1 = await store.backupNow(gateway);
+    expect((await store.getRecoveryState()).pendingCount, 0);
+
+    // New sale -> pending count rises; 2nd backup succeeds and supersedes 1st.
+    await store.save(ids.v4(), sale);
+    expect((await store.getRecoveryState()).pendingCount, 1);
+    final b2 = await store.backupNow(gateway);
+    expect(b2.versionId, isNot(b1.versionId));
+    expect((await store.getRecoveryState()).pendingCount, 0);
+
+    // 3rd sale + interrupted 3rd backup: previous 2nd backup stays recoverable.
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'unbacked', price: 9900))
+          .exactAmount(),
+    );
+    gateway.failNextUpload = true;
+    await expectLater(
+      store.backupNow(gateway),
+      throwsA(BackupConflict.offlineUnavailable),
+    );
+    final recState = await store.getRecoveryState();
+    expect(recState.lastVersionId, b2.versionId);
+    expect(recState.pendingCount, 1);
+
+    // Different account cannot read the store.
+    await expectLater(
+      gateway.listBackups(ownerId: 'other-owner', storeId: acct.storeId),
+      throwsA(BackupConflict.unauthorizedAccount),
+    );
+
+    // Report CSV and PDF exports cannot be imported as backups.
+    final report = await store.buildReport(
+      const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+    );
+    await expectLater(
+      store.restoreFromPayload(
+        generateReportCsv(report),
+        expectedOwnerId: acct.ownerId,
+      ),
+      throwsA(BackupConflict.invalidSnapshotFormat),
+    );
+    await expectLater(
+      store.restoreFromPayload(
+        '%PDF-1.4\n%%EOF',
+        expectedOwnerId: acct.ownerId,
+      ),
+      throwsA(BackupConflict.invalidSnapshotFormat),
+    );
+
+    // Replacement phone restores Backup 2 and matches products, stock, sales, expenses, and utang!
+    final replacementDb = StoreDatabase(
+      NativeDatabase(File('${dir.path}/replacement.sqlite')),
+    );
+    final replacementStore = LocalSales(
+      replacementDb,
+      clock: () => DateTime.utc(2026, 12, 15, 16),
+    );
+    addTearDown(replacementStore.close);
+
+    await replacementStore.restoreFromCloud(
+      gateway: gateway,
+      email: 'owner@tindahan.ph',
+    );
+    final repSummary = await replacementStore.dailySummary();
+    expect(
+      repSummary.salesTotal,
+      5800,
+    ); // ₱13 utang + ₱45 cash (unbacked ₱99 excluded)
+    expect(repSummary.expensesTotal, 3000);
+    expect(repSummary.outstandingUtang, 1300);
+    expect(
+      (await replacementStore.listProducts())
+          .firstWhere((p) => p.name == 'Coffee')
+          .available,
+      97, // 100 - 1 utang - 2 cash
+    );
+    expect(
+      await replacementDb.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-025 register once online, reopen offline and complete a cash sale without fresh sign-in', () async {
+    final gateway = SimulatedCloudGateway(online: false);
+    await expectLater(
+      store.registerOnlineAccount(
+        gateway: gateway,
+        email: 'nena@tindahan.ph',
+        storeName: 'Tindahan ni Nena',
+      ),
+      throwsA(BackupConflict.offlineUnavailable),
+    );
+
+    gateway.online = true;
+    final bound = await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'nena@tindahan.ph',
+      storeName: 'Tindahan ni Nena',
+    );
+    expect(bound.email, 'nena@tindahan.ph');
+
+    // Restart in airplane mode (offline gateway).
+    gateway.online = false;
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final reloaded = await store.getAccountBinding();
+    expect(reloaded, isNotNull);
+    expect(reloaded!.storeName, 'Tindahan ni Nena');
+
+    final receipt = await store.save(ids.v4(), sale);
+    expect(receipt.total, 4500);
+  });
+
+  test('POS-026 free manual backup, interrupted 3rd backup, account isolation, report-export rejection, and replacement phone restore', () async {
+    final gateway = SimulatedCloudGateway(online: true);
+    final acct = await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'owner@tindahan.ph',
+      storeName: 'Sari Store',
+    );
+
+    // Populate products, stock, sales, expenses, and utang.
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Linda'),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjust(catalog.first)
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Utilities', method: 'cash', amount: 3000),
+    );
+
+    // 1st backup succeeds.
+    final b1 = await store.backupNow(gateway);
+    expect((await store.getRecoveryState()).pendingCount, 0);
+
+    // New sale -> pending count rises; 2nd backup succeeds and supersedes 1st.
+    await store.save(ids.v4(), sale);
+    expect((await store.getRecoveryState()).pendingCount, 1);
+    final b2 = await store.backupNow(gateway);
+    expect(b2.versionId, isNot(b1.versionId));
+    expect((await store.getRecoveryState()).pendingCount, 0);
+
+    // 3rd sale + interrupted 3rd backup: previous 2nd backup stays recoverable.
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'unbacked', price: 9900))
+          .exactAmount(),
+    );
+    gateway.failNextUpload = true;
+    await expectLater(
+      store.backupNow(gateway),
+      throwsA(BackupConflict.offlineUnavailable),
+    );
+    final recState = await store.getRecoveryState();
+    expect(recState.lastVersionId, b2.versionId);
+    expect(recState.pendingCount, 1);
+
+    // Different account cannot read the store.
+    await expectLater(
+      gateway.listBackups(ownerId: 'other-owner', storeId: acct.storeId),
+      throwsA(BackupConflict.unauthorizedAccount),
+    );
+
+    // Report CSV and PDF exports cannot be imported as backups.
+    final report = await store.buildReport(
+      const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+    );
+    await expectLater(
+      store.restoreFromPayload(
+        generateReportCsv(report),
+        expectedOwnerId: acct.ownerId,
+      ),
+      throwsA(BackupConflict.invalidSnapshotFormat),
+    );
+    await expectLater(
+      store.restoreFromPayload(
+        '%PDF-1.4\n%%EOF',
+        expectedOwnerId: acct.ownerId,
+      ),
+      throwsA(BackupConflict.invalidSnapshotFormat),
+    );
+
+    // Replacement phone restores Backup 2 and matches products, stock, sales, expenses, and utang!
+    final replacementDb = StoreDatabase(
+      NativeDatabase(File('${dir.path}/replacement.sqlite')),
+    );
+    final replacementStore = LocalSales(
+      replacementDb,
+      clock: () => DateTime.utc(2026, 12, 15, 16),
+    );
+    addTearDown(replacementStore.close);
+
+    await replacementStore.restoreFromCloud(
+      gateway: gateway,
+      email: 'owner@tindahan.ph',
+    );
+    final repSummary = await replacementStore.dailySummary();
+    expect(
+      repSummary.salesTotal,
+      5800,
+    ); // ₱13 utang + ₱45 cash (unbacked ₱99 excluded)
+    expect(repSummary.expensesTotal, 3000);
+    expect(repSummary.outstandingUtang, 1300);
+    expect(
+      (await replacementStore.listProducts())
+          .firstWhere((p) => p.name == 'Coffee')
+          .available,
+      97, // 100 - 1 utang - 2 cash
+    );
+    expect(
+      await replacementDb.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-027 premium auto-upload retry restores offline sale once and retains 30 daily points (2..31) plus current data', () async {
+    var now = DateTime.utc(2026, 12, 15, 10);
+    await store.close();
+    store = LocalSales(getDb(), clock: () => now);
+    final gateway = SimulatedCloudGateway(online: true);
+    final acct = await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'prem@tindahan.ph',
+      storeName: 'Premium Store',
+    );
+
+    // Day 1 baseline daily point.
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'd1', price: 1000))
+          .exactAmount(),
+    );
+    final day1Meta = await store.autoSyncIfEligible(
+      gateway,
+      recordDailyPoint: true,
+    );
+    expect(day1Meta, isNotNull);
+
+    // Go offline, record a sale, reconnect, interrupt first auto-upload, retry.
+    gateway.online = false;
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'offline-sale', price: 2500))
+          .exactAmount(),
+    );
+    gateway.online = true;
+    gateway.failNextUpload = true;
+    await expectLater(
+      store.autoSyncIfEligible(gateway),
+      throwsA(BackupConflict.offlineUnavailable),
+    );
+    expect((await store.getRecoveryState()).pendingCount, 1);
+
+    final retried = await store.autoSyncIfEligible(gateway);
+    expect(retried, isNotNull);
+    expect((await store.getRecoveryState()).pendingCount, 0);
+
+    // Verify restored sale appears exactly once and earlier daily point remains available.
+    final listAfterRetry = await store.listCloudBackups(gateway);
+    expect(
+      listAfterRetry.where((b) => b.backupKind == BackupKind.dailyPoint),
+      hasLength(1),
+    );
+    expect(
+      listAfterRetry.where((b) => b.backupKind == BackupKind.autoLatest),
+      hasLength(1),
+    );
+
+    // Create 30 more daily points (total 31 days) plus same-day uploads.
+    for (var day = 2; day <= 31; day++) {
+      now = DateTime.utc(2026, 12, 15, 10).add(Duration(days: day - 1));
+      await store.save(
+        ids.v4(),
+        Sale.empty()
+            .adjustQuick(QuickSaleLine(id: 'd$day', price: 500))
+            .exactAmount(),
+      );
+      await store.autoSyncIfEligible(gateway, recordDailyPoint: true);
+    }
+    // Several same-day transaction uploads on day 31 (no extra daily points).
+    for (var extra = 1; extra <= 3; extra++) {
+      now = now.add(const Duration(minutes: 10));
+      await store.save(
+        ids.v4(),
+        Sale.empty()
+            .adjustQuick(QuickSaleLine(id: 'extra-$extra', price: 700))
+            .exactAmount(),
+      );
+      await store.autoSyncIfEligible(gateway, recordDailyPoint: false);
+    }
+
+    final allBackups = await store.listCloudBackups(gateway);
+    final dailyPoints =
+        allBackups.where((b) => b.backupKind == BackupKind.dailyPoint).toList()
+          ..sort((a, b) => a.dayKey!.compareTo(b.dayKey!));
+    expect(dailyPoints, hasLength(30));
+    // Point 1 (2026-12-15) was pruned; points 2 (2026-12-16) through 31 (2027-01-14) remain.
+    expect(dailyPoints.first.dayKey, '2026-12-16');
+    expect(dailyPoints.last.dayKey, '2027-01-14');
+    // Latest current data is also present alongside the 30 daily points.
+    final latestMeta = allBackups.firstWhere(
+      (b) => b.backupKind == BackupKind.autoLatest,
+    );
+    expect(latestMeta.throughSeq, (await store.getRecoveryState()).highestSeq);
+    expect(acct.ownerId, latestMeta.ownerId);
+  });
+
+  test('POS-028 setup trial, profile edit immutability, offline grace, checkout during expiry, and 30-day paid backup transition', () async {
+    var now = DateTime.utc(2026, 12, 15, 8);
+    await store.close();
+    store = LocalSales(getDb(), clock: () => now);
+    final gateway = SimulatedCloudGateway(online: true);
+
+    // 1. Register with unfinished setup -> trial has NOT started.
+    await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'trial@tindahan.ph',
+      storeName: 'Aling Nena',
+      completeSetup: false,
+    );
+    final beforeSetup = await store.getPlanEntitlement(isOnline: true);
+    expect(beforeSetup.status, PlanStatus.setupIncomplete);
+    expect(beforeSetup.record.hasTrialStarted, isFalse);
+
+    // 2. Complete setup without any sale -> 60-day trial starts.
+    final afterSetup = await store.completeStoreSetup(gateway: gateway);
+    expect(afterSetup.status, PlanStatus.trialActive);
+    expect(afterSetup.isPremium, isTrue);
+    final originalTrialStart = afterSetup.record.trialStartsAt!;
+
+    // 3. Restart and edit store profile -> trial start date does NOT reset.
+    now = now.add(const Duration(days: 5));
+    await store.close();
+    store = LocalSales(getDb(), clock: () => now);
+    final renamed = await store.updateStoreProfile(
+      storeName: 'Aling Nena Sari-Sari',
+      gateway: gateway,
+    );
+    expect(renamed.storeName, 'Aling Nena Sari-Sari');
+    expect(
+      (await store.getPlanEntitlement()).record.trialStartsAt,
+      originalTrialStart,
+    );
+
+    // 4. Seed a customer debt and paid subscription expiring on day 90.
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Mang Bert'),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 10000),
+    );
+    final paidEnd = DateTime.utc(2026, 12, 15, 8).add(const Duration(days: 90));
+    await store.applyPaidSubscription(paidExpiresAt: paidEnd, gateway: gateway);
+    // Save two daily backup points while paid is active.
+    now = paidEnd.subtract(const Duration(days: 2));
+    await store.autoSyncIfEligible(gateway, recordDailyPoint: true);
+    now = paidEnd.subtract(const Duration(days: 1));
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'paid-sale', price: 2000))
+          .exactAmount(),
+    );
+    await store.autoSyncIfEligible(gateway, recordDailyPoint: true);
+
+    // 5. Offline expiry just before 7-day grace ends -> Premium; after 7 days -> Free.
+    now = paidEnd.add(const Duration(days: 6, hours: 23));
+    expect((await store.getPlanEntitlement(isOnline: false)).isPremium, isTrue);
+
+    // Reconnect during grace with confirmed expiry -> Free immediately.
+    final syncedExpired = await store.syncPlanWithCloud(gateway);
+    expect(syncedExpired.status, PlanStatus.paidExpired);
+    expect(syncedExpired.isPremium, isFalse);
+
+    // 6. Expiry during checkout still completes sale once; free actions all work.
+    final saleResult = await store.save(ids.v4(), sale);
+    expect(saleResult.total, 4500);
+    await store.addProduct(
+      const NewProductInput(name: 'Salt', price: 1000, tracked: false),
+    );
+    await store.addCustomer(const NewCustomerInput(nickname: 'Ate Glo'));
+    final rep = await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 5000),
+    );
+    expect(rep.remainingBalance, 5000);
+
+    // 7. 30-day paid backup transition (independent of 7-day grace):
+    // At day 29 after paid expiry, older daily versions are still restorable.
+    now = paidEnd.add(const Duration(days: 29, hours: 23));
+    final beforeTransitionEnd = await store.listCloudBackups(gateway);
+    expect(
+      beforeTransitionEnd
+          .where((b) => b.backupKind == BackupKind.dailyPoint)
+          .length,
+      greaterThanOrEqualTo(2),
+    );
+
+    // At day 30 after paid expiry, older daily points are pruned, keeping only
+    // the latest successful backup while local SQLite history stays intact.
+    now = paidEnd.add(const Duration(days: 30, minutes: 1));
+    final afterTransitionEnd = await store.listCloudBackups(gateway);
+    expect(afterTransitionEnd, hasLength(1));
+    expect(afterTransitionEnd.single.backupKind, isNot(BackupKind.dailyPoint));
+    expect(
+      (await store.listFinancialHistory()).length,
+      greaterThanOrEqualTo(2),
+    );
+
+    // Free manual cloud backup still works after downgrade.
+    final freeManual = await store.backupNow(gateway);
+    expect(freeManual.backupKind, BackupKind.freeLatest);
+  });
+
+  test('POS-027 premium auto-upload retry restores offline sale once and retains 30 daily points (2..31) plus current data', () async {
+    var now = DateTime.utc(2026, 12, 15, 10);
+    await store.close();
+    store = LocalSales(getDb(), clock: () => now);
+    final gateway = SimulatedCloudGateway(online: true);
+    final acct = await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'prem@tindahan.ph',
+      storeName: 'Premium Store',
+    );
+
+    // Day 1 baseline daily point.
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'd1', price: 1000))
+          .exactAmount(),
+    );
+    final day1Meta = await store.autoSyncIfEligible(
+      gateway,
+      recordDailyPoint: true,
+    );
+    expect(day1Meta, isNotNull);
+
+    // Go offline, record a sale, reconnect, interrupt first auto-upload, retry.
+    gateway.online = false;
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'offline-sale', price: 2500))
+          .exactAmount(),
+    );
+    gateway.online = true;
+    gateway.failNextUpload = true;
+    await expectLater(
+      store.autoSyncIfEligible(gateway),
+      throwsA(BackupConflict.offlineUnavailable),
+    );
+    expect((await store.getRecoveryState()).pendingCount, 1);
+
+    final retried = await store.autoSyncIfEligible(gateway);
+    expect(retried, isNotNull);
+    expect((await store.getRecoveryState()).pendingCount, 0);
+
+    // Verify restored sale appears exactly once and earlier daily point remains available.
+    final listAfterRetry = await store.listCloudBackups(gateway);
+    expect(
+      listAfterRetry.where((b) => b.backupKind == BackupKind.dailyPoint),
+      hasLength(1),
+    );
+    expect(
+      listAfterRetry.where((b) => b.backupKind == BackupKind.autoLatest),
+      hasLength(1),
+    );
+
+    // Create 30 more daily points (total 31 days) plus same-day uploads.
+    for (var day = 2; day <= 31; day++) {
+      now = DateTime.utc(2026, 12, 15, 10).add(Duration(days: day - 1));
+      await store.save(
+        ids.v4(),
+        Sale.empty()
+            .adjustQuick(QuickSaleLine(id: 'd$day', price: 500))
+            .exactAmount(),
+      );
+      await store.autoSyncIfEligible(gateway, recordDailyPoint: true);
+    }
+    // Several same-day transaction uploads on day 31 (no extra daily points).
+    for (var extra = 1; extra <= 3; extra++) {
+      now = now.add(const Duration(minutes: 10));
+      await store.save(
+        ids.v4(),
+        Sale.empty()
+            .adjustQuick(QuickSaleLine(id: 'extra-$extra', price: 700))
+            .exactAmount(),
+      );
+      await store.autoSyncIfEligible(gateway, recordDailyPoint: false);
+    }
+
+    final allBackups = await store.listCloudBackups(gateway);
+    final dailyPoints =
+        allBackups.where((b) => b.backupKind == BackupKind.dailyPoint).toList()
+          ..sort((a, b) => a.dayKey!.compareTo(b.dayKey!));
+    expect(dailyPoints, hasLength(30));
+    // Point 1 (2026-12-15) was pruned; points 2 (2026-12-16) through 31 (2027-01-14) remain.
+    expect(dailyPoints.first.dayKey, '2026-12-16');
+    expect(dailyPoints.last.dayKey, '2027-01-14');
+    // Latest current data is also present alongside the 30 daily points.
+    final latestMeta = allBackups.firstWhere(
+      (b) => b.backupKind == BackupKind.autoLatest,
+    );
+    expect(latestMeta.throughSeq, (await store.getRecoveryState()).highestSeq);
+    expect(acct.ownerId, latestMeta.ownerId);
+  });
+
+  test('POS-028 setup trial, profile edit immutability, offline grace, checkout during expiry, and 30-day paid backup transition', () async {
+    var now = DateTime.utc(2026, 12, 15, 8);
+    await store.close();
+    store = LocalSales(getDb(), clock: () => now);
+    final gateway = SimulatedCloudGateway(online: true);
+
+    // 1. Register with unfinished setup -> trial has NOT started.
+    await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'trial@tindahan.ph',
+      storeName: 'Aling Nena',
+      completeSetup: false,
+    );
+    final beforeSetup = await store.getPlanEntitlement(isOnline: true);
+    expect(beforeSetup.status, PlanStatus.setupIncomplete);
+    expect(beforeSetup.record.hasTrialStarted, isFalse);
+
+    // 2. Complete setup without any sale -> 60-day trial starts.
+    final afterSetup = await store.completeStoreSetup(gateway: gateway);
+    expect(afterSetup.status, PlanStatus.trialActive);
+    expect(afterSetup.isPremium, isTrue);
+    final originalTrialStart = afterSetup.record.trialStartsAt!;
+
+    // 3. Restart and edit store profile -> trial start date does NOT reset.
+    now = now.add(const Duration(days: 5));
+    await store.close();
+    store = LocalSales(getDb(), clock: () => now);
+    final renamed = await store.updateStoreProfile(
+      storeName: 'Aling Nena Sari-Sari',
+      gateway: gateway,
+    );
+    expect(renamed.storeName, 'Aling Nena Sari-Sari');
+    expect(
+      (await store.getPlanEntitlement()).record.trialStartsAt,
+      originalTrialStart,
+    );
+
+    // 4. Seed a customer debt and paid subscription expiring on day 90.
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Mang Bert'),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 10000),
+    );
+    final paidEnd = DateTime.utc(2026, 12, 15, 8).add(const Duration(days: 90));
+    await store.applyPaidSubscription(paidExpiresAt: paidEnd, gateway: gateway);
+    // Save two daily backup points while paid is active.
+    now = paidEnd.subtract(const Duration(days: 2));
+    await store.autoSyncIfEligible(gateway, recordDailyPoint: true);
+    now = paidEnd.subtract(const Duration(days: 1));
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'paid-sale', price: 2000))
+          .exactAmount(),
+    );
+    await store.autoSyncIfEligible(gateway, recordDailyPoint: true);
+
+    // 5. Offline expiry just before 7-day grace ends -> Premium; after 7 days -> Free.
+    now = paidEnd.add(const Duration(days: 6, hours: 23));
+    expect((await store.getPlanEntitlement(isOnline: false)).isPremium, isTrue);
+
+    // Reconnect during grace with confirmed expiry -> Free immediately.
+    final syncedExpired = await store.syncPlanWithCloud(gateway);
+    expect(syncedExpired.status, PlanStatus.paidExpired);
+    expect(syncedExpired.isPremium, isFalse);
+
+    // 6. Expiry during checkout still completes sale once; free actions all work.
+    final saleResult = await store.save(ids.v4(), sale);
+    expect(saleResult.total, 4500);
+    await store.addProduct(
+      const NewProductInput(name: 'Salt', price: 1000, tracked: false),
+    );
+    await store.addCustomer(const NewCustomerInput(nickname: 'Ate Glo'));
+    final rep = await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 5000),
+    );
+    expect(rep.remainingBalance, 5000);
+
+    // 7. 30-day paid backup transition (independent of 7-day grace):
+    // At day 29 after paid expiry, older daily versions are still restorable.
+    now = paidEnd.add(const Duration(days: 29, hours: 23));
+    final beforeTransitionEnd = await store.listCloudBackups(gateway);
+    expect(
+      beforeTransitionEnd
+          .where((b) => b.backupKind == BackupKind.dailyPoint)
+          .length,
+      greaterThanOrEqualTo(2),
+    );
+
+    // At day 30 after paid expiry, older daily points are pruned, keeping only
+    // the latest successful backup while local SQLite history stays intact.
+    now = paidEnd.add(const Duration(days: 30, minutes: 1));
+    final afterTransitionEnd = await store.listCloudBackups(gateway);
+    expect(afterTransitionEnd, hasLength(1));
+    expect(afterTransitionEnd.single.backupKind, isNot(BackupKind.dailyPoint));
+    expect(
+      (await store.listFinancialHistory()).length,
+      greaterThanOrEqualTo(2),
+    );
+
+    // Free manual cloud backup still works after downgrade.
+    final freeManual = await store.backupNow(gateway);
+    expect(freeManual.backupKind, BackupKind.freeLatest);
+  });
 }

@@ -9,6 +9,9 @@ import 'package:sari_pos/features/catalog/domain/product.dart';
 import 'package:sari_pos/features/catalog/domain/stock_adjustment.dart';
 import 'package:sari_pos/features/checkout/application/sale_store.dart';
 import 'package:sari_pos/features/checkout/domain/sale.dart';
+import 'package:sari_pos/features/cloud/application/cloud_gateway.dart';
+import 'package:sari_pos/features/cloud/domain/backup_and_account.dart';
+import 'package:sari_pos/features/cloud/domain/plan_entitlements.dart';
 import 'package:sari_pos/features/customers/domain/customer.dart';
 import 'package:sari_pos/features/dashboard/domain/daily_summary.dart';
 import 'package:sari_pos/features/history/domain/corrections_and_history.dart';
@@ -289,6 +292,129 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
 
   @override
   Future<List<FinancialHistoryEntry>> listFinancialHistory() async => const [];
+
+  AccountBinding? _account;
+  RecoveryState _recovery = const RecoveryState();
+  PlanRecord _plan = const PlanRecord();
+
+  @override
+  Future<AccountBinding?> getAccountBinding() async => _account;
+
+  @override
+  Future<AccountBinding> registerOnlineAccount({
+    required CloudGateway gateway,
+    required String email,
+    required String storeName,
+    String? password,
+    bool completeSetup = true,
+  }) async {
+    final now = DateTime.utc(2026, 12, 15, 16);
+    _account = await gateway.registerOnline(
+      email: email,
+      storeName: storeName,
+      localStoreId: 'fake-store',
+      password: password,
+      completeSetup: completeSetup,
+      now: now,
+    );
+    if (completeSetup) _plan = _plan.completeSetup(now);
+    return _account!;
+  }
+
+  @override
+  Future<PlanEntitlement> completeStoreSetup({CloudGateway? gateway}) async {
+    final now = DateTime.utc(2026, 12, 15, 16);
+    _plan = _plan.completeSetup(now);
+    return evaluatePlanEntitlement(record: _plan, now: now, isOnline: true);
+  }
+
+  @override
+  Future<AccountBinding> updateStoreProfile({
+    required String storeName,
+    CloudGateway? gateway,
+  }) async {
+    _account = AccountBinding(
+      ownerId: _account!.ownerId,
+      email: _account!.email,
+      storeId: _account!.storeId,
+      storeName: storeName,
+      registeredAt: _account!.registeredAt,
+      setupCompletedAt: _account!.setupCompletedAt,
+    );
+    return _account!;
+  }
+
+  @override
+  Future<PlanEntitlement> getPlanEntitlement({bool isOnline = false}) async =>
+      evaluatePlanEntitlement(
+        record: _plan,
+        now: DateTime.utc(2026, 12, 15, 16),
+        isOnline: isOnline,
+      );
+
+  @override
+  Future<PlanEntitlement> syncPlanWithCloud(CloudGateway gateway) async =>
+      getPlanEntitlement(isOnline: true);
+
+  @override
+  Future<PlanEntitlement> applyPaidSubscription({
+    required DateTime paidExpiresAt,
+    CloudGateway? gateway,
+  }) async {
+    _plan = _plan.withPaidExpiry(paidExpiresAt);
+    return getPlanEntitlement(isOnline: true);
+  }
+
+  @override
+  Future<RecoveryState> getRecoveryState() async => RecoveryState(
+    acknowledgedSeq: _recovery.acknowledgedSeq,
+    highestSeq: _seq,
+    lastSuccessAt: _recovery.lastSuccessAt,
+    lastVersionId: _recovery.lastVersionId,
+  );
+
+  @override
+  Future<CloudBackupMeta> backupNow(CloudGateway gateway) async {
+    final now = DateTime.utc(2026, 12, 15, 16).millisecondsSinceEpoch;
+    _recovery = RecoveryState(
+      acknowledgedSeq: _seq,
+      highestSeq: _seq,
+      lastSuccessAt: now,
+      lastVersionId: 'v-$_seq',
+    );
+    return CloudBackupMeta(
+      versionId: 'v-$_seq',
+      ownerId: _account!.ownerId,
+      storeId: _account!.storeId,
+      throughSeq: _seq,
+      publishedAt: now,
+      manifestHash: 'hash',
+    );
+  }
+
+  @override
+  Future<CloudBackupMeta?> autoSyncIfEligible(
+    CloudGateway gateway, {
+    bool recordDailyPoint = false,
+  }) => backupNow(gateway);
+
+  @override
+  Future<List<CloudBackupMeta>> listCloudBackups(CloudGateway gateway) async =>
+      const [];
+
+  @override
+  Future<void> restoreFromCloud({
+    required CloudGateway gateway,
+    required String email,
+    String? password,
+    String? versionId,
+  }) async {}
+
+  @override
+  Future<void> restoreFromPayload(
+    String rawPayload, {
+    required String expectedOwnerId,
+  }) async {}
   int _expensesTotal = 0;
   int? _openingCash;
   int? _closingCash;
@@ -1996,6 +2122,47 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('unlock-pin-button')));
       await tester.pumpAndSettle();
       expect(find.text("Today's sales"), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'POS-025 & POS-026 shows connectivity notice, registers online, and performs manual backup',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-backup')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('first-use-connectivity-notice')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('reg-email')),
+        'owner@tindahan.ph',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('reg-store-name')),
+        'Tindahan ni Nena',
+      );
+      await tester.tap(find.byKey(const ValueKey('register-online-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tindahan ni Nena'), findsOneWidget);
+      expect(find.byKey(const ValueKey('plan-status-card')), findsOneWidget);
+      expect(find.textContaining('60-Day Trial'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('backup-now-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('All changes backed up'), findsOneWidget);
+      expect(find.byKey(const ValueKey('auto-sync-button')), findsOneWidget);
     },
   );
 }
