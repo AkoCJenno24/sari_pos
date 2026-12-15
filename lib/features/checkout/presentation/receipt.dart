@@ -77,6 +77,19 @@ class Receipt extends StatelessWidget {
                               ),
                             ],
                           ),
+                        if (!sale.isEmpty) ...[
+                          const Divider(),
+                          for (final line in sale.items.entries)
+                            Text(
+                              '${line.value} × ${line.key.name} · ${pesos(line.key.price * line.value)}',
+                              style: const TextStyle(fontSize: 14, color: ink),
+                            ),
+                          for (final line in sale.quickItems.entries)
+                            Text(
+                              '${line.value} × ${line.key.name ?? t("Quick Sale", "Mabilisang benta")} · ${pesos(line.key.price * line.value)}',
+                              style: const TextStyle(fontSize: 14, color: ink),
+                            ),
+                        ],
                       ],
                     ),
                   ),

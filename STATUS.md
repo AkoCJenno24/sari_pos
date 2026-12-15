@@ -1,10 +1,19 @@
 # Project status
 
-Current phase | POS-006 (Quick Sale) implemented for internal review. Native device verification pending.
-Next | Review POS-003–POS-006, commit POS-006, or proceed to POS-007 (Checkout polish) and POS-008 (Wallet entries: GCash/Maya). Native Android checks remain pending Android SDK/JDK and a connected phone.
+Current phase | POS-007 (Checkout polish & full acceptance coverage) implemented for internal review. Android SDK/NDK/JDK set up and release APK installed on physical itel S688LN; owner device feedback pending.
+Next | Commit POS-007, optionally install updated APK onto itel S688LN, or proceed to POS-008 (Wallet entries: GCash & Maya).
 POS-001 owner acceptance | Approved 15 December 2026.
 POS-002 owner acceptance | Pending.
-POS-003 / POS-004 / POS-005 / POS-006 owner acceptance | Pending.
+POS-003 / POS-004 / POS-005 / POS-006 / POS-007 owner acceptance | Pending.
+
+## 2026-12-15 | POS-007 Checkout & Android toolchain setup
+
+- Set up Eclipse Temurin JDK 17 (`C:\Users\admin\jdk-17`), Android SDK (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`, `ndk;28.2.13676358`), built `build\app\outputs\flutter-apk\app-release.apk` (53.5 MB), and installed/launched on physical `itel_S688LN` (`1557525595001075`).
+- Enhanced [payment.dart](lib/features/checkout/presentation/payment.dart) with single-line item-count header and per-line subtotals (`unit price · line subtotal`) for both registered items and Quick Sale lines, keeping 320 × 568 Filipino layout clean.
+- Added removable Quick Sale item chips above the cart footer in [selection.dart](lib/features/checkout/presentation/selection.dart) and an itemized line summary on [receipt.dart](lib/features/checkout/presentation/receipt.dart).
+- Added dedicated POS-007 acceptance coverage in [widget_test.dart](test/widget_test.dart) verifying disabled empty state, mixed registered + Quick Sale quantity edits, removing down to the last item, absence of denomination buttons, exact & excess cash, receipt line summary, and both completion exits (`New Sale` and `Back to Dashboard`).
+- Formatted all 31 Dart files, ran `flutter analyze` with no issues, and passed all 38 tests with zero warnings.
+- Still pending: owner's physical phone test feedback from `itel_S688LN` (airplane mode, force-close restart, one-handed usability).
 
 ## 2026-12-15 | POS-006 Quick Sale
 

@@ -126,7 +126,29 @@ class Payment extends StatelessWidget {
                 !pendingDecimal;
             final lines = ListView(
               children: [
-                Text(t.review, style: strong),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        t.review,
+                        style: strong,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      t(
+                        '${sale.count} ${sale.count == 1 ? 'item' : 'items'}',
+                        '${sale.count} piraso',
+                      ),
+                      style: const TextStyle(
+                        color: teal,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
                 for (final line in sale.items.entries)
                   Row(
                     children: [
@@ -141,7 +163,9 @@ class Payment extends StatelessWidget {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            Text(pesos(line.key.price)),
+                            Text(
+                              '${pesos(line.key.price)} · ${pesos(line.key.price * line.value)}',
+                            ),
                           ],
                         ),
                       ),
@@ -184,7 +208,9 @@ class Payment extends StatelessWidget {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            Text(pesos(line.key.price)),
+                            Text(
+                              '${pesos(line.key.price)} · ${pesos(line.key.price * line.value)}',
+                            ),
                           ],
                         ),
                       ),

@@ -615,45 +615,97 @@ void main() {
   );
 
   testWidgets(
-    'POS-006 quick sale accepts blank name and cost with no invented profit',
+    'POS-007 checkout edits quantities, removes last item, forbids denomination buttons, and tests both exits',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 700);
       addTearDown(tester.view.reset);
+
+      bool reviewEnabled() =>
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Review & Pay'),
+              )
+              .onPressed !=
+          null;
 
       final store = FakeWorkspace();
       await tester.pumpWidget(SariPos(store: store));
       await tester.pumpAndSettle();
       await tap(tester, 'New Sale');
 
+      // Empty cart disables Review & Pay.
+      expect(reviewEnabled(), isFalse);
+
+      // Add a registered item and a Quick Sale item.
+      await tap(tester, 'Coffee');
       await tester.tap(find.byKey(const ValueKey('quick-sale-button')));
       await tester.pumpAndSettle();
-
-      // Blank price is rejected.
-      await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('above ₱0.00'), findsOneWidget);
-
-      // Price only (blank name and blank cost) is accepted.
       await tester.enterText(
         find.byKey(const ValueKey('quick-sale-price')),
-        '200',
+        '20',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-sale-name')),
+        'Ice',
       );
       await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
       await tester.pumpAndSettle();
-
-      expect(find.text('1 item'), findsOneWidget);
-      expect(find.text('₱200.00'), findsOneWidget);
+      expect(find.text('1× Ice (₱20.00)'), findsOneWidget);
+      expect(reviewEnabled(), isTrue);
 
       await tap(tester, 'Review & Pay');
-      expect(find.text('Quick Sale'), findsOneWidget);
+      expect(find.text('2 items'), findsOneWidget);
+      expect(find.text('₱13.00 · ₱13.00'), findsOneWidget);
+      expect(find.text('₱20.00 · ₱20.00'), findsOneWidget);
+
+      // Increase Coffee to 2 -> subtotal updates, then remove all items down to empty.
+      await tester.tap(find.byTooltip('Add one Coffee'));
+      await tester.pumpAndSettle();
+      expect(find.text('₱13.00 · ₱26.00'), findsOneWidget);
+      expect(find.text('3 items'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Remove one Coffee'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Remove one Coffee'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Remove one Ice'));
+      await tester.pumpAndSettle();
+
+      // Removing the last item returns to Selection with disabled Review & Pay.
+      expect(find.text('0 items'), findsOneWidget);
+      expect(reviewEnabled(), isFalse);
+
+      // Add 2 Coffees (₱26.00), verify no denomination buttons, test exact and excess cash.
+      await tap(tester, 'Coffee');
+      await tap(tester, 'Coffee');
+      await tap(tester, 'Review & Pay');
+      for (final denom in ['₱20', '₱50', '₱100', '₱500', '₱1000']) {
+        expect(find.text(denom), findsNothing);
+      }
       await tap(tester, 'Exact Amount');
+      expect(find.text('₱0.00'), findsOneWidget);
       await tap(tester, 'Confirm cash');
+      expect(find.text('2 × Coffee · ₱26.00'), findsOneWidget);
+
+      // Completion action 1: New Sale clears cart & cash.
+      await tap(tester, 'New Sale');
+      expect(find.text('0 items'), findsOneWidget);
+      expect(reviewEnabled(), isFalse);
+
+      // Second sale with excess cash -> Completion action 2: Back to Dashboard.
+      await tap(tester, 'Soap');
+      await tap(tester, 'Review & Pay');
+      for (final digit in ['5', '0']) {
+        await tap(tester, digit);
+      }
+      expect(find.text('₱31.00'), findsOneWidget);
+      await tap(tester, 'Confirm cash');
+      expect(find.text('1 × Soap · ₱19.00'), findsOneWidget);
       await tap(tester, 'Back to Dashboard');
 
-      expect(find.text('1 sale'), findsOneWidget);
-      expect(find.text('₱200.00 missing cost'), findsOneWidget);
-      expect(find.text('+₱200.00'), findsOneWidget);
+      expect(find.text('2 sales'), findsOneWidget);
+      expect(find.text('₱45.00'), findsWidgets);
     },
   );
 }

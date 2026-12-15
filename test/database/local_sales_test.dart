@@ -394,55 +394,49 @@ void main() {
     expect(summary.cashMovement, 45000);
   });
 
-  test(
-    'POS-006 quick sale persists optional name/cost without inventing zero cost',
-    () async {
-      const knownQuick = QuickSaleLine(
-        id: 'q-known',
-        price: 25000,
-        name: 'Bread',
-        cost: 19500,
-      );
-      const unknownQuick = QuickSaleLine(
-        id: 'q-unknown',
-        price: 20000,
-      );
-      final quickSale = Sale.empty()
-          .adjustQuick(knownQuick)
-          .adjustQuick(unknownQuick)
-          .enter('500');
+  test('POS-006 quick sale persists optional name/cost without inventing zero cost', () async {
+    const knownQuick = QuickSaleLine(
+      id: 'q-known',
+      price: 25000,
+      name: 'Bread',
+      cost: 19500,
+    );
+    const unknownQuick = QuickSaleLine(id: 'q-unknown', price: 20000);
+    final quickSale = Sale.empty()
+        .adjustQuick(knownQuick)
+        .adjustQuick(unknownQuick)
+        .enter('500');
 
-      final receipt = await store.save(id, quickSale);
-      expect(receipt.total, 45000);
-      expect(receipt.change, 5000);
+    final receipt = await store.save(id, quickSale);
+    expect(receipt.total, 45000);
+    expect(receipt.change, 5000);
 
-      await store.close();
-      store = LocalSales(
-        getDb(),
-        clock: () => DateTime.utc(2026, 12, 15, 16),
-      );
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
 
-      final db = store.db;
-      final savedLines = await db.select(db.saleLines).get();
-      expect(savedLines.length, 2);
-      expect(savedLines.every((l) => l.unitId == null && l.productId == null), isTrue);
-      expect(savedLines.map((l) => l.nameSnapshot), ['Bread', 'Quick Sale']);
+    final db = store.db;
+    final savedLines = await db.select(db.saleLines).get();
+    expect(savedLines.length, 2);
+    expect(
+      savedLines.every((l) => l.unitId == null && l.productId == null),
+      isTrue,
+    );
+    expect(savedLines.map((l) => l.nameSnapshot), ['Bread', 'Quick Sale']);
 
-      final parts = await db.select(db.costParts).get();
-      expect(parts.map((p) => (p.status, p.costTotal, p.revenue)), [
-        ('known', 19500, 25000),
-        ('unknown', null, 20000),
-      ]);
+    final parts = await db.select(db.costParts).get();
+    expect(parts.map((p) => (p.status, p.costTotal, p.revenue)), [
+      ('known', 19500, 25000),
+      ('unknown', null, 20000),
+    ]);
 
-      // Quick Sale must not touch stock_moves (only the 2 opening fixture rows exist).
-      expect((await db.select(db.stockMoves).get()).length, 2);
-      expect(await db.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+    // Quick Sale must not touch stock_moves (only the 2 opening fixture rows exist).
+    expect((await db.select(db.stockMoves).get()).length, 2);
+    expect(await db.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
 
-      final summary = await store.dailySummary();
-      expect(summary.salesTotal, 45000);
-      expect(summary.knownProfit, 5500);
-      expect(summary.unknownCostSales, 20000);
-      expect(summary.cashMovement, 45000);
-    },
-  );
+    final summary = await store.dailySummary();
+    expect(summary.salesTotal, 45000);
+    expect(summary.knownProfit, 5500);
+    expect(summary.unknownCostSales, 20000);
+    expect(summary.cashMovement, 45000);
+  });
 }

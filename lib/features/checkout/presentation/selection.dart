@@ -369,6 +369,25 @@ class _SelectionState extends State<Selection> {
                     },
                   ),
                 ),
+                if (sale.quickItems.isNotEmpty) ...[
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final entry in sale.quickItems.entries) ...[
+                          InputChip(
+                            label: Text(
+                              '${entry.value}× ${entry.key.name ?? t("Quick Sale", "Mabilisang benta")} (${pesos(entry.key.price * entry.value)})',
+                            ),
+                            onDeleted: () => checkout.removeQuick(entry.key),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                      ],
+                    ),
+                  ),
+                  gap,
+                ],
                 Semantics(
                   liveRegion: true,
                   child: Row(
