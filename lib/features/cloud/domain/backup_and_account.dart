@@ -6,6 +6,7 @@ enum BackupConflict {
   notRegistered,
   offlineUnavailable,
   unauthorizedAccount,
+  emailAlreadyRegistered,
   emailConfirmationRequired,
   invalidSnapshotFormat,
   checksumMismatch,
@@ -20,6 +21,7 @@ class AccountBinding {
     required this.storeId,
     required this.storeName,
     required this.registeredAt,
+    this.ownerName = '',
     this.setupCompletedAt,
   });
 
@@ -27,6 +29,7 @@ class AccountBinding {
   final String email;
   final String storeId;
   final String storeName;
+  final String ownerName;
   final int registeredAt;
   final int? setupCompletedAt;
 

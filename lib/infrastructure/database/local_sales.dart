@@ -2520,6 +2520,7 @@ ORDER BY o.seq DESC
       email: email,
       storeId: storeId,
       storeName: storeName,
+      ownerName: map['acct_owner_name'] ?? '',
       registeredAt: regAt,
       setupCompletedAt: int.tryParse(map['acct_setup_completed_at'] ?? ''),
     );
@@ -2530,6 +2531,7 @@ ORDER BY o.seq DESC
     await _putSetting('acct_email', b.email);
     await _putSetting('acct_store_id', b.storeId);
     await _putSetting('acct_store_name', b.storeName);
+    await _putSetting('acct_owner_name', b.ownerName);
     await _putSetting('acct_registered_at', '${b.registeredAt}');
     await _putSetting(
       'acct_setup_completed_at',
@@ -2587,8 +2589,10 @@ ORDER BY o.seq DESC
     required CloudGateway gateway,
     required String email,
     required String storeName,
+    String ownerName = '',
     String? password,
     bool completeSetup = true,
+    bool rejectExisting = false,
   }) async {
     final storeRow = await db
         .customSelect('SELECT id FROM stores LIMIT 1')
@@ -2599,8 +2603,10 @@ ORDER BY o.seq DESC
       email: email,
       storeName: storeName,
       localStoreId: localStoreId,
+      ownerName: ownerName,
       password: password,
       completeSetup: completeSetup,
+      rejectExisting: rejectExisting,
       now: now,
     );
     final existingPlan = await _readPlanRecord();
@@ -2615,9 +2621,87 @@ ORDER BY o.seq DESC
   }
 
   @override
-  Future<PlanEntitlement> completeStoreSetup({CloudGateway? gateway}) async {
+  Future<({AccountBinding binding, bool restoredBackup})> signInOnlineAccount({
+    required CloudGateway gateway,
+    required String email,
+    String? password,
+    bool autoRestoreLatest = true,
+  }) async {
+    final binding = await gateway.signInOnline(
+      email: email,
+      password: password,
+    );
+    final remotePlan = await gateway.fetchPlanRecord(
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+    );
+    var restored = false;
+    if (autoRestoreLatest) {
+      final backups = await gateway.listBackups(
+        ownerId: binding.ownerId,
+        storeId: binding.storeId,
+      );
+      if (backups.isNotEmpty) {
+        final payload = await gateway.downloadBackupPayload(
+          ownerId: binding.ownerId,
+          storeId: binding.storeId,
+          versionId: backups.first.versionId,
+        );
+        await restoreFromPayload(payload, expectedOwnerId: binding.ownerId);
+        restored = true;
+      }
+    }
+    await db.transaction(() async {
+      await _saveAccountBinding(binding);
+      if (remotePlan != null) {
+        await _savePlanRecord(remotePlan);
+      }
+    });
+    return (binding: binding, restoredBackup: restored);
+  }
+
+  @override
+  Future<void> signOutAccount({CloudGateway? gateway}) async {
+    if (gateway != null) {
+      try {
+        await gateway.signOutOnline();
+      } catch (_) {
+        // Allow local sign-out even while offline.
+      }
+    }
+    await db.transaction(() async {
+      for (final key in const [
+        'acct_owner_id',
+        'acct_email',
+        'acct_store_id',
+        'acct_store_name',
+        'acct_owner_name',
+        'acct_registered_at',
+        'acct_setup_completed_at',
+        'plan_trial_starts_at',
+        'plan_trial_ends_at',
+        'plan_paid_expires_at',
+        'plan_clock_watermark',
+        'plan_confirmed_expired_at',
+      ]) {
+        await _putSetting(key, null);
+      }
+    });
+  }
+
+  @override
+  Future<PlanEntitlement> completeStoreSetup({
+    CloudGateway? gateway,
+    String? ownerName,
+    String? storeName,
+  }) async {
     final binding = await getAccountBinding();
     if (binding == null) throw BackupConflict.notRegistered;
+    final cleanOwner = ownerName?.trim();
+    final cleanStore = storeName?.trim();
+    if (storeName != null && (cleanStore == null || cleanStore.isEmpty)) {
+      throw ArgumentError('Store name cannot be empty');
+    }
     final now = clock().toUtc();
     final current = await _readPlanRecord();
     final next = current.completeSetup(now);
@@ -2625,7 +2709,12 @@ ORDER BY o.seq DESC
       ownerId: binding.ownerId,
       email: binding.email,
       storeId: binding.storeId,
-      storeName: binding.storeName,
+      storeName: (cleanStore != null && cleanStore.isNotEmpty)
+          ? cleanStore
+          : binding.storeName,
+      ownerName: (cleanOwner != null && cleanOwner.isNotEmpty)
+          ? cleanOwner
+          : binding.ownerName,
       registeredAt: binding.registeredAt,
       setupCompletedAt: next.setupCompletedAt,
     );
@@ -2635,9 +2724,10 @@ ORDER BY o.seq DESC
     });
     if (gateway != null) {
       await gateway.savePlanRecord(
-        ownerId: binding.ownerId,
-        storeId: binding.storeId,
-        storeName: binding.storeName,
+        ownerId: updatedBinding.ownerId,
+        storeId: updatedBinding.storeId,
+        storeName: updatedBinding.storeName,
+        ownerName: updatedBinding.ownerName,
         record: next,
       );
     }
@@ -2651,17 +2741,20 @@ ORDER BY o.seq DESC
   @override
   Future<AccountBinding> updateStoreProfile({
     required String storeName,
+    String? ownerName,
     CloudGateway? gateway,
   }) async {
     final binding = await getAccountBinding();
     if (binding == null) throw BackupConflict.notRegistered;
-    final clean = storeName.trim();
-    if (clean.isEmpty) throw ArgumentError('Store name cannot be empty');
+    final cleanStore = storeName.trim();
+    if (cleanStore.isEmpty) throw ArgumentError('Store name cannot be empty');
+    final cleanOwner = ownerName?.trim();
     final updated = AccountBinding(
       ownerId: binding.ownerId,
       email: binding.email,
       storeId: binding.storeId,
-      storeName: clean,
+      storeName: cleanStore,
+      ownerName: cleanOwner ?? binding.ownerName,
       registeredAt: binding.registeredAt,
       setupCompletedAt: binding.setupCompletedAt,
     );
@@ -2672,6 +2765,7 @@ ORDER BY o.seq DESC
         ownerId: updated.ownerId,
         storeId: updated.storeId,
         storeName: updated.storeName,
+        ownerName: updated.ownerName,
         record: plan,
       );
     }

@@ -79,10 +79,15 @@ class _ReportsPageState extends State<ReportsPage> {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            t(
-              'Exported ${result.fileName} (${result.bytes.length} bytes)',
-              'Na-export ang ${result.fileName} (${result.bytes.length} bytes)',
-            ),
+            result.shared
+                ? t(
+                    'Shared ${result.fileName} (${result.bytes.length} bytes)',
+                    'Naibahagi ang ${result.fileName} (${result.bytes.length} bytes)',
+                  )
+                : t(
+                    'Exported ${result.fileName} (${result.bytes.length} bytes)',
+                    'Na-export ang ${result.fileName} (${result.bytes.length} bytes)',
+                  ),
           ),
         ),
       );

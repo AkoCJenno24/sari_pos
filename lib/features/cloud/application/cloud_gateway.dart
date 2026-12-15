@@ -45,8 +45,10 @@ abstract interface class CloudGateway {
     required String email,
     required String storeName,
     required String localStoreId,
+    String ownerName = '',
     String? password,
     bool completeSetup = true,
+    bool rejectExisting = false,
     DateTime? now,
   });
 
@@ -54,6 +56,8 @@ abstract interface class CloudGateway {
     required String email,
     String? password,
   });
+
+  Future<void> signOutOnline();
 
   Future<CloudBackupMeta> uploadFreeBackup({
     required String ownerId,
@@ -99,6 +103,7 @@ abstract interface class CloudGateway {
     required String ownerId,
     required String storeId,
     required String storeName,
+    String? ownerName,
     required PlanRecord record,
   });
 }
@@ -160,18 +165,23 @@ class SimulatedCloudGateway implements CloudGateway {
     required String email,
     required String storeName,
     required String localStoreId,
+    String ownerName = '',
     String? password,
     bool completeSetup = true,
+    bool rejectExisting = false,
     DateTime? now,
   }) async {
     _requireOnline();
     final cleanEmail = email.trim().toLowerCase();
     final cleanStore = storeName.trim();
-    if (!isValidEmail(cleanEmail) || cleanStore.isEmpty) {
+    if (!isValidEmail(cleanEmail) || (completeSetup && cleanStore.isEmpty)) {
       throw ArgumentError('Valid email and store name are required');
     }
     final existing = _accountsByEmail[cleanEmail];
-    if (existing != null) return existing;
+    if (existing != null) {
+      if (rejectExisting) throw BackupConflict.emailAlreadyRegistered;
+      return existing;
+    }
     final clock = (now ?? DateTime.now()).toUtc();
     final ts = clock.millisecondsSinceEpoch;
     final binding = AccountBinding(
@@ -181,7 +191,8 @@ class SimulatedCloudGateway implements CloudGateway {
       ),
       email: cleanEmail,
       storeId: localStoreId,
-      storeName: cleanStore,
+      storeName: cleanStore.isEmpty ? 'My Store' : cleanStore,
+      ownerName: ownerName.trim(),
       registeredAt: ts,
       setupCompletedAt: completeSetup ? ts : null,
     );
@@ -203,6 +214,9 @@ class SimulatedCloudGateway implements CloudGateway {
     if (existing == null) throw BackupConflict.unauthorizedAccount;
     return existing;
   }
+
+  @override
+  Future<void> signOutOnline() async {}
 
   @override
   Future<CloudBackupMeta> uploadFreeBackup({
@@ -361,6 +375,7 @@ class SimulatedCloudGateway implements CloudGateway {
     required String ownerId,
     required String storeId,
     required String storeName,
+    String? ownerName,
     required PlanRecord record,
   }) async {
     _requireOnline();
@@ -373,6 +388,21 @@ class SimulatedCloudGateway implements CloudGateway {
           )
         : record;
     _plansByStore[storeId] = preserved;
+    for (final entry in _accountsByEmail.entries) {
+      if (entry.value.storeId == storeId) {
+        _accountsByEmail[entry.key] = AccountBinding(
+          ownerId: entry.value.ownerId,
+          email: entry.value.email,
+          storeId: entry.value.storeId,
+          storeName: storeName,
+          ownerName: ownerName ?? entry.value.ownerName,
+          registeredAt: entry.value.registeredAt,
+          setupCompletedAt:
+              record.setupCompletedAt ?? entry.value.setupCompletedAt,
+        );
+        break;
+      }
+    }
   }
 }
 

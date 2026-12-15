@@ -71,12 +71,26 @@ abstract interface class StoreWorkspace {
     required CloudGateway gateway,
     required String email,
     required String storeName,
+    String ownerName = '',
     String? password,
     bool completeSetup = true,
+    bool rejectExisting = false,
   });
-  Future<PlanEntitlement> completeStoreSetup({CloudGateway? gateway});
+  Future<({AccountBinding binding, bool restoredBackup})> signInOnlineAccount({
+    required CloudGateway gateway,
+    required String email,
+    String? password,
+    bool autoRestoreLatest = true,
+  });
+  Future<void> signOutAccount({CloudGateway? gateway});
+  Future<PlanEntitlement> completeStoreSetup({
+    CloudGateway? gateway,
+    String? ownerName,
+    String? storeName,
+  });
   Future<AccountBinding> updateStoreProfile({
     required String storeName,
+    String? ownerName,
     CloudGateway? gateway,
   });
   Future<PlanEntitlement> getPlanEntitlement({bool isOnline = false});

@@ -64,13 +64,15 @@ class SupabaseCloudGateway implements CloudGateway {
     required String email,
     required String storeName,
     required String localStoreId,
+    String ownerName = '',
     String? password,
     bool completeSetup = true,
+    bool rejectExisting = false,
     DateTime? now,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
     final cleanStore = storeName.trim();
-    if (!isValidEmail(cleanEmail) || cleanStore.isEmpty) {
+    if (!isValidEmail(cleanEmail) || (completeSetup && cleanStore.isEmpty)) {
       throw ArgumentError('Valid email and store name are required');
     }
     final secret = _requirePassword(password);
@@ -80,6 +82,7 @@ class SupabaseCloudGateway implements CloudGateway {
         auth = await _client.auth.signUp(email: cleanEmail, password: secret);
       } on AuthException catch (e) {
         if (e.message.toLowerCase().contains('already registered')) {
+          if (rejectExisting) throw BackupConflict.emailAlreadyRegistered;
           auth = await _client.auth.signInWithPassword(
             email: cleanEmail,
             password: secret,
@@ -89,8 +92,15 @@ class SupabaseCloudGateway implements CloudGateway {
         }
       }
       final user = auth.user ?? _client.auth.currentUser;
-      final session = auth.session ?? _client.auth.currentSession;
       if (user == null) throw BackupConflict.unauthorizedAccount;
+      // Supabase returns an empty identities list when signUp is called with
+      // an email that already exists and email confirmation is enabled.
+      if (rejectExisting &&
+          user.identities != null &&
+          user.identities!.isEmpty) {
+        throw BackupConflict.emailAlreadyRegistered;
+      }
+      final session = auth.session ?? _client.auth.currentSession;
       if (session == null) throw BackupConflict.emailConfirmationRequired;
 
       final clock = (now ?? DateTime.now()).toUtc();
@@ -103,7 +113,8 @@ class SupabaseCloudGateway implements CloudGateway {
           .upsert({
             'id': localStoreId,
             'owner_id': user.id,
-            'store_name': cleanStore,
+            'store_name': cleanStore.isEmpty ? 'My Store' : cleanStore,
+            if (ownerName.trim().isNotEmpty) 'owner_name': ownerName.trim(),
             'registered_at': clock.toIso8601String(),
             if (plan.setupCompletedAt != null)
               'setup_completed_at': _isoFromMs(plan.setupCompletedAt!),
@@ -144,10 +155,34 @@ class SupabaseCloudGateway implements CloudGateway {
           .eq('owner_id', user.id)
           .order('registered_at', ascending: true)
           .limit(1);
-      if (rows.isEmpty) throw BackupConflict.noBackupFound;
-      return _bindingFromRow(rows.first, email: cleanEmail);
+      if (rows.isNotEmpty) {
+        return _bindingFromRow(rows.first, email: cleanEmail);
+      }
+      // Confirmed user signing in for the first time before store row exists:
+      // create a pending store record so they proceed to New User Onboarding.
+      final now = DateTime.now().toUtc();
+      final inserted = await _client
+          .from('stores')
+          .insert({
+            'id': const Uuid().v4(),
+            'owner_id': user.id,
+            'store_name': 'My Store',
+            'registered_at': now.toIso8601String(),
+          })
+          .select()
+          .single();
+      return _bindingFromRow(inserted, email: cleanEmail);
     } catch (e) {
       _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<void> signOutOnline() async {
+    try {
+      await _client.auth.signOut();
+    } catch (_) {
+      // Allow local sign-out even when offline.
     }
   }
 
@@ -472,6 +507,7 @@ class SupabaseCloudGateway implements CloudGateway {
     required String ownerId,
     required String storeId,
     required String storeName,
+    String? ownerName,
     required PlanRecord record,
   }) async {
     try {
@@ -479,6 +515,7 @@ class SupabaseCloudGateway implements CloudGateway {
           .from('stores')
           .update({
             'store_name': storeName,
+            'owner_name': ?ownerName,
             if (record.setupCompletedAt != null)
               'setup_completed_at': _isoFromMs(record.setupCompletedAt!),
             if (record.trialStartsAt != null)
@@ -521,6 +558,7 @@ class SupabaseCloudGateway implements CloudGateway {
     email: email,
     storeId: row['id'] as String,
     storeName: row['store_name'] as String,
+    ownerName: (row['owner_name'] as String?) ?? '',
     registeredAt: _msFromIso(row['registered_at'] as String?) ?? 0,
     setupCompletedAt: _msFromIso(row['setup_completed_at'] as String?),
   );

@@ -305,16 +305,20 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     required CloudGateway gateway,
     required String email,
     required String storeName,
+    String ownerName = '',
     String? password,
     bool completeSetup = true,
+    bool rejectExisting = false,
   }) async {
     final now = DateTime.utc(2026, 12, 15, 16);
     _account = await gateway.registerOnline(
       email: email,
       storeName: storeName,
       localStoreId: 'fake-store',
+      ownerName: ownerName,
       password: password,
       completeSetup: completeSetup,
+      rejectExisting: rejectExisting,
       now: now,
     );
     if (completeSetup) _plan = _plan.completeSetup(now);
@@ -322,15 +326,75 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
   }
 
   @override
-  Future<PlanEntitlement> completeStoreSetup({CloudGateway? gateway}) async {
+  Future<({AccountBinding binding, bool restoredBackup})> signInOnlineAccount({
+    required CloudGateway gateway,
+    required String email,
+    String? password,
+    bool autoRestoreLatest = true,
+  }) async {
+    final binding = await gateway.signInOnline(
+      email: email,
+      password: password,
+    );
+    final backups = await gateway.listBackups(
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+    );
+    _account = binding;
+    if (binding.isSetupComplete) {
+      _plan = _plan.completeSetup(DateTime.utc(2026, 12, 15, 16));
+    }
+    return (
+      binding: binding,
+      restoredBackup: autoRestoreLatest && backups.isNotEmpty,
+    );
+  }
+
+  @override
+  Future<void> signOutAccount({CloudGateway? gateway}) async {
+    await gateway?.signOutOnline();
+    _account = null;
+  }
+
+  @override
+  Future<PlanEntitlement> completeStoreSetup({
+    CloudGateway? gateway,
+    String? ownerName,
+    String? storeName,
+  }) async {
     final now = DateTime.utc(2026, 12, 15, 16);
     _plan = _plan.completeSetup(now);
+    if (_account != null) {
+      _account = AccountBinding(
+        ownerId: _account!.ownerId,
+        email: _account!.email,
+        storeId: _account!.storeId,
+        storeName: (storeName != null && storeName.trim().isNotEmpty)
+            ? storeName.trim()
+            : _account!.storeName,
+        ownerName: (ownerName != null && ownerName.trim().isNotEmpty)
+            ? ownerName.trim()
+            : _account!.ownerName,
+        registeredAt: _account!.registeredAt,
+        setupCompletedAt: now.millisecondsSinceEpoch,
+      );
+      if (gateway != null) {
+        await gateway.savePlanRecord(
+          ownerId: _account!.ownerId,
+          storeId: _account!.storeId,
+          storeName: _account!.storeName,
+          ownerName: _account!.ownerName,
+          record: _plan,
+        );
+      }
+    }
     return evaluatePlanEntitlement(record: _plan, now: now, isOnline: true);
   }
 
   @override
   Future<AccountBinding> updateStoreProfile({
     required String storeName,
+    String? ownerName,
     CloudGateway? gateway,
   }) async {
     _account = AccountBinding(
@@ -338,6 +402,7 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
       email: _account!.email,
       storeId: _account!.storeId,
       storeName: storeName,
+      ownerName: ownerName ?? _account!.ownerName,
       registeredAt: _account!.registeredAt,
       setupCompletedAt: _account!.setupCompletedAt,
     );
@@ -976,13 +1041,30 @@ Future<void> tap(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> start(WidgetTester tester) async {
+Future<void> openDrawerItem(WidgetTester tester, String key) async {
+  await tester.tap(find.byKey(const ValueKey('menu-button')));
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(ValueKey(key)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey(key)));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openSettingsItem(WidgetTester tester, String key) async {
+  await openDrawerItem(tester, 'shortcut-settings');
+  await tester.ensureVisible(find.byKey(ValueKey(key)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(ValueKey(key)));
+  await tester.pumpAndSettle();
+}
+
+Future<void> start(WidgetTester tester, {bool filipino = false}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(320, 568);
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(const SariPos());
-  expect(find.text('DEMO'), findsOneWidget);
-  await tap(tester, 'New Sale');
+  await tester.pumpWidget(SariPos(initialFilipino: filipino));
+  expect(find.text('SARI POS'), findsOneWidget);
+  await tap(tester, filipino ? 'Bagong benta' : 'New Sale');
 }
 
 Future<void> basket(WidgetTester tester) async {
@@ -1163,13 +1245,12 @@ void main() {
   });
 
   testWidgets(
-    'language preserves payment, back clears cash, last removal leaves selection',
+    'Filipino checkout back clears cash, last removal leaves selection',
     (tester) async {
-      await start(tester);
+      await start(tester, filipino: true);
       await tap(tester, 'Coffee');
-      await tap(tester, 'Review & Pay');
-      await tap(tester, 'Exact Amount');
-      await tap(tester, 'Filipino');
+      await tap(tester, 'Suriin at bayaran');
+      await tap(tester, 'Eksaktong halaga');
       expect(find.text('Sukli'), findsOneWidget);
       expect(find.text('₱0.00'), findsOneWidget);
       await tester.binding.handlePopRoute();
@@ -1203,9 +1284,10 @@ void main() {
   testWidgets('large Filipino text and a long tender keep amounts available', (
     tester,
   ) async {
-    await start(tester);
-    await basket(tester);
-    await tap(tester, 'Filipino');
+    await start(tester, filipino: true);
+    for (final label in ['Coffee', 'Coffee', 'Soap', 'Suriin at bayaran']) {
+      await tap(tester, label);
+    }
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpAndSettle();
@@ -1231,22 +1313,37 @@ void main() {
 
       expect(find.text("Today's sales"), findsOneWidget);
       expect(find.text('0 sales'), findsOneWidget);
+
+      // Verify hamburger drawer lists the 7 categorized items and Settings toggles language.
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('shortcut-products')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-utang')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-expenses')), findsOneWidget);
-
-      await tap(tester, 'Filipino');
-      expect(find.text('Benta ngayong araw'), findsOneWidget);
-      expect(find.text('0 benta'), findsOneWidget);
-      await tap(tester, 'English');
-      expect(find.text("Today's sales"), findsOneWidget);
+      expect(find.byKey(const ValueKey('shortcut-drawer')), findsOneWidget);
+      expect(find.byKey(const ValueKey('shortcut-reports')), findsOneWidget);
+      expect(find.byKey(const ValueKey('shortcut-history')), findsOneWidget);
+      expect(find.byKey(const ValueKey('shortcut-settings')), findsOneWidget);
 
       await tester.ensureVisible(
-        find.byKey(const ValueKey('shortcut-products')),
+        find.byKey(const ValueKey('shortcut-settings')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-products')));
+      await tester.tap(find.byKey(const ValueKey('shortcut-settings')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-language-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Bumalik'));
+      await tester.pumpAndSettle();
+      expect(find.text('Benta ngayong araw'), findsOneWidget);
+      expect(find.text('0 benta'), findsOneWidget);
+
+      await openSettingsItem(tester, 'settings-language-toggle');
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text("Today's sales"), findsOneWidget);
+
+      await openDrawerItem(tester, 'shortcut-products');
       await tap(tester, 'Add Product');
 
       await tester.enterText(
@@ -1639,10 +1736,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Open Products -> Coffee -> add box (24 pcs, ₱280).
-      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-products')));
-      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-products');
 
       await tester.tap(find.byKey(const ValueKey('product-card-Coffee')));
       await tester.pumpAndSettle();
@@ -1759,10 +1853,7 @@ void main() {
 
       // 3. Record a count correction in Products -> Adjust Stock and verify history.
       await tap(tester, 'Back to Dashboard');
-      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-products')));
-      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-products');
       await tester.tap(find.byKey(const ValueKey('product-card-Candies')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('adjust-stock-button')));
@@ -1796,10 +1887,7 @@ void main() {
       await tester.pumpWidget(SariPos(store: workspace));
       await tester.pumpAndSettle();
 
-      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-utang')));
-      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-utang');
 
       await tester.tap(find.byKey(const ValueKey('add-customer-button')));
       await tester.pumpAndSettle();
@@ -1918,10 +2006,7 @@ void main() {
 
       // 2. Open Kuya Jun -> pay ₱100 cash against ₱50 owed -> ₱50 change -> reverse it.
       await tap(tester, 'Back to Dashboard');
-      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-utang')));
-      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-utang');
       await tester.tap(find.byKey(const ValueKey('customer-card-Kuya Jun')));
       await tester.pumpAndSettle();
 
@@ -1964,10 +2049,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Open Expenses -> record ₱30 cash (preselected) + ₱40 GCash (blank notes).
-      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-expenses')));
-      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-expenses');
 
       await tester.enterText(
         find.byKey(const ValueKey('expense-amount')),
@@ -2004,10 +2086,7 @@ void main() {
       expect(find.text('No opening cash'), findsOneWidget);
 
       // 2. Open Drawer & Owner -> set explicit 0 opening cash, +₱500 capital, -₱100 withdrawal -> ₱370 expected cash.
-      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-drawer')));
-      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-drawer');
 
       await tester.enterText(
         find.byKey(const ValueKey('opening-cash-field')),
@@ -2052,10 +2131,7 @@ void main() {
       await tester.pumpWidget(SariPos(store: workspace));
       await tester.pumpAndSettle();
 
-      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-reports')));
-      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-reports');
 
       expect(find.text('1. Sales & 2. Profit and Loss'), findsOneWidget);
       expect(find.text('3. Payment Breakdown'), findsOneWidget);
@@ -2088,10 +2164,7 @@ void main() {
       expect(find.text("Today's sales"), findsOneWidget);
 
       // Enable lock with PIN 1234 and lock now.
-      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-lock')));
-      await tester.pumpAndSettle();
+      await openSettingsItem(tester, 'shortcut-lock');
 
       await tester.enterText(
         find.byKey(const ValueKey('setup-pin-field')),
@@ -2136,10 +2209,7 @@ void main() {
       await tester.pumpWidget(SariPos(store: workspace));
       await tester.pumpAndSettle();
 
-      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('shortcut-backup')));
-      await tester.pumpAndSettle();
+      await openSettingsItem(tester, 'shortcut-backup');
 
       expect(
         find.byKey(const ValueKey('first-use-connectivity-notice')),
@@ -2163,6 +2233,117 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('All changes backed up'), findsOneWidget);
       expect(find.byKey(const ValueKey('auto-sync-button')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AuthGate: login/register validation, duplicate email rejection, new-user onboarding, direct dashboard on reopen, and logout',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final gateway = SimulatedCloudGateway(online: true);
+      // Pre-register an existing user in cloud.
+      await gateway.registerOnline(
+        email: 'existing@tindahan.ph',
+        storeName: 'Existing Store',
+        ownerName: 'Mang Juan',
+        localStoreId: 'existing-store',
+        password: 'password123',
+      );
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(
+        SariPos(store: workspace, cloudGateway: gateway, requireAuth: true),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Unauthenticated launch opens Login Page with exact prompt text.
+      expect(
+        find.text("Don't have an account? Register here."),
+        findsOneWidget,
+      );
+
+      // 2. Switch to Register -> try registering an already-registered email -> rejected.
+      await tester.tap(find.byKey(const ValueKey('auth-toggle-mode')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-email')),
+        'existing@tindahan.ph',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        'password123',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-confirm-password')),
+        'password123',
+      );
+      await tester.tap(find.byKey(const ValueKey('auth-register-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This email is already registered. Please log in instead.'),
+        findsOneWidget,
+      );
+
+      // 3. Register as genuinely new user -> redirected to Onboarding.
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-email')),
+        'newowner@tindahan.ph',
+      );
+      await tester.tap(find.byKey(const ValueKey('auth-register-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('onboarding-settings-notice')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'You can change your name and store name anytime later in Settings.',
+        ),
+        findsOneWidget,
+      );
+
+      // 4. Complete Onboarding -> directed to Dashboard.
+      await tester.enterText(
+        find.byKey(const ValueKey('onboarding-owner-name')),
+        'Aling Maria',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('onboarding-store-name')),
+        'Maria Sari-Sari',
+      );
+      await tester.tap(find.byKey(const ValueKey('onboarding-done-button')));
+      await tester.pumpAndSettle();
+      expect(find.text("Today's sales"), findsOneWidget);
+
+      // 5. Reopen app while logged in -> goes directly to Dashboard.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        SariPos(store: workspace, cloudGateway: gateway, requireAuth: true),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text("Today's sales"), findsOneWidget);
+
+      // 6. Open Settings -> verify Owner Name & Store Name -> Log Out -> back to Login Page.
+      await openDrawerItem(tester, 'shortcut-settings');
+      expect(find.text('Aling Maria · Maria Sari-Sari'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('settings-logout-button')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-logout-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-logout-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Don't have an account? Register here."),
+        findsOneWidget,
+      );
     },
   );
 }

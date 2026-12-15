@@ -9,7 +9,6 @@ import '../catalog/presentation/products_page.dart';
 import '../checkout/application/checkout.dart';
 import '../checkout/presentation/selection.dart';
 import '../cloud/application/cloud_gateway.dart';
-import '../cloud/presentation/cloud_backup_page.dart';
 import '../customers/presentation/customers_page.dart';
 import '../history/presentation/history_page.dart';
 import '../money/presentation/cash_drawer_page.dart';
@@ -17,6 +16,7 @@ import '../money/presentation/expenses_page.dart';
 import '../reports/presentation/reports_page.dart';
 import '../security/domain/owner_lock.dart';
 import '../security/presentation/owner_lock_page.dart';
+import '../settings/presentation/settings_page.dart';
 import 'domain/daily_summary.dart';
 
 class Dashboard extends StatefulWidget {
@@ -26,11 +26,13 @@ class Dashboard extends StatefulWidget {
     this.scanner = const OfflineBarcodeScanner(),
     this.biometric = const UnavailableBiometricAuthenticator(),
     this.cloudGateway,
+    this.onSignedOut,
   });
   final Checkout checkout;
   final BarcodeScanner scanner;
   final BiometricAuthenticator biometric;
   final CloudGateway? cloudGateway;
+  final VoidCallback? onSignedOut;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -167,6 +169,197 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
+  Widget _drawerSection(String label) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    child: Text(
+      label,
+      style: const TextStyle(
+        color: Color(0xff526b65),
+        fontSize: 12,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 0.8,
+      ),
+    ),
+  );
+
+  Widget _buildDrawer(BuildContext context, StoreWorkspace? workspace) {
+    final t = Language.of(context);
+    Future<void> openRoute(Widget page) async {
+      Navigator.pop(context);
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => page),
+      );
+      if (mounted) _refresh();
+    }
+
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Container(
+              color: teal,
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: const BoxDecoration(
+                      color: gold,
+                      borderRadius: corners,
+                    ),
+                    child: const Icon(Icons.storefront, color: ink, size: 28),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Sari POS',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          t('Offline store ledger', 'Talaan ng tindahan'),
+                          style: const TextStyle(color: mint, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _drawerSection(t('STORE', 'TINDAHAN')),
+            if (workspace != null)
+              ListTile(
+                key: const ValueKey('shortcut-products'),
+                leading: const Icon(Icons.inventory_2_outlined, color: teal),
+                title: Text(
+                  t('Products', 'Paninda'),
+                  style: strong.copyWith(fontSize: 16),
+                ),
+                onTap: () => openRoute(ProductsPage(workspace)),
+              ),
+            ListTile(
+              key: const ValueKey('shortcut-utang'),
+              leading: const Icon(Icons.people_outline, color: teal),
+              title: Text(
+                t('Customers', 'Mga Suki'),
+                style: strong.copyWith(fontSize: 16),
+              ),
+              onTap: workspace == null
+                  ? () {
+                      Navigator.pop(context);
+                      _showComingSoon(
+                        context,
+                        'Customer accounts are unavailable in browser preview.',
+                        'Walang lokal na database sa browser preview.',
+                      );
+                    }
+                  : () => openRoute(
+                      CustomersPage(
+                        workspace,
+                        checkout: checkout,
+                        scanner: widget.scanner,
+                      ),
+                    ),
+            ),
+            ListTile(
+              key: const ValueKey('shortcut-expenses'),
+              leading: const Icon(Icons.receipt_long_outlined, color: teal),
+              title: Text(
+                t('Expenses', 'Gastos'),
+                style: strong.copyWith(fontSize: 16),
+              ),
+              onTap: workspace == null
+                  ? () {
+                      Navigator.pop(context);
+                      _showComingSoon(
+                        context,
+                        'Expense recording is unavailable in browser preview.',
+                        'Walang lokal na database sa browser preview.',
+                      );
+                    }
+                  : () => openRoute(ExpensesPage(workspace)),
+            ),
+            if (workspace != null)
+              ListTile(
+                key: const ValueKey('shortcut-drawer'),
+                leading: const Icon(
+                  Icons.account_balance_wallet_outlined,
+                  color: teal,
+                ),
+                title: Text(
+                  t('Cash Drawer', 'Cash Drawer'),
+                  style: strong.copyWith(fontSize: 16),
+                ),
+                onTap: () => openRoute(CashDrawerPage(workspace)),
+              ),
+            const Divider(height: 16),
+            _drawerSection(t('RECORDS', 'MGA ULAT')),
+            if (workspace != null)
+              ListTile(
+                key: const ValueKey('shortcut-reports'),
+                leading: const Icon(Icons.bar_chart_outlined, color: teal),
+                title: Text(
+                  t('Reports', 'Mga Ulat'),
+                  style: strong.copyWith(fontSize: 16),
+                ),
+                onTap: () => openRoute(ReportsPage(workspace)),
+              ),
+            if (workspace != null)
+              ListTile(
+                key: const ValueKey('shortcut-history'),
+                leading: const Icon(Icons.history, color: teal),
+                title: Text(
+                  t('History', 'Kasaysayan'),
+                  style: strong.copyWith(fontSize: 16),
+                ),
+                onTap: () => openRoute(HistoryPage(workspace)),
+              ),
+            const Divider(height: 16),
+            _drawerSection(t('APP', 'APP')),
+            if (workspace != null)
+              ListTile(
+                key: const ValueKey('shortcut-settings'),
+                leading: const Icon(Icons.settings_outlined, color: teal),
+                title: Text(
+                  t('Settings', 'Mga Setting'),
+                  style: strong.copyWith(fontSize: 16),
+                ),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute<bool>(
+                      builder: (_) => SettingsPage(
+                        workspace,
+                        gateway: _gateway,
+                        biometric: widget.biometric,
+                        onLockNow: () {
+                          if (mounted) setState(() => _locked = true);
+                        },
+                        onSignedOut: widget.onSignedOut,
+                      ),
+                    ),
+                  );
+                  final cfg = await workspace.getOwnerLockConfig();
+                  if (!mounted) return;
+                  setState(() => _lockConfig = cfg);
+                  _refresh();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget home(BuildContext context, DailySummary summary) {
     final t = Language.of(context);
     final receipt = summary.lastReceipt;
@@ -174,6 +367,7 @@ class _DashboardState extends State<Dashboard> {
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 19;
 
     return DemoPage(
+      drawer: _buildDrawer(context, workspace),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -411,182 +605,6 @@ class _DashboardState extends State<Dashboard> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (workspace != null)
-                      OutlinedButton.icon(
-                        key: const ValueKey('shortcut-products'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => ProductsPage(workspace),
-                            ),
-                          );
-                          if (mounted) _refresh();
-                        },
-                        icon: const Icon(Icons.inventory_2_outlined),
-                        label: Text(t('Products', 'Paninda')),
-                      ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('shortcut-utang'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed: workspace == null
-                          ? () => _showComingSoon(
-                              context,
-                              'Utang tracking is unavailable in browser preview.',
-                              'Walang lokal na database sa browser preview.',
-                            )
-                          : () async {
-                              await Navigator.push(
-                                context,
-                                MaterialPageRoute<void>(
-                                  builder: (_) => CustomersPage(
-                                    workspace,
-                                    checkout: checkout,
-                                    scanner: widget.scanner,
-                                  ),
-                                ),
-                              );
-                              if (mounted) _refresh();
-                            },
-                      icon: const Icon(Icons.people_outline),
-                      label: Text(t('Utang', 'Utang')),
-                    ),
-                    OutlinedButton.icon(
-                      key: const ValueKey('shortcut-expenses'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed: workspace == null
-                          ? () => _showComingSoon(
-                              context,
-                              'Expense recording is unavailable in browser preview.',
-                              'Walang lokal na database sa browser preview.',
-                            )
-                          : () async {
-                              await Navigator.push(
-                                context,
-                                MaterialPageRoute<void>(
-                                  builder: (_) => ExpensesPage(workspace),
-                                ),
-                              );
-                              if (mounted) _refresh();
-                            },
-                      icon: const Icon(Icons.receipt_long_outlined),
-                      label: Text(t('Expenses', 'Gastos')),
-                    ),
-                    if (workspace != null)
-                      OutlinedButton.icon(
-                        key: const ValueKey('shortcut-drawer'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => CashDrawerPage(workspace),
-                            ),
-                          );
-                          if (mounted) _refresh();
-                        },
-                        icon: const Icon(Icons.account_balance_wallet_outlined),
-                        label: Text(t('Drawer & Owner', 'Cash at May-ari')),
-                      ),
-                    if (workspace != null)
-                      OutlinedButton.icon(
-                        key: const ValueKey('shortcut-reports'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => ReportsPage(workspace),
-                            ),
-                          );
-                          if (mounted) _refresh();
-                        },
-                        icon: const Icon(Icons.bar_chart_outlined),
-                        label: Text(t('Reports', 'Mga ulat')),
-                      ),
-                    if (workspace != null)
-                      OutlinedButton.icon(
-                        key: const ValueKey('shortcut-history'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => HistoryPage(workspace),
-                            ),
-                          );
-                          if (mounted) _refresh();
-                        },
-                        icon: const Icon(Icons.history),
-                        label: Text(t('History', 'Kasaysayan')),
-                      ),
-                    if (workspace != null)
-                      OutlinedButton.icon(
-                        key: const ValueKey('shortcut-lock'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () async {
-                          final lockNow = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute<bool>(
-                              builder: (_) => OwnerLockSettingsPage(
-                                workspace,
-                                biometric: widget.biometric,
-                              ),
-                            ),
-                          );
-                          final cfg = await workspace.getOwnerLockConfig();
-                          if (!mounted) return;
-                          setState(() {
-                            _lockConfig = cfg;
-                            if (lockNow == true && cfg.enabled && cfg.hasPin) {
-                              _locked = true;
-                            }
-                          });
-                        },
-                        icon: const Icon(Icons.lock_outline),
-                        label: Text(t('App Lock', 'Lock')),
-                      ),
-                    if (workspace != null)
-                      OutlinedButton.icon(
-                        key: const ValueKey('shortcut-backup'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  CloudBackupPage(workspace, gateway: _gateway),
-                            ),
-                          );
-                          if (mounted) _refresh();
-                        },
-                        icon: const Icon(Icons.cloud_outlined),
-                        label: Text(t('Backup', 'Backup')),
-                      ),
-                  ],
-                ),
                 const SizedBox(height: 12),
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 4),
