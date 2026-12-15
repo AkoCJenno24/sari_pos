@@ -90,7 +90,7 @@ class _SelectionState extends State<Selection> {
         return;
       case ScanStatus.scanned:
         final code = result.code ?? '';
-        final match = findByBarcode(products, code);
+        final match = findUnitByBarcode(products, code);
         setState(() => _scannerNotice = null);
         if (match == null) {
           messenger.showSnackBar(
@@ -105,13 +105,18 @@ class _SelectionState extends State<Selection> {
           );
           return;
         }
-        checkout.add(match.toSaleProduct());
+        if (match.unit.isBase) {
+          checkout.add(match.product.toSaleProduct());
+        } else {
+          checkout.addUnit(match.product.toUnitSaleLine(match.unit));
+        }
+        final addedLabel = match.unit.isBase
+            ? match.product.name
+            : '${match.product.name} (${match.unit.label})';
         messenger.showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 2),
-            content: Text(
-              t('Added 1 ${match.name}', 'Nadagdag: 1 ${match.name}'),
-            ),
+            content: Text(t('Added 1 $addedLabel', 'Nadagdag: 1 $addedLabel')),
           ),
         );
     }
@@ -428,10 +433,71 @@ class _Tile extends StatelessWidget {
   final StoreProduct product;
   final Sale sale;
   final Checkout checkout;
+
+  Future<void> _pickUnit(BuildContext context) async {
+    final t = Language.of(context);
+    final chosen = await showModalBottomSheet<ProductUnit>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${product.name} · ${t("Select unit", "Pumili ng unit")}',
+                style: strong,
+              ),
+              gap,
+              for (final unit in product.allUnits)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton(
+                    key: ValueKey('pick-unit-${unit.label}'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 52),
+                    ),
+                    onPressed: () => Navigator.pop(sheet, unit),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            unit.isBase
+                                ? '${unit.label} (1 pc)'
+                                : '${unit.label} (${unit.piecesPerUnit} pcs)',
+                            style: strong,
+                          ),
+                        ),
+                        MoneyText(
+                          pesos(unit.price),
+                          style: strong.copyWith(color: teal),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    if (chosen.isBase) {
+      checkout.add(product.toSaleProduct());
+    } else {
+      checkout.addUnit(product.toUnitSaleLine(chosen));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final saleProduct = product.toSaleProduct();
-    final q = sale.items[saleProduct] ?? 0;
+    final baseQty = sale.items[saleProduct] ?? 0;
+    final packQty = sale.unitItems.entries
+        .where((e) => e.key.productId == product.id)
+        .fold(0, (sum, e) => sum + e.value);
+    final q = baseQty + packQty;
     final t = Language.of(context);
     final visual = productVisual(product.imageKey);
     return Semantics(
@@ -450,7 +516,13 @@ class _Tile extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: corners,
-          onTap: () => checkout.add(saleProduct),
+          onTap: () {
+            if (product.hasPackUnits) {
+              _pickUnit(context);
+            } else {
+              checkout.add(saleProduct);
+            }
+          },
           child: ExcludeSemantics(
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -496,6 +568,14 @@ class _Tile extends StatelessWidget {
                     pesos(product.price),
                     style: const TextStyle(color: teal, fontSize: 18),
                   ),
+                  if (product.hasPackUnits)
+                    Text(
+                      t('+ pack units', '+ may pack'),
+                      style: const TextStyle(
+                        color: Color(0xff526b65),
+                        fontSize: 12,
+                      ),
+                    ),
                 ],
               ),
             ),

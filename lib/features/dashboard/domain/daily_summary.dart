@@ -8,10 +8,15 @@ class DailySummary {
     this.knownProfit = 0,
     this.unknownCostSales = 0,
     this.expensesTotal = 0,
+    this.inventoryLosses = 0,
     this.cashMovement = 0,
+    this.openingCash,
+    this.closingCash,
     this.gcashTotal = 0,
     this.mayaTotal = 0,
-    this.hasOpeningCash = false,
+    this.ownerCapitalIn = 0,
+    this.ownerCashWithdrawals = 0,
+    this.withdrawalInKind = 0,
     this.outstandingUtang = 0,
     this.lowStockCount = 0,
     this.lastReceipt,
@@ -23,14 +28,26 @@ class DailySummary {
   final int knownProfit;
   final int unknownCostSales;
   final int expensesTotal;
+  final int inventoryLosses;
   final int cashMovement;
+  final int? openingCash;
+  final int? closingCash;
   final int gcashTotal;
   final int mayaTotal;
-  final bool hasOpeningCash;
+  final int ownerCapitalIn;
+  final int ownerCashWithdrawals;
+  final int withdrawalInKind;
   final int outstandingUtang;
   final int lowStockCount;
   final SavedReceipt? lastReceipt;
 
+  bool get hasOpeningCash => openingCash != null;
+  int? get expectedCash =>
+      openingCash != null ? openingCash! + cashMovement : null;
+  int? get closingVariance => closingCash != null && expectedCash != null
+      ? closingCash! - expectedCash!
+      : null;
+  int get operatingProfit => knownProfit - expensesTotal - inventoryLosses;
   bool get hasMissingCosts => unknownCostSales > 0;
   bool get hasDigitalReceipts => gcashTotal > 0 || mayaTotal > 0;
 }

@@ -28,6 +28,12 @@ List<StoreProduct> filterProducts(
       if (p.barcode != null && p.barcode!.toLowerCase().contains(cleanQuery)) {
         return true;
       }
+      if (p.allUnits.any(
+        (u) =>
+            u.barcode != null && u.barcode!.toLowerCase().contains(cleanQuery),
+      )) {
+        return true;
+      }
       return false;
     }).toList();
   }
@@ -51,6 +57,23 @@ StoreProduct? findByBarcode(Iterable<StoreProduct> products, String rawCode) {
   if (code.isEmpty) return null;
   for (final product in products) {
     if (product.barcode?.trim() == code) return product;
+    if (product.allUnits.any((u) => u.barcode?.trim() == code)) return product;
+  }
+  return null;
+}
+
+({StoreProduct product, ProductUnit unit})? findUnitByBarcode(
+  Iterable<StoreProduct> products,
+  String rawCode,
+) {
+  final code = rawCode.trim();
+  if (code.isEmpty) return null;
+  for (final product in products) {
+    for (final unit in product.allUnits) {
+      if (unit.barcode?.trim() == code) {
+        return (product: product, unit: unit);
+      }
+    }
   }
   return null;
 }

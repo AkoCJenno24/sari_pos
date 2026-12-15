@@ -4,8 +4,11 @@ import '../../../app/design.dart';
 import '../../../core/money.dart';
 import '../../../l10n/language.dart';
 import '../application/store_workspace.dart';
+import '../domain/inventory_cost.dart';
 import '../domain/product.dart';
 import 'product_icons.dart';
+import 'receive_stock_page.dart';
+import 'stock_adjustment_page.dart';
 
 class ProductsPage extends StatefulWidget {
   const ProductsPage(
@@ -108,23 +111,62 @@ class _ProductsPageState extends State<ProductsPage> {
                     : ListView.separated(
                         itemCount: visible.length,
                         separatorBuilder: (_, _) => gap,
-                        itemBuilder: (context, index) =>
-                            _ProductCard(visible[index]),
+                        itemBuilder: (context, index) => _ProductCard(
+                          visible[index],
+                          onTap: () async {
+                            final changed = await Navigator.push<bool>(
+                              context,
+                              MaterialPageRoute<bool>(
+                                builder: (_) => ProductUnitsPage(
+                                  widget.workspace,
+                                  visible[index],
+                                ),
+                              ),
+                            );
+                            if (changed == true && mounted) _reload();
+                          },
+                        ),
                       ),
               ),
               gap,
-              FilledButton.icon(
-                onPressed: () async {
-                  final added = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute<bool>(
-                      builder: (_) => AddProductPage(widget.workspace),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('receive-stock-button'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () async {
+                        final saved = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute<bool>(
+                            builder: (_) => ReceiveStockPage(widget.workspace),
+                          ),
+                        );
+                        if (saved == true && mounted) _reload();
+                      },
+                      icon: const Icon(Icons.local_shipping_outlined),
+                      label: Text(t('Receive Stock', 'Mag-restock')),
                     ),
-                  );
-                  if (added == true && mounted) _reload();
-                },
-                icon: const Icon(Icons.add),
-                label: Text(t('Add Product', 'Magdagdag ng paninda')),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        final added = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute<bool>(
+                            builder: (_) => AddProductPage(widget.workspace),
+                          ),
+                        );
+                        if (added == true && mounted) _reload();
+                      },
+                      icon: const Icon(Icons.add),
+                      label: Text(t('Add Product', 'Magdagdag')),
+                    ),
+                  ),
+                ],
               ),
             ],
           );
@@ -135,102 +177,495 @@ class _ProductsPageState extends State<ProductsPage> {
 }
 
 class _ProductCard extends StatelessWidget {
-  const _ProductCard(this.product);
+  const _ProductCard(this.product, {required this.onTap});
   final StoreProduct product;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
     final visual = productVisual(product.imageKey);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.white,
+      borderRadius: corners,
+      child: InkWell(
+        key: ValueKey('product-card-${product.name}'),
         borderRadius: corners,
-        border: Border.all(
-          color: product.isLowStock ? error : const Color(0xffc6ddd5),
-          width: product.isLowStock ? 2 : 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            backgroundColor: visual.bg,
-            radius: 24,
-            child: Icon(visual.icon, color: visual.fg, size: 28),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: corners,
+            border: Border.all(
+              color: product.isLowStock ? error : const Color(0xffc6ddd5),
+              width: product.isLowStock ? 2 : 1,
+            ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          child: Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: visual.bg,
+                radius: 24,
+                child: Icon(visual.icon, color: visual.fg, size: 28),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text(product.name, style: strong)),
-                    if (product.favorite)
-                      const Icon(
-                        Icons.star,
-                        color: Color(0xffd49400),
-                        size: 20,
-                      ),
-                  ],
-                ),
-                Text(
-                  pesos(product.price),
-                  style: const TextStyle(
-                    color: teal,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(product.name, style: strong)),
+                        if (product.favorite)
+                          const Icon(
+                            Icons.star,
+                            color: Color(0xffd49400),
+                            size: 20,
+                          ),
+                      ],
+                    ),
                     Text(
-                      product.tracked
-                          ? '${product.available ?? 0} ${t("pcs", "piraso")}'
-                          : t('Untracked', 'Hindi binibilang'),
-                      style: TextStyle(
-                        color: product.isLowStock ? error : ink,
-                        fontWeight: product.isLowStock
-                            ? FontWeight.bold
-                            : FontWeight.normal,
+                      pesos(product.price),
+                      style: const TextStyle(
+                        color: teal,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                    if (product.category != null)
-                      Text(
-                        '· ${product.category!}',
-                        style: const TextStyle(color: ink),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          product.tracked
+                              ? '${product.available ?? 0} ${t("pcs", "piraso")}'
+                              : t('Untracked', 'Hindi binibilang'),
+                          style: TextStyle(
+                            color: product.isLowStock ? error : ink,
+                            fontWeight: product.isLowStock
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          ),
+                        ),
+                        if (product.movingAverageCost != null)
+                          Text(
+                            '· ${t("Avg", "Puhunan")} ${pesos(product.movingAverageCost!)}',
+                            style: const TextStyle(color: ink),
+                          ),
+                        if (product.category != null)
+                          Text(
+                            '· ${product.category!}',
+                            style: const TextStyle(color: ink),
+                          ),
+                        if (product.barcode != null)
+                          Text(
+                            '· ${product.barcode!}',
+                            style: const TextStyle(color: ink),
+                          ),
+                      ],
+                    ),
+                    if (product.hasPackUnits)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          product.packUnits
+                              .map(
+                                (u) =>
+                                    '${u.label} (${u.piecesPerUnit} pcs) ${pesos(u.price)}',
+                              )
+                              .join(' · '),
+                          style: const TextStyle(
+                            color: Color(0xff526b65),
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
-                    if (product.barcode != null)
-                      Text(
-                        '· ${product.barcode!}',
-                        style: const TextStyle(color: ink),
+                    if (product.isLowStock)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: const BoxDecoration(
+                            color: Color(0xffffede7),
+                            borderRadius: corners,
+                          ),
+                          child: Text(
+                            '${t("Low stock", "Mababa ang stock")} (< ${product.lowStockThreshold})',
+                            style: const TextStyle(
+                              color: error,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
                       ),
                   ],
                 ),
-                if (product.isLowStock)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
+              ),
+              const Icon(Icons.chevron_right, color: Color(0xff526b65)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ProductUnitsPage extends StatefulWidget {
+  const ProductUnitsPage(this.workspace, this.initialProduct, {super.key});
+  final StoreWorkspace workspace;
+  final StoreProduct initialProduct;
+
+  @override
+  State<ProductUnitsPage> createState() => _ProductUnitsPageState();
+}
+
+class _ProductUnitsPageState extends State<ProductUnitsPage> {
+  final _label = TextEditingController();
+  final _pieces = TextEditingController();
+  final _price = TextEditingController();
+  final _barcode = TextEditingController();
+
+  late StoreProduct _product = widget.initialProduct;
+  bool _changed = false;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _pieces.dispose();
+    _price.dispose();
+    _barcode.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refreshProduct() async {
+    final all = await widget.workspace.listProducts();
+    final updated = all.where((p) => p.id == _product.id).firstOrNull;
+    if (updated != null && mounted) {
+      setState(() => _product = updated);
+    }
+  }
+
+  Future<void> _addPackUnit() async {
+    if (_saving) return;
+    final t = Language.of(context);
+    final result = validatePackUnitInput(
+      label: _label.text,
+      piecesPerUnitText: _pieces.text,
+      priceText: _price.text,
+      barcode: _barcode.text,
+    );
+    if (result.error != null) {
+      setState(() {
+        _error = switch (result.error!) {
+          PackUnitValidationError.blankLabel => t(
+            'Enter a pack name (for example: box, pack, case).',
+            'Ilagay ang pangalan ng pack (hal. box, pack, case).',
+          ),
+          PackUnitValidationError.reservedBaseLabel => t(
+            'Piece is already the base unit. Enter a pack name.',
+            'Base unit na ang piece. Gumamit ng ibang pangalan.',
+          ),
+          PackUnitValidationError.invalidPiecesPerUnit => t(
+            'Pieces per pack must be a whole number (2 or more).',
+            'Buong numero lang ang laman ng pack (2 pataas).',
+          ),
+          PackUnitValidationError.invalidPrice => t(
+            'Enter a valid selling price above ₱0.00.',
+            'Maglagay ng tamang presyo na mas mataas sa ₱0.00.',
+          ),
+        };
+      });
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.workspace.addProductUnit(_product.id, result.value!);
+      _label.clear();
+      _pieces.clear();
+      _price.clear();
+      _barcode.clear();
+      _changed = true;
+      await _refreshProduct();
+    } on ProductConflict catch (conflict) {
+      if (!mounted) return;
+      setState(() {
+        _error = conflict == ProductConflict.duplicateBarcode
+            ? t(
+                'That barcode is already used by another unit.',
+                'Ginagamit na ang barcode na ito.',
+              )
+            : t(
+                'This product already has a unit with that name.',
+                'May ganitong unit na ang panindang ito.',
+              );
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = t(
+          'Could not save pack unit. Check storage and retry.',
+          'Hindi na-save ang pack unit. Subukang muli.',
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _editPrice(ProductUnit unit) async {
+    final t = Language.of(context);
+    final controller = TextEditingController(text: decimalAmount(unit.price));
+    String? dialogError;
+    try {
+      final newPrice = await showDialog<int>(
+        context: context,
+        builder: (dialog) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: Text(
+              t(
+                'Update ${unit.label} price',
+                'Baguhin ang presyo (${unit.label})',
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const ValueKey('edit-unit-price-field'),
+                  controller: controller,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                if (dialogError != null) ...[
+                  gap,
+                  Text(dialogError!, style: const TextStyle(color: error)),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: Text(t('Cancel', 'Kanselahin')),
+              ),
+              FilledButton(
+                key: const ValueKey('save-unit-price'),
+                onPressed: () {
+                  final parsed = parseCash(controller.text.trim());
+                  if (parsed == null || parsed <= 0) {
+                    setDialogState(() {
+                      dialogError = t(
+                        'Enter a valid price above ₱0.00.',
+                        'Maglagay ng tamang presyo.',
+                      );
+                    });
+                    return;
+                  }
+                  Navigator.pop(dialog, parsed);
+                },
+                child: Text(t('Save', 'I-save')),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (newPrice == null || !mounted) return;
+      await widget.workspace.updateUnitPrice(unit.id, newPrice);
+      _changed = true;
+      await _refreshProduct();
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Language.of(context);
+    return DemoPage(
+      back: () => Navigator.pop(context, _changed),
+      child: ListView(
+        children: [
+          Text(_product.name, style: amount),
+          gap,
+          Text(
+            _product.tracked
+                ? '${t("On hand", "Stock")}: ${_product.available ?? 0} ${t("pcs", "piraso")}'
+                      '${_product.movingAverageCost != null ? ' · ${t("Avg cost", "Average na puhunan")}: ${pesos(_product.movingAverageCost!)}/pc' : ''}'
+                : t('Untracked stock', 'Hindi binibilang ang stock'),
+            style: strong,
+          ),
+          if (_product.tracked) ...[
+            gap,
+            OutlinedButton.icon(
+              key: const ValueKey('adjust-stock-button'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () async {
+                final adjusted = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute<bool>(
+                    builder: (_) =>
+                        StockAdjustmentPage(widget.workspace, _product),
+                  ),
+                );
+                if (adjusted == true && mounted) {
+                  _changed = true;
+                  await _refreshProduct();
+                }
+              },
+              icon: const Icon(Icons.tune),
+              label: Text(
+                t('Adjust Stock / Record Loss', 'Ayusin ang stock / Lugi'),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Text(
+            t('Selling units & prices', 'Mga unit at presyo'),
+            style: strong,
+          ),
+          gap,
+          for (final unit in _product.allUnits)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: corners,
+                  border: Border.all(color: const Color(0xffc6ddd5)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            unit.isBase
+                                ? '${unit.label} (1 pc)'
+                                : '${unit.label} (${unit.piecesPerUnit} pcs)',
+                            style: strong,
+                          ),
+                          Text(
+                            pesos(unit.price),
+                            style: const TextStyle(
+                              color: teal,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          if (unit.barcode != null) Text(unit.barcode!),
+                        ],
                       ),
-                      decoration: const BoxDecoration(
-                        color: Color(0xffffede7),
-                        borderRadius: corners,
-                      ),
-                      child: Text(
-                        '${t("Low stock", "Mababa ang stock")} (< ${product.lowStockThreshold})',
-                        style: const TextStyle(
-                          color: error,
-                          fontWeight: FontWeight.bold,
+                    ),
+                    TextButton(
+                      key: ValueKey('edit-price-${unit.label}'),
+                      onPressed: () => _editPrice(unit),
+                      child: Text(t('Edit price', 'Palitan')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: corners,
+              border: Border.all(color: const Color(0xffc6ddd5)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  t('Add pack unit (Tingi)', 'Magdagdag ng pack unit'),
+                  style: strong,
+                ),
+                gap,
+                if (_error != null) ...[
+                  Text(
+                    _error!,
+                    style: const TextStyle(
+                      color: error,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  gap,
+                ],
+                TextField(
+                  key: const ValueKey('pack-label'),
+                  controller: _label,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: t(
+                      'Pack name (e.g. box, case)',
+                      'Pangalan ng pack',
+                    ),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                gap,
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('pack-pieces'),
+                        controller: _pieces,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: t('Pieces / pack', 'Piraso / pack'),
+                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('pack-price'),
+                        controller: _price,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: t('Pack price (₱)', 'Presyo (₱)'),
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                gap,
+                TextField(
+                  key: const ValueKey('pack-barcode'),
+                  controller: _barcode,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: t('Barcode (optional)', 'Barcode (opsyonal)'),
+                    border: const OutlineInputBorder(),
                   ),
+                ),
+                gap,
+                FilledButton(
+                  key: const ValueKey('save-pack-unit'),
+                  onPressed: _saving ? null : _addPackUnit,
+                  child: Text(t('Add Pack Unit', 'Idagdag ang pack')),
+                ),
               ],
             ),
           ),

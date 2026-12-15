@@ -3,6 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/design.dart';
 import '../../../core/money.dart';
 import '../../../l10n/language.dart';
+import '../../catalog/application/store_workspace.dart';
+import '../../catalog/domain/stock_adjustment.dart';
+import '../../customers/domain/customer.dart';
+import '../../customers/presentation/customers_page.dart';
 import '../application/checkout.dart';
 import '../application/sale_store.dart';
 import '../domain/sale.dart';
@@ -43,6 +47,319 @@ class PaymentRoute extends MaterialPageRoute<void> {
   bool didPop(void result) => checkout.canLeavePayment && super.didPop(result);
 }
 
+enum _ShortageChoice { cancel, updateStock, sellAnyway }
+
+Future<void> _handleShortage(
+  BuildContext context,
+  Checkout checkout,
+  StoreWorkspace workspace,
+) async {
+  final shortages = await workspace.checkShortages(checkout.value);
+  if (!context.mounted || shortages.isEmpty) return;
+  final t = Language.of(context);
+  final choice = await showDialog<_ShortageChoice>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(t('Not enough stock', 'Kulang ang stock')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final item in shortages)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                t(
+                  '${item.productName}: ${item.available} left, selling ${item.requested} (will be ${item.resultingStock})',
+                  '${item.productName}: ${item.available} natitira, benta ${item.requested} (magiging ${item.resultingStock})',
+                ),
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('shortage-cancel'),
+          onPressed: () => Navigator.pop(dialog, _ShortageChoice.cancel),
+          child: Text(t('Cancel', 'Kanselahin')),
+        ),
+        TextButton(
+          key: const ValueKey('shortage-update-stock'),
+          onPressed: () => Navigator.pop(dialog, _ShortageChoice.updateStock),
+          child: Text(t('Update Stock', 'Ayusin ang stock')),
+        ),
+        FilledButton(
+          key: const ValueKey('shortage-sell-anyway'),
+          onPressed: () => Navigator.pop(dialog, _ShortageChoice.sellAnyway),
+          child: Text(t('Sell Anyway', 'Ibenta pa rin')),
+        ),
+      ],
+    ),
+  );
+  if (!context.mounted || choice == null || choice == _ShortageChoice.cancel) {
+    return;
+  }
+
+  if (choice == _ShortageChoice.updateStock) {
+    final controllers = {
+      for (final item in shortages)
+        item.productId: TextEditingController(text: '${item.requested}'),
+    };
+    String? err;
+    try {
+      final updated = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: Text(t('Update stock count', 'Ayusin ang bilang ng stock')),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final item in shortages) ...[
+                    Text(
+                      '${item.productName} (${t("now", "ngayon")}: ${item.available})',
+                      style: strong,
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      key: ValueKey('update-stock-${item.productId}'),
+                      controller: controllers[item.productId],
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: t('Actual count (pcs)', 'Aktwal na bilang'),
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    gap,
+                  ],
+                  if (err != null)
+                    Text(
+                      err!,
+                      style: const TextStyle(
+                        color: error,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: Text(t('Cancel', 'Kanselahin')),
+              ),
+              FilledButton(
+                key: const ValueKey('confirm-update-stock'),
+                onPressed: () async {
+                  final inputs = <StockAdjustmentInput>[];
+                  for (final item in shortages) {
+                    final parsed = validateCountCorrectionInput(
+                      productId: item.productId,
+                      newCountText: controllers[item.productId]!.text,
+                      currentAvailable: item.available,
+                    );
+                    if (parsed.error ==
+                        StockAdjustmentValidationError.zeroChange) {
+                      continue;
+                    }
+                    if (parsed.error != null) {
+                      setDialogState(() {
+                        err = t(
+                          'Enter a valid whole number (0 or more).',
+                          'Maglagay ng buong numero (0 pataas).',
+                        );
+                      });
+                      return;
+                    }
+                    inputs.add(parsed.value!);
+                  }
+                  for (final input in inputs) {
+                    await workspace.recordStockAdjustment(input);
+                  }
+                  if (dialog.mounted) Navigator.pop(dialog, true);
+                },
+                child: Text(t('Save Stock', 'I-save ang stock')),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (updated == true && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              t(
+                'Stock updated. Tap confirm again to finish the sale.',
+                'Naayos ang stock. Pindutin ulit ang kumpirma.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      for (final c in controllers.values) {
+        c.dispose();
+      }
+    }
+    return;
+  }
+
+  // Sell Anyway requires explicit second confirmation before negative stock.
+  final confirmedOverride = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(
+        t('Confirm negative stock?', 'Kumpirmahin ang negatibong stock?'),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            t(
+              'Excess units will be flagged as missing cost until corrected:',
+              'Ang sobrang benta ay mamarkahang walang puhunan:',
+            ),
+          ),
+          gap,
+          for (final item in shortages)
+            Text(
+              '${item.productName}: ${item.available} → ${item.resultingStock} pcs',
+              style: strong,
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog, false),
+          child: Text(t('Cancel', 'Kanselahin')),
+        ),
+        FilledButton(
+          key: const ValueKey('shortage-confirm-override'),
+          onPressed: () => Navigator.pop(dialog, true),
+          child: Text(t('Confirm Override', 'Kumpirmahin')),
+        ),
+      ],
+    ),
+  );
+  if (confirmedOverride == true && context.mounted) {
+    checkout.setShortageOverride(true);
+    await _submit(context, checkout);
+  }
+}
+
+Future<void> _handleCreditLimit(
+  BuildContext context,
+  Checkout checkout,
+  StoreWorkspace workspace,
+) async {
+  final check = await workspace.checkCreditLimit(checkout.value);
+  if (!context.mounted || check == null || !check.exceedsLimit) return;
+  final t = Language.of(context);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(t('Credit limit exceeded', 'Lampas sa credit limit')),
+      content: Text(
+        t(
+          'Proposed balance (${pesos(check.proposedBalance)}) exceeds the ${pesos(check.creditLimit!)} limit by ${pesos(check.exceededBy)}.',
+          'Ang magiging utang (${pesos(check.proposedBalance)}) ay lampas nang ${pesos(check.exceededBy)} sa limit na ${pesos(check.creditLimit!)}.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('checkout-limit-cancel'),
+          onPressed: () => Navigator.pop(dialog, false),
+          child: Text(t('Cancel', 'Kanselahin')),
+        ),
+        FilledButton(
+          key: const ValueKey('checkout-limit-override'),
+          onPressed: () => Navigator.pop(dialog, true),
+          child: Text(t('Override & Confirm', 'Ituloy pa rin')),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true && context.mounted) {
+    checkout.setLimitOverride(true);
+    await _submit(context, checkout);
+  }
+}
+
+Future<void> _pickCustomer(
+  BuildContext context,
+  Checkout checkout,
+  StoreWorkspace workspace,
+) async {
+  final t = Language.of(context);
+  var customers = await workspace.listCustomers();
+  if (!context.mounted) return;
+  final chosen = await showModalBottomSheet<CustomerAccount>(
+    context: context,
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(t('Select customer', 'Pumili ng suki'), style: strong),
+            gap,
+            if (customers.isEmpty)
+              Text(
+                t(
+                  'No customers yet. Add one below.',
+                  'Wala pang suki. Magdagdag sa ibaba.',
+                ),
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final c in customers)
+                      ListTile(
+                        key: ValueKey('pick-customer-${c.nickname}'),
+                        title: Text(c.nickname, style: strong),
+                        subtitle: Text(
+                          '${t("Balance", "Utang")}: ${pesos(c.balance)}'
+                          '${c.creditLimit != null ? ' · ${t("Limit", "Limit")}: ${pesos(c.creditLimit!)}' : ''}',
+                        ),
+                        onTap: () => Navigator.pop(sheet, c),
+                      ),
+                  ],
+                ),
+              ),
+            gap,
+            OutlinedButton.icon(
+              key: const ValueKey('checkout-add-customer'),
+              onPressed: () async {
+                final added = await Navigator.push<bool>(
+                  sheet,
+                  MaterialPageRoute<bool>(
+                    builder: (_) => AddCustomerPage(workspace),
+                  ),
+                );
+                if (added == true && sheet.mounted) {
+                  Navigator.pop(sheet);
+                }
+              },
+              icon: const Icon(Icons.person_add_outlined),
+              label: Text(t('Add Customer', 'Magdagdag ng suki')),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (chosen != null) {
+    checkout.selectCustomer(id: chosen.id, nickname: chosen.nickname);
+  }
+}
+
 Future<void> _submit(BuildContext context, Checkout checkout) async {
   // The form is replaced by progress while the store is writing.
   final messenger = ScaffoldMessenger.of(context);
@@ -50,6 +367,26 @@ Future<void> _submit(BuildContext context, Checkout checkout) async {
   try {
     await checkout.confirm();
   } on SaleConflict catch (conflict) {
+    if (conflict == SaleConflict.insufficientStock &&
+        checkout.store is StoreWorkspace &&
+        context.mounted) {
+      await _handleShortage(
+        context,
+        checkout,
+        checkout.store as StoreWorkspace,
+      );
+      return;
+    }
+    if (conflict == SaleConflict.creditLimitExceeded &&
+        checkout.store is StoreWorkspace &&
+        context.mounted) {
+      await _handleCreditLimit(
+        context,
+        checkout,
+        checkout.store as StoreWorkspace,
+      );
+      return;
+    }
     if (!messenger.mounted) return;
     final message = conflict == SaleConflict.insufficientStock
         ? t(
@@ -195,6 +532,52 @@ class Payment extends StatelessWidget {
                       ),
                     ],
                   ),
+                for (final line in sale.unitItems.entries)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              line.key.displayName,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              '${pesos(line.key.price)} · ${pesos(line.key.price * line.value)}',
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: t(
+                          'Remove one ${line.key.displayName}',
+                          'Bawasan ang ${line.key.displayName}',
+                        ),
+                        onPressed: () {
+                          checkout.removeUnit(line.key);
+                          if (checkout.value.isEmpty) {
+                            Navigator.pop(context);
+                          }
+                        },
+                        icon: const Icon(Icons.remove_circle_outline),
+                      ),
+                      Flexible(child: Text('${line.value}', style: strong)),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: t(
+                          'Add one ${line.key.displayName}',
+                          'Dagdagan ang ${line.key.displayName}',
+                        ),
+                        onPressed: () => checkout.addUnit(line.key),
+                        icon: const Icon(Icons.add_circle_outline),
+                      ),
+                    ],
+                  ),
                 for (final line in sale.quickItems.entries)
                   Row(
                     children: [
@@ -246,12 +629,20 @@ class Payment extends StatelessWidget {
               PaymentMethod.cash => t('Cash', 'Cash'),
               PaymentMethod.gcash => 'GCash',
               PaymentMethod.maya => 'Maya',
+              PaymentMethod.utang => 'Utang',
             };
+            final availableMethods = checkout.store is StoreWorkspace
+                ? PaymentMethod.values
+                : const [
+                    PaymentMethod.cash,
+                    PaymentMethod.gcash,
+                    PaymentMethod.maya,
+                  ];
             final methodSelector = <Widget>[
               Wrap(
                 spacing: 6,
                 children: [
-                  for (final m in PaymentMethod.values)
+                  for (final m in availableMethods)
                     ChoiceChip(
                       key: ValueKey('method-${m.name}'),
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -261,6 +652,7 @@ class Payment extends StatelessWidget {
                         PaymentMethod.cash => 'Cash',
                         PaymentMethod.gcash => 'GCash',
                         PaymentMethod.maya => 'Maya',
+                        PaymentMethod.utang => 'Utang',
                       }),
                       selected: sale.method == m,
                       onSelected: (_) => checkout.selectMethod(m),
@@ -268,6 +660,61 @@ class Payment extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
+            ];
+            final utangControls = <Widget>[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: const BoxDecoration(
+                  color: mint,
+                  borderRadius: corners,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${t.total} · Utang',
+                      style: const TextStyle(
+                        color: teal,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    MoneyText(pesos(sale.total)),
+                    Text(
+                      t(
+                        'Full credit · ₱0.00 received now',
+                        'Buong utang · ₱0.00 natanggap ngayon',
+                      ),
+                      style: const TextStyle(fontSize: 13, color: ink),
+                    ),
+                  ],
+                ),
+              ),
+              gap,
+              OutlinedButton.icon(
+                key: const ValueKey('select-utang-customer'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: checkout.store is StoreWorkspace
+                    ? () => _pickCustomer(
+                        context,
+                        checkout,
+                        checkout.store as StoreWorkspace,
+                      )
+                    : null,
+                icon: const Icon(Icons.person_outline),
+                label: Text(
+                  sale.customerNickname ??
+                      t('Select customer (required)', 'Pumili ng suki'),
+                ),
+              ),
+              gap,
+              FilledButton(
+                onPressed: sale.canConfirm
+                    ? () => _submit(context, checkout)
+                    : null,
+                child: Text(t('Confirm Utang', 'Kumpirmahin ang Utang')),
+              ),
             ];
             final walletControls = <Widget>[
               Container(
@@ -288,15 +735,71 @@ class Payment extends StatelessWidget {
                     ),
                     MoneyText(pesos(sale.total)),
                     Text(
-                      t(
-                        'No cash drawer change. Verify transfer outside this app.',
-                        'Walang galaw sa cash drawer. Suriin ang transfer bago kumpirmahin.',
-                      ),
+                      sale.isPartialUtang
+                          ? t(
+                              'Paid via $methodLabel: ${pesos(sale.paidNow)} · Utang: ${pesos(sale.utangAmount)}',
+                              'Bayad sa $methodLabel: ${pesos(sale.paidNow)} · Utang: ${pesos(sale.utangAmount)}',
+                            )
+                          : t(
+                              'No cash drawer change. Verify transfer outside this app.',
+                              'Walang galaw sa cash drawer. Suriin ang transfer bago kumpirmahin.',
+                            ),
                       style: const TextStyle(fontSize: 13, color: ink),
                     ),
                   ],
                 ),
               ),
+              if (checkout.store is StoreWorkspace)
+                CheckboxListTile(
+                  key: const ValueKey('wallet-split-utang'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: sale.splitToUtang,
+                  onChanged: (v) => checkout.setSplitToUtang(v ?? false),
+                  title: Text(
+                    t(
+                      'Put remaining balance on Utang',
+                      'Idagdag ang kulang sa Utang',
+                    ),
+                  ),
+                ),
+              if (sale.isPartialUtang) ...[
+                TextFormField(
+                  key: const ValueKey('wallet-partial-amount'),
+                  initialValue: sale.cash,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  onChanged: checkout.setPartialAmount,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: t(
+                      'Amount paid via $methodLabel (₱)',
+                      'Halagang bayad sa $methodLabel (₱)',
+                    ),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                gap,
+                OutlinedButton.icon(
+                  key: const ValueKey('select-partial-customer'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                  ),
+                  onPressed: checkout.store is StoreWorkspace
+                      ? () => _pickCustomer(
+                          context,
+                          checkout,
+                          checkout.store as StoreWorkspace,
+                        )
+                      : null,
+                  icon: const Icon(Icons.person_outline),
+                  label: Text(
+                    sale.customerNickname ??
+                        t('Select customer (required)', 'Pumili ng suki'),
+                  ),
+                ),
+              ],
               gap,
               TextFormField(
                 key: const ValueKey('wallet-reference'),
@@ -329,7 +832,15 @@ class Payment extends StatelessWidget {
                     ? () => _submit(context, checkout)
                     : null,
                 child: Text(
-                  t('Confirm $methodLabel', 'Kumpirmahin ang $methodLabel'),
+                  sale.isPartialUtang
+                      ? t(
+                          'Confirm $methodLabel + Utang',
+                          'Kumpirmahin ($methodLabel + Utang)',
+                        )
+                      : t(
+                          'Confirm $methodLabel',
+                          'Kumpirmahin ang $methodLabel',
+                        ),
                 ),
               ),
             ];
@@ -424,16 +935,59 @@ class Payment extends StatelessWidget {
                       ],
                     ),
                   SizedBox(height: compact ? 4 : 8),
+                  if (checkout.store is StoreWorkspace &&
+                      sale.received != null &&
+                      sale.received! > 0 &&
+                      sale.received! < sale.total) ...[
+                    CheckboxListTile(
+                      key: const ValueKey('cash-split-utang'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: sale.splitToUtang,
+                      onChanged: (v) => checkout.setSplitToUtang(v ?? false),
+                      title: Text(
+                        t(
+                          'Put remaining ${pesos(sale.total - sale.received!)} on Utang',
+                          'Idagdag ang kulang (${pesos(sale.total - sale.received!)}) sa Utang',
+                        ),
+                      ),
+                    ),
+                    if (sale.isPartialUtang)
+                      OutlinedButton.icon(
+                        key: const ValueKey('select-cash-partial-customer'),
+                        onPressed: () => _pickCustomer(
+                          context,
+                          checkout,
+                          checkout.store as StoreWorkspace,
+                        ),
+                        icon: const Icon(Icons.person_outline),
+                        label: Text(
+                          sale.customerNickname ??
+                              t('Select customer', 'Pumili ng suki'),
+                        ),
+                      ),
+                  ],
                   FilledButton(
                     onPressed: sale.canConfirm
                         ? () => _submit(context, checkout)
                         : null,
-                    child: Text(t('Confirm cash', 'Kumpirmahin')),
+                    child: Text(
+                      sale.isPartialUtang
+                          ? t(
+                              'Confirm cash + Utang',
+                              'Kumpirmahin (Cash + Utang)',
+                            )
+                          : t('Confirm cash', 'Kumpirmahin'),
+                    ),
                   ),
                 ];
                 final activeControls = <Widget>[
                   ...methodSelector,
-                  ...(sale.isWallet ? walletControls : cashControls),
+                  ...(sale.isUtang
+                      ? utangControls
+                      : sale.isWallet
+                      ? walletControls
+                      : cashControls),
                 ];
                 final large = MediaQuery.textScalerOf(context).scale(16) > 19;
                 if (large ||

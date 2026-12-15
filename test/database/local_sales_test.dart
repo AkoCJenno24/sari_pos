@@ -2,12 +2,21 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sari_pos/features/catalog/domain/inventory_cost.dart';
 import 'package:sari_pos/features/catalog/domain/product.dart';
+import 'package:sari_pos/features/catalog/domain/stock_adjustment.dart';
 import 'package:sari_pos/features/checkout/application/checkout.dart';
 import 'package:sari_pos/features/checkout/application/sale_store.dart';
 import 'package:sari_pos/features/checkout/data/catalog.dart';
 import 'package:sari_pos/features/checkout/domain/quick_sale.dart';
 import 'package:sari_pos/features/checkout/domain/sale.dart';
+import 'package:sari_pos/features/customers/domain/customer.dart';
+import 'package:sari_pos/features/history/domain/corrections_and_history.dart';
+import 'package:sari_pos/features/history/domain/phase3_extensions.dart';
+import 'package:sari_pos/features/money/domain/cash_and_expenses.dart';
+import 'package:sari_pos/features/reports/domain/report_export.dart';
+import 'package:sari_pos/features/reports/domain/reports.dart';
+import 'package:sari_pos/features/security/domain/owner_lock.dart';
 import 'package:sari_pos/infrastructure/database/database.dart' hide Sale;
 import 'package:sari_pos/infrastructure/database/local_sales.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -70,7 +79,7 @@ void main() {
     'future schema refuses writes and preserves the existing file',
     () async {
       await store.save(id, sale);
-      await store.db.customStatement('PRAGMA user_version=5');
+      await store.db.customStatement('PRAGMA user_version=12');
       await store.close();
       store = LocalSales(getDb());
       await expectLater(store.latest(), throwsStateError);
@@ -79,7 +88,7 @@ void main() {
         mode: OpenMode.readOnly,
       );
       try {
-        expect(check.userVersion, 5);
+        expect(check.userVersion, 12);
         expect(check.select('SELECT total FROM sales').single['total'], 4500);
       } finally {
         check.close();
@@ -438,4 +447,2580 @@ void main() {
     expect(summary.mayaTotal, 6000);
     expect(summary.cashMovement, 0);
   });
+
+  test('POS-009 Tingi shared stock: receive 2 boxes of 24, sell 3 sachets + 1 box -> 21 left', () async {
+    final sachet = await store.addProduct(
+      const NewProductInput(
+        name: 'Shampoo Sachet',
+        price: 1000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final box = await store.addProductUnit(
+      sachet.id,
+      const NewPackUnitInput(
+        label: 'box',
+        piecesPerUnit: 24,
+        price: 22000,
+        barcode: '480000100024',
+      ),
+    );
+
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(unitId: box.id, quantity: 2, costTotal: 38400),
+        ],
+        method: PaymentMethod.cash,
+      ),
+    );
+
+    final afterReceive = (await store.listProducts()).firstWhere(
+      (p) => p.id == sachet.id,
+    );
+    expect(afterReceive.available, 48);
+    expect(afterReceive.allUnits.length, 2);
+
+    // Sell 3 sachets @ ₱10 and 1 box @ ₱220 in a single sale (total ₱250).
+    var mixedSale = Sale.empty();
+    for (var i = 0; i < 3; i++) {
+      mixedSale = mixedSale.adjust(afterReceive.toSaleProduct());
+    }
+    mixedSale = mixedSale
+        .adjustUnit(afterReceive.toUnitSaleLine(box))
+        .exactAmount();
+    expect(mixedSale.total, 25000);
+    await store.save(ids.v4(), mixedSale);
+
+    final afterSale = (await store.listProducts()).firstWhere(
+      (p) => p.id == sachet.id,
+    );
+    expect(afterSale.available, 21);
+
+    final saleLines = await store.db.select(store.db.saleLines).get();
+    expect(
+      saleLines.map((l) => (l.unitLabel, l.factor, l.quantity, l.unitPrice)),
+      [('piece', 1, 3, 1000), ('box', 24, 1, 22000)],
+    );
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-009 multi-product purchase without supplier updates cash only when paid in cash', () async {
+    final noodles = await store.addProduct(
+      const NewProductInput(
+        name: 'Noodles',
+        price: 1500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final box = await store.addProductUnit(
+      noodles.id,
+      const NewPackUnitInput(label: 'box', piecesPerUnit: 24, price: 32000),
+    );
+    final barSoap = await store.addProduct(
+      const NewProductInput(
+        name: 'Bath Soap',
+        price: 2000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final soda = await store.addProduct(
+      const NewProductInput(
+        name: 'Soda',
+        price: 2000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final sodaCase = await store.addProductUnit(
+      soda.id,
+      const NewPackUnitInput(label: 'case', piecesPerUnit: 24, price: 42000),
+    );
+
+    final draft = PurchaseDraft(
+      lines: [
+        PurchaseLineInput(unitId: box.id, quantity: 2, costTotal: 48000),
+        PurchaseLineInput(
+          unitId: barSoap.unitId,
+          quantity: 12,
+          costTotal: 18000,
+        ),
+        PurchaseLineInput(unitId: sodaCase.id, quantity: 1, costTotal: 36000),
+      ],
+      method: PaymentMethod.cash,
+    );
+    final savedCash = await store.recordPurchase(draft);
+    expect(savedCash.total, 102000);
+    expect(savedCash.supplier, isNull);
+    expect(savedCash.lineCount, 3);
+
+    var summary = await store.dailySummary();
+    expect(summary.salesTotal, 0);
+    expect(summary.expensesTotal, 0);
+    expect(summary.cashMovement, -102000);
+
+    // Repeat with GCash and Maya: stock increases again, drawer cash stays -₱1,020.
+    await store.recordPurchase(
+      PurchaseDraft(lines: draft.lines, method: PaymentMethod.gcash),
+    );
+    await store.recordPurchase(
+      PurchaseDraft(lines: draft.lines, method: PaymentMethod.maya),
+    );
+
+    summary = await store.dailySummary();
+    expect(summary.salesTotal, 0);
+    expect(summary.expensesTotal, 0);
+    expect(summary.cashMovement, -102000);
+
+    final products = await store.listProducts();
+    expect(products.firstWhere((p) => p.id == noodles.id).available, 144);
+    expect(products.firstWhere((p) => p.id == barSoap.id).available, 36);
+    expect(products.firstWhere((p) => p.id == soda.id).available, 72);
+  });
+
+  test('POS-009 moving average, supplier cost increase warning, and price change audit', () async {
+    final snack = await store.addProduct(
+      const NewProductInput(
+        name: 'Biscuit',
+        price: 1500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    // Receive 10 @ ₱10, sell 6 -> 4 remaining @ ₱10.
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(
+            unitId: snack.unitId,
+            quantity: 10,
+            costTotal: 10000,
+          ),
+        ],
+      ),
+    );
+    var firstSale = Sale.empty();
+    for (var i = 0; i < 6; i++) {
+      firstSale = firstSale.adjust(snack.toSaleProduct());
+    }
+    await store.save(ids.v4(), firstSale.exactAmount());
+
+    // Preview receiving 6 @ ₱15 -> warning with prev ₱10, new ₱15, avg ₱13.
+    final nextDraft = PurchaseDraft(
+      lines: [
+        PurchaseLineInput(unitId: snack.unitId, quantity: 6, costTotal: 9000),
+      ],
+    );
+    final warnings = await store.previewPurchase(nextDraft);
+    expect(warnings.length, 1);
+    expect(warnings.single.previousCostPerPiece, 1000);
+    expect(warnings.single.newCostPerPiece, 1500);
+    expect(warnings.single.movingAverageAfter, 1300);
+    expect(warnings.single.currentSellingPrice, 1500);
+
+    // Commit with explicit selling price update to ₱18.
+    await store.recordPurchase(nextDraft, priceUpdates: {snack.unitId: 1800});
+
+    final updated = (await store.listProducts()).firstWhere(
+      (p) => p.id == snack.id,
+    );
+    expect(updated.available, 10);
+    expect(updated.inventoryValue, 13000);
+    expect(updated.movingAverageCost, 1300);
+    expect(updated.latestPieceCost, 1500);
+    expect(updated.price, 1800);
+
+    // Earlier sale line retains its original ₱15 selling price snapshot.
+    final priorLine = (await store.db.select(store.db.saleLines).get()).single;
+    expect(priorLine.unitPrice, 1500);
+
+    final priceAudit = await store.db.select(store.db.priceChanges).get();
+    expect(priceAudit.length, 1);
+    expect(
+      (priceAudit.single.oldPrice, priceAudit.single.newPrice),
+      (1500, 1800),
+    );
+  });
+
+  test(
+    'POS-009 centavo conservation: 12 pcs for 10,000 centavos across restart',
+    () async {
+      final egg = await store.addProduct(
+        const NewProductInput(
+          name: 'Egg',
+          price: 1000,
+          tracked: true,
+          openingStock: 0,
+        ),
+      );
+      await store.recordPurchase(
+        PurchaseDraft(
+          lines: [
+            PurchaseLineInput(
+              unitId: egg.unitId,
+              quantity: 12,
+              costTotal: 10000,
+            ),
+          ],
+        ),
+      );
+
+      var allocatedTotal = 0;
+      Future<void> sellOne() async {
+        final s = Sale.empty().adjust(egg.toSaleProduct()).exactAmount();
+        await store.save(ids.v4(), s);
+        final parts = await store.db.select(store.db.costParts).get();
+        allocatedTotal = parts.fold<int>(
+          0,
+          (sum, p) => sum + (p.costTotal ?? 0),
+        );
+        final p = (await store.listProducts()).firstWhere(
+          (x) => x.id == egg.id,
+        );
+        expect(allocatedTotal + (p.inventoryValue ?? 0), 10000);
+      }
+
+      // Sell 5 pieces, then close and reopen SQLite partway through.
+      for (var i = 0; i < 5; i++) {
+        await sellOne();
+      }
+      await store.close();
+      store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+      // Sell remaining 7 pieces to reach zero stock.
+      for (var i = 0; i < 7; i++) {
+        await sellOne();
+      }
+
+      final finalProduct = (await store.listProducts()).firstWhere(
+        (x) => x.id == egg.id,
+      );
+      expect(finalProduct.available, 0);
+      expect(finalProduct.inventoryValue, 0);
+      expect(allocatedTotal, 10000);
+    },
+  );
+
+  test('POS-010 partial shortage: 2 @ ₱10 on hand, override sell 5 @ ₱15 -> -3 stock, ₱75 sales, ₱10 profit, ₱45 missing cost; restock keeps warning', () async {
+    final item = await store.addProduct(
+      const NewProductInput(
+        name: 'Sardines',
+        price: 1500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(unitId: item.unitId, quantity: 2, costTotal: 2000),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+
+    var draft = Sale.empty();
+    for (var i = 0; i < 5; i++) {
+      draft = draft.adjust(item.toSaleProduct());
+    }
+    draft = draft.exactAmount();
+
+    final shortages = await store.checkShortages(draft);
+    expect(shortages.length, 1);
+    expect((shortages.single.available, shortages.single.requested), (2, 5));
+    await expectLater(
+      store.save(ids.v4(), draft),
+      throwsA(SaleConflict.insufficientStock),
+    );
+    expect(
+      (await store.listProducts()).firstWhere((p) => p.id == item.id).available,
+      2,
+    );
+
+    await store.save(ids.v4(), draft.withShortageOverride(true));
+
+    final afterSale = (await store.listProducts()).firstWhere(
+      (p) => p.id == item.id,
+    );
+    expect(afterSale.available, -3);
+
+    var summary = await store.dailySummary();
+    expect(summary.salesTotal, 7500);
+    expect(summary.knownProfit, 1000);
+    expect(summary.unknownCostSales, 4500);
+
+    // Restock at ₱12 later: historical missing-cost warning must remain.
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(
+            unitId: item.unitId,
+            quantity: 10,
+            costTotal: 12000,
+          ),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    summary = await store.dailySummary();
+    expect(summary.salesTotal, 7500);
+    expect(summary.knownProfit, 1000);
+    expect(summary.unknownCostSales, 4500);
+
+    final parts = await store.db.select(store.db.costParts).get();
+    expect(parts.map((p) => (p.pieces, p.revenue, p.costTotal, p.status)), [
+      (2, 3000, 2000, 'known'),
+      (3, 4500, null, 'shortage'),
+    ]);
+  });
+
+  test('POS-010 categorized losses (3 expired @ ₱25, 2 broken @ ₱15, 5 missing @ ₱10) reduce value & operating profit by ₱155 with no cash/sales change', () async {
+    final milk = await store.addProduct(
+      const NewProductInput(
+        name: 'Milk',
+        price: 3000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final bottle = await store.addProduct(
+      const NewProductInput(
+        name: 'Juice',
+        price: 2000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final candy = await store.addProduct(
+      const NewProductInput(
+        name: 'Candy',
+        price: 1500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final untracked = await store.addProduct(
+      const NewProductInput(name: 'Ice', price: 500, tracked: false),
+    );
+
+    final iceSale = Sale.empty()
+        .adjust(untracked.toSaleProduct())
+        .exactAmount();
+    expect(await store.checkShortages(iceSale), isEmpty);
+
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(unitId: milk.unitId, quantity: 5, costTotal: 12500),
+          PurchaseLineInput(
+            unitId: bottle.unitId,
+            quantity: 4,
+            costTotal: 6000,
+          ),
+          PurchaseLineInput(
+            unitId: candy.unitId,
+            quantity: 10,
+            costTotal: 10000,
+          ),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+
+    await store.recordStockAdjustment(
+      StockAdjustmentInput(
+        productId: milk.id,
+        reason: StockAdjustmentReason.expired,
+        piecesDelta: -3,
+        notes: 'Past best-before',
+      ),
+    );
+    await store.recordStockAdjustment(
+      StockAdjustmentInput(
+        productId: bottle.id,
+        reason: StockAdjustmentReason.damaged,
+        piecesDelta: -2,
+      ),
+    );
+    await store.recordStockAdjustment(
+      StockAdjustmentInput(
+        productId: candy.id,
+        reason: StockAdjustmentReason.missing,
+        piecesDelta: -5,
+      ),
+    );
+    await store.recordStockAdjustment(
+      StockAdjustmentInput(
+        productId: candy.id,
+        reason: StockAdjustmentReason.countCorrection,
+        piecesDelta: 1,
+        notes: 'Found under counter',
+      ),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final products = await store.listProducts();
+    expect(products.firstWhere((p) => p.id == milk.id).available, 2);
+    expect(products.firstWhere((p) => p.id == milk.id).inventoryValue, 5000);
+    expect(products.firstWhere((p) => p.id == bottle.id).available, 2);
+    expect(products.firstWhere((p) => p.id == bottle.id).inventoryValue, 3000);
+    expect(products.firstWhere((p) => p.id == candy.id).available, 6);
+
+    final summary = await store.dailySummary();
+    expect(summary.salesTotal, 0);
+    expect(summary.cashMovement, 0);
+    expect(summary.inventoryLosses, 15500);
+    expect(summary.operatingProfit, -15500);
+
+    final history = await store.listStockAdjustments();
+    expect(history.length, 4);
+    expect(history.map((h) => h.reason), [
+      StockAdjustmentReason.countCorrection,
+      StockAdjustmentReason.missing,
+      StockAdjustmentReason.damaged,
+      StockAdjustmentReason.expired,
+    ]);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-010 partial shortage: 2 @ ₱10 on hand, override sell 5 @ ₱15 -> -3 stock, ₱75 sales, ₱10 profit, ₱45 missing cost; restock keeps warning', () async {
+    final item = await store.addProduct(
+      const NewProductInput(
+        name: 'Sardines',
+        price: 1500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(unitId: item.unitId, quantity: 2, costTotal: 2000),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+
+    var draft = Sale.empty();
+    for (var i = 0; i < 5; i++) {
+      draft = draft.adjust(item.toSaleProduct());
+    }
+    draft = draft.exactAmount();
+
+    final shortages = await store.checkShortages(draft);
+    expect(shortages.length, 1);
+    expect((shortages.single.available, shortages.single.requested), (2, 5));
+    await expectLater(
+      store.save(ids.v4(), draft),
+      throwsA(SaleConflict.insufficientStock),
+    );
+    expect(
+      (await store.listProducts()).firstWhere((p) => p.id == item.id).available,
+      2,
+    );
+
+    await store.save(ids.v4(), draft.withShortageOverride(true));
+
+    final afterSale = (await store.listProducts()).firstWhere(
+      (p) => p.id == item.id,
+    );
+    expect(afterSale.available, -3);
+
+    var summary = await store.dailySummary();
+    expect(summary.salesTotal, 7500);
+    expect(summary.knownProfit, 1000);
+    expect(summary.unknownCostSales, 4500);
+
+    // Restock at ₱12 later: historical missing-cost warning must remain.
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(
+            unitId: item.unitId,
+            quantity: 10,
+            costTotal: 12000,
+          ),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    summary = await store.dailySummary();
+    expect(summary.salesTotal, 7500);
+    expect(summary.knownProfit, 1000);
+    expect(summary.unknownCostSales, 4500);
+
+    final parts = await store.db.select(store.db.costParts).get();
+    expect(parts.map((p) => (p.pieces, p.revenue, p.costTotal, p.status)), [
+      (2, 3000, 2000, 'known'),
+      (3, 4500, null, 'shortage'),
+    ]);
+  });
+
+  test('POS-010 categorized losses (3 expired @ ₱25, 2 broken @ ₱15, 5 missing @ ₱10) reduce value & operating profit by ₱155 with no cash/sales change', () async {
+    final milk = await store.addProduct(
+      const NewProductInput(
+        name: 'Milk',
+        price: 3000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final bottle = await store.addProduct(
+      const NewProductInput(
+        name: 'Juice',
+        price: 2000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final candy = await store.addProduct(
+      const NewProductInput(
+        name: 'Candy',
+        price: 1500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    final untracked = await store.addProduct(
+      const NewProductInput(name: 'Ice', price: 500, tracked: false),
+    );
+
+    final iceSale = Sale.empty()
+        .adjust(untracked.toSaleProduct())
+        .exactAmount();
+    expect(await store.checkShortages(iceSale), isEmpty);
+
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(unitId: milk.unitId, quantity: 5, costTotal: 12500),
+          PurchaseLineInput(
+            unitId: bottle.unitId,
+            quantity: 4,
+            costTotal: 6000,
+          ),
+          PurchaseLineInput(
+            unitId: candy.unitId,
+            quantity: 10,
+            costTotal: 10000,
+          ),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+
+    await store.recordStockAdjustment(
+      StockAdjustmentInput(
+        productId: milk.id,
+        reason: StockAdjustmentReason.expired,
+        piecesDelta: -3,
+        notes: 'Past best-before',
+      ),
+    );
+    await store.recordStockAdjustment(
+      StockAdjustmentInput(
+        productId: bottle.id,
+        reason: StockAdjustmentReason.damaged,
+        piecesDelta: -2,
+      ),
+    );
+    await store.recordStockAdjustment(
+      StockAdjustmentInput(
+        productId: candy.id,
+        reason: StockAdjustmentReason.missing,
+        piecesDelta: -5,
+      ),
+    );
+    await store.recordStockAdjustment(
+      StockAdjustmentInput(
+        productId: candy.id,
+        reason: StockAdjustmentReason.countCorrection,
+        piecesDelta: 1,
+        notes: 'Found under counter',
+      ),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final products = await store.listProducts();
+    expect(products.firstWhere((p) => p.id == milk.id).available, 2);
+    expect(products.firstWhere((p) => p.id == milk.id).inventoryValue, 5000);
+    expect(products.firstWhere((p) => p.id == bottle.id).available, 2);
+    expect(products.firstWhere((p) => p.id == bottle.id).inventoryValue, 3000);
+    expect(products.firstWhere((p) => p.id == candy.id).available, 6);
+
+    final summary = await store.dailySummary();
+    expect(summary.salesTotal, 0);
+    expect(summary.cashMovement, 0);
+    expect(summary.inventoryLosses, 15500);
+    expect(summary.operatingProfit, -15500);
+
+    final history = await store.listStockAdjustments();
+    expect(history.length, 4);
+    expect(history.map((h) => h.reason), [
+      StockAdjustmentReason.countCorrection,
+      StockAdjustmentReason.missing,
+      StockAdjustmentReason.damaged,
+      StockAdjustmentReason.expired,
+    ]);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-011 notebook opening balance, tracked merchandise on credit, and balance correction', () async {
+    final customer = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Nena'),
+    );
+    expect(customer.mobile, isNull);
+    expect(customer.creditLimit, isNull);
+    await expectLater(
+      store.addCustomer(const NewCustomerInput(nickname: 'ate nena')),
+      throwsA(CustomerConflict.duplicateNickname),
+    );
+
+    final item = await store.addProduct(
+      const NewProductInput(
+        name: 'Cooking Oil',
+        price: 10000,
+        tracked: true,
+        openingStock: 5,
+      ),
+    );
+
+    // 1. ₱1,250 notebook opening balance: unchanged sales, profit, cash, stock.
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(
+        customerId: customer.id,
+        amount: 125000,
+        notes: 'Old notebook',
+      ),
+    );
+    var summary = await store.dailySummary();
+    expect(summary.outstandingUtang, 125000);
+    expect(summary.salesTotal, 0);
+    expect(summary.knownProfit, 0);
+    expect(summary.cashMovement, 0);
+    expect(
+      (await store.listProducts()).firstWhere((p) => p.id == item.id).available,
+      5,
+    );
+
+    // 2. Record 1 ₱100 tracked item on credit -> ₱1,350 owed, ₱100 sales, 4 left.
+    final creditSale = Sale.empty()
+        .adjust(item.toSaleProduct())
+        .selectMethod(PaymentMethod.utang)
+        .selectCustomer(id: customer.id, nickname: customer.nickname);
+    final receipt = await store.save(ids.v4(), creditSale);
+    expect((receipt.total, receipt.received, receipt.change), (10000, 0, 0));
+
+    summary = await store.dailySummary();
+    expect(summary.outstandingUtang, 135000);
+    expect(summary.salesTotal, 10000);
+    expect(summary.cashMovement, 0);
+    expect(
+      (await store.listProducts()).firstWhere((p) => p.id == item.id).available,
+      4,
+    );
+
+    // 3. Correct ₱50 notebook overstatement -> ₱1,300 owed, unchanged sales.
+    await store.recordDebtCorrection(
+      DebtCorrectionInput(
+        customerId: customer.id,
+        amountDelta: -5000,
+        reason: DebtCorrectionReason.notebookOverstatement,
+      ),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final reloaded = (await store.listCustomers()).single;
+    expect(reloaded.balance, 130000);
+    summary = await store.dailySummary();
+    expect(summary.outstandingUtang, 130000);
+    expect(summary.salesTotal, 10000);
+
+    final activity = await store.listCustomerActivity(customer.id);
+    expect(activity.map((a) => (a.kind, a.amountDelta)), [
+      ('balance_correction', -5000),
+      ('sale', 10000),
+      ('opening_balance', 125000),
+    ]);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-011 credit limit: exact match does not warn, excess blocks until override', () async {
+    final exactCustomer = await store.addCustomer(
+      const NewCustomerInput(
+        nickname: 'Mang Jose',
+        mobile: '09171234567',
+        address: 'Purok 2',
+        notes: 'Weekly',
+        creditLimit: 15000,
+      ),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: exactCustomer.id, amount: 12000),
+    );
+    final sale30 = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q30', price: 3000))
+        .selectMethod(PaymentMethod.utang)
+        .selectCustomer(id: exactCustomer.id, nickname: exactCustomer.nickname);
+    expect((await store.checkCreditLimit(sale30))!.exceedsLimit, isFalse);
+    await store.save(ids.v4(), sale30);
+    expect(
+      (await store.listCustomers())
+          .firstWhere((c) => c.id == exactCustomer.id)
+          .balance,
+      15000,
+    );
+
+    // Separate customer at ₱120 with ₱150 limit: adding ₱50 warns by ₱20.
+    final overCustomer = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Aling Rosa', creditLimit: 15000),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: overCustomer.id, amount: 12000),
+    );
+    final sale50 = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q50', price: 5000))
+        .selectMethod(PaymentMethod.utang)
+        .selectCustomer(id: overCustomer.id, nickname: overCustomer.nickname);
+    final check = (await store.checkCreditLimit(sale50))!;
+    expect(check.exceedsLimit, isTrue);
+    expect(check.exceededBy, 2000);
+
+    // Without override: blocked, balance stays ₱120.
+    await expectLater(
+      store.save(ids.v4(), sale50),
+      throwsA(SaleConflict.creditLimitExceeded),
+    );
+    expect(
+      (await store.listCustomers())
+          .firstWhere((c) => c.id == overCustomer.id)
+          .balance,
+      12000,
+    );
+
+    // With override: reaches ₱170 and records limit_override = 1.
+    await store.save(ids.v4(), sale50.withLimitOverride(true));
+    expect(
+      (await store.listCustomers())
+          .firstWhere((c) => c.id == overCustomer.id)
+          .balance,
+      17000,
+    );
+    final activity = await store.listCustomerActivity(overCustomer.id);
+    expect(activity.first.limitOverride, isTrue);
+  });
+
+  test('POS-012 ₱200 full utang + ₱150 (₱50 paid) + ₱180 repayment -> ₱120 owed and no extra sale', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Tess'),
+    );
+
+    final sale1 = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q200', price: 20000))
+        .selectMethod(PaymentMethod.utang)
+        .selectCustomer(id: suki.id, nickname: suki.nickname);
+    await store.save(ids.v4(), sale1);
+
+    final sale2 = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q150', price: 15000))
+        .enter('50')
+        .setSplitToUtang(true)
+        .selectCustomer(id: suki.id, nickname: suki.nickname);
+    final r2 = await store.save(ids.v4(), sale2);
+    expect((r2.total, r2.received, r2.change), (15000, 5000, 0));
+    expect((await store.listCustomers()).single.balance, 30000);
+
+    final rep = await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 18000),
+    );
+    expect(
+      (rep.applied, rep.changeGiven, rep.remainingBalance),
+      (18000, 0, 12000),
+    );
+
+    final summary = await store.dailySummary();
+    expect(summary.salesTotal, 35000);
+    expect(summary.outstandingUtang, 12000);
+    expect(summary.cashMovement, 23000);
+
+    final history = await store.listCustomerActivity(suki.id);
+    expect(history.map((h) => (h.kind, h.amountDelta)), [
+      ('repayment', -18000),
+      ('sale', 10000),
+      ('sale', 20000),
+    ]);
+  });
+
+  test('POS-012 Maya + Utang split (₱300 Maya + ₱50 utang on ₱350 sale) and cash overpayment change', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Kuya Jun'),
+    );
+    final splitMaya = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q350', price: 35000))
+        .selectMethod(PaymentMethod.maya)
+        .setSplitToUtang(true)
+        .enter('300')
+        .selectCustomer(id: suki.id, nickname: suki.nickname)
+        .setReference('MAYA-300')
+        .setWalletVerified(true);
+    await store.save(ids.v4(), splitMaya);
+
+    var summary = await store.dailySummary();
+    expect(summary.salesTotal, 35000);
+    expect(summary.mayaTotal, 30000);
+    expect(summary.cashMovement, 0);
+    expect(summary.outstandingUtang, 5000);
+
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 13000),
+    );
+    final paid = await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 20000),
+    );
+    expect(
+      (paid.applied, paid.changeGiven, paid.remainingBalance),
+      (18000, 2000, 0),
+    );
+    summary = await store.dailySummary();
+    expect(summary.outstandingUtang, 0);
+    expect(summary.cashMovement, 18000);
+    expect(summary.salesTotal, 35000);
+  });
+
+  test('POS-012 repayment reversal: ₱1,500 owed -> ₱1,000 cash -> reverse -> ₱100 cash => ₱1,400 owed, ₱100 net cash, reject second reversal', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Aling Mila'),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 150000),
+    );
+
+    final wrongRepay = await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 100000),
+    );
+    await store.reverseRepayment(
+      RepaymentReversalInput(
+        repaymentOperationId: wrongRepay.operationId,
+        reason: RepaymentReversalReason.wrongAmount,
+        notes: 'Extra zero typed',
+      ),
+    );
+    await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 10000),
+    );
+
+    await expectLater(
+      store.reverseRepayment(
+        RepaymentReversalInput(
+          repaymentOperationId: wrongRepay.operationId,
+          reason: RepaymentReversalReason.duplicateEntry,
+        ),
+      ),
+      throwsA(RepaymentConflict.alreadyReversed),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    expect((await store.listCustomers()).single.balance, 140000);
+    final summary = await store.dailySummary();
+    expect(summary.cashMovement, 10000);
+    expect(summary.outstandingUtang, 140000);
+    expect(summary.salesTotal, 0);
+
+    final activity = await store.listCustomerActivity(suki.id);
+    expect(activity.map((a) => (a.kind, a.amountDelta)), [
+      ('repayment', -10000),
+      ('repayment_reversal', 100000),
+      ('repayment', -100000),
+      ('opening_balance', 150000),
+    ]);
+    expect(activity[2].isReversed, isTrue);
+    expect(activity[2].isReversibleRepayment, isFalse);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-012 ₱200 full utang + ₱150 (₱50 paid) + ₱180 repayment -> ₱120 owed and no extra sale', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Tess'),
+    );
+
+    final sale1 = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q200', price: 20000))
+        .selectMethod(PaymentMethod.utang)
+        .selectCustomer(id: suki.id, nickname: suki.nickname);
+    await store.save(ids.v4(), sale1);
+
+    final sale2 = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q150', price: 15000))
+        .enter('50')
+        .setSplitToUtang(true)
+        .selectCustomer(id: suki.id, nickname: suki.nickname);
+    final r2 = await store.save(ids.v4(), sale2);
+    expect((r2.total, r2.received, r2.change), (15000, 5000, 0));
+    expect((await store.listCustomers()).single.balance, 30000);
+
+    final rep = await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 18000),
+    );
+    expect(
+      (rep.applied, rep.changeGiven, rep.remainingBalance),
+      (18000, 0, 12000),
+    );
+
+    final summary = await store.dailySummary();
+    expect(summary.salesTotal, 35000);
+    expect(summary.outstandingUtang, 12000);
+    expect(summary.cashMovement, 23000);
+
+    final history = await store.listCustomerActivity(suki.id);
+    expect(history.map((h) => (h.kind, h.amountDelta)), [
+      ('repayment', -18000),
+      ('sale', 10000),
+      ('sale', 20000),
+    ]);
+  });
+
+  test('POS-012 Maya + Utang split (₱300 Maya + ₱50 utang on ₱350 sale) and cash overpayment change', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Kuya Jun'),
+    );
+    final splitMaya = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q350', price: 35000))
+        .selectMethod(PaymentMethod.maya)
+        .setSplitToUtang(true)
+        .enter('300')
+        .selectCustomer(id: suki.id, nickname: suki.nickname)
+        .setReference('MAYA-300')
+        .setWalletVerified(true);
+    await store.save(ids.v4(), splitMaya);
+
+    var summary = await store.dailySummary();
+    expect(summary.salesTotal, 35000);
+    expect(summary.mayaTotal, 30000);
+    expect(summary.cashMovement, 0);
+    expect(summary.outstandingUtang, 5000);
+
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 13000),
+    );
+    final paid = await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 20000),
+    );
+    expect(
+      (paid.applied, paid.changeGiven, paid.remainingBalance),
+      (18000, 2000, 0),
+    );
+    summary = await store.dailySummary();
+    expect(summary.outstandingUtang, 0);
+    expect(summary.cashMovement, 18000);
+    expect(summary.salesTotal, 35000);
+  });
+
+  test('POS-012 repayment reversal: ₱1,500 owed -> ₱1,000 cash -> reverse -> ₱100 cash => ₱1,400 owed, ₱100 net cash, reject second reversal', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Aling Mila'),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 150000),
+    );
+
+    final wrongRepay = await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 100000),
+    );
+    await store.reverseRepayment(
+      RepaymentReversalInput(
+        repaymentOperationId: wrongRepay.operationId,
+        reason: RepaymentReversalReason.wrongAmount,
+        notes: 'Extra zero typed',
+      ),
+    );
+    await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 10000),
+    );
+
+    await expectLater(
+      store.reverseRepayment(
+        RepaymentReversalInput(
+          repaymentOperationId: wrongRepay.operationId,
+          reason: RepaymentReversalReason.duplicateEntry,
+        ),
+      ),
+      throwsA(RepaymentConflict.alreadyReversed),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    expect((await store.listCustomers()).single.balance, 140000);
+    final summary = await store.dailySummary();
+    expect(summary.cashMovement, 10000);
+    expect(summary.outstandingUtang, 140000);
+    expect(summary.salesTotal, 0);
+
+    final activity = await store.listCustomerActivity(suki.id);
+    expect(activity.map((a) => (a.kind, a.amountDelta)), [
+      ('repayment', -10000),
+      ('repayment_reversal', 100000),
+      ('repayment', -100000),
+      ('opening_balance', 150000),
+    ]);
+    expect(activity[2].isReversed, isTrue);
+    expect(activity[2].isReversibleRepayment, isFalse);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-013 expenses: ₱30 cash + ₱40 GCash -> ₱70 expenses, only ₱30 deducted from drawer', () async {
+    await store.recordExpense(
+      const ExpenseInput(category: 'Ice / Gas', method: 'cash', amount: 3000),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Utilities', method: 'gcash', amount: 4000),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final summary = await store.dailySummary();
+    expect(summary.expensesTotal, 7000);
+    expect(summary.cashMovement, -3000);
+    expect(summary.hasOpeningCash, isFalse);
+    expect(summary.operatingProfit, -7000);
+
+    final history = await store.listExpenses();
+    expect(history.length, 2);
+    expect(history.map((e) => (e.category, e.method, e.amount)), [
+      ('Utilities', 'gcash', 4000),
+      ('Ice / Gas', 'cash', 3000),
+    ]);
+  });
+
+  test('POS-014 drawer reconciliation: ₱500 opening, ₱1,200 cash + ₱500 GCash + ₱300 utang, ₱100 collection, ₱150 expense -> ₱2,000 sales, ₱550 gross, ₱400 operating, ₱1,650 expected cash', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Suki One'),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 10000),
+    );
+
+    await store.setOpeningCash(50000);
+
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(
+            const QuickSaleLine(id: 's1', price: 120000, cost: 87000),
+          )
+          .exactAmount(),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 's2', price: 50000, cost: 36000))
+          .selectMethod(PaymentMethod.gcash)
+          .setWalletVerified(true),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 's3', price: 30000, cost: 22000))
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+
+    await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 10000),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Supplies', method: 'cash', amount: 15000),
+    );
+
+    var summary = await store.dailySummary();
+    expect(summary.saleCount, 3);
+    expect(summary.salesTotal, 200000);
+    expect(summary.knownProfit, 55000);
+    expect(summary.expensesTotal, 15000);
+    expect(summary.operatingProfit, 40000);
+    expect(summary.hasOpeningCash, isTrue);
+    expect(summary.openingCash, 50000);
+    expect(summary.expectedCash, 165000);
+
+    await store.setClosingCash(164000);
+    summary = await store.dailySummary();
+    expect(summary.closingCash, 164000);
+    expect(summary.closingVariance, -1000);
+  });
+
+  test('POS-014 skipped opening cash vs explicit zero opening cash and skipped closing', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Suki Two'),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 30000),
+    );
+
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'q1500', price: 150000))
+          .exactAmount(),
+    );
+    await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 30000),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Transport', method: 'cash', amount: 20000),
+    );
+
+    var summary = await store.dailySummary();
+    expect(summary.hasOpeningCash, isFalse);
+    expect(summary.cashMovement, 160000);
+    expect(summary.expectedCash, isNull);
+
+    await store.setOpeningCash(0);
+    summary = await store.dailySummary();
+    expect(summary.hasOpeningCash, isTrue);
+    expect(summary.openingCash, 0);
+    expect(summary.expectedCash, 160000);
+
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'q10', price: 1000))
+          .exactAmount(),
+    );
+    summary = await store.dailySummary();
+    expect(summary.expectedCash, 161000);
+    expect(summary.closingCash, isNull);
+  });
+
+  test('POS-015 owner movements: +₱500 capital, -₱100 withdrawal -> +₱400 cash; personal consumption of ₱15 item -> -1 stock, ₱15 withdrawal in kind, unchanged sales & profit', () async {
+    final tuna = await store.addProduct(
+      const NewProductInput(
+        name: 'Canned Tuna',
+        price: 2500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(unitId: tuna.unitId, quantity: 4, costTotal: 6000),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+
+    await store.recordOwnerCashMove(
+      const OwnerCashMoveInput(kind: OwnerMoveKind.capitalIn, amount: 50000),
+    );
+    await store.recordOwnerCashMove(
+      const OwnerCashMoveInput(
+        kind: OwnerMoveKind.cashWithdrawal,
+        amount: 10000,
+      ),
+    );
+    await store.recordPersonalConsumption(
+      PersonalConsumptionInput(
+        productId: tuna.id,
+        pieces: 1,
+        notes: 'Family dinner',
+      ),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final updated = (await store.listProducts()).firstWhere(
+      (p) => p.id == tuna.id,
+    );
+    expect(updated.available, 3);
+    expect(updated.inventoryValue, 4500);
+
+    final summary = await store.dailySummary();
+    expect(summary.cashMovement, 40000);
+    expect(summary.ownerCapitalIn, 50000);
+    expect(summary.ownerCashWithdrawals, 10000);
+    expect(summary.withdrawalInKind, 1500);
+    expect(summary.salesTotal, 0);
+    expect(summary.knownProfit, 0);
+    expect(summary.operatingProfit, 0);
+    expect(summary.inventoryLosses, 0);
+
+    final moves = await store.listOwnerMoves();
+    expect(moves.length, 3);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-013 expenses: ₱30 cash + ₱40 GCash -> ₱70 expenses, only ₱30 deducted from drawer', () async {
+    await store.recordExpense(
+      const ExpenseInput(category: 'Ice / Gas', method: 'cash', amount: 3000),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Utilities', method: 'gcash', amount: 4000),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final summary = await store.dailySummary();
+    expect(summary.expensesTotal, 7000);
+    expect(summary.cashMovement, -3000);
+    expect(summary.hasOpeningCash, isFalse);
+    expect(summary.operatingProfit, -7000);
+
+    final history = await store.listExpenses();
+    expect(history.length, 2);
+    expect(history.map((e) => (e.category, e.method, e.amount)), [
+      ('Utilities', 'gcash', 4000),
+      ('Ice / Gas', 'cash', 3000),
+    ]);
+  });
+
+  test('POS-014 drawer reconciliation: ₱500 opening, ₱1,200 cash + ₱500 GCash + ₱300 utang, ₱100 collection, ₱150 expense -> ₱2,000 sales, ₱550 gross, ₱400 operating, ₱1,650 expected cash', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Suki One'),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 10000),
+    );
+
+    await store.setOpeningCash(50000);
+
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(
+            const QuickSaleLine(id: 's1', price: 120000, cost: 87000),
+          )
+          .exactAmount(),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 's2', price: 50000, cost: 36000))
+          .selectMethod(PaymentMethod.gcash)
+          .setWalletVerified(true),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 's3', price: 30000, cost: 22000))
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+
+    await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 10000),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Supplies', method: 'cash', amount: 15000),
+    );
+
+    var summary = await store.dailySummary();
+    expect(summary.saleCount, 3);
+    expect(summary.salesTotal, 200000);
+    expect(summary.knownProfit, 55000);
+    expect(summary.expensesTotal, 15000);
+    expect(summary.operatingProfit, 40000);
+    expect(summary.hasOpeningCash, isTrue);
+    expect(summary.openingCash, 50000);
+    expect(summary.expectedCash, 165000);
+
+    await store.setClosingCash(164000);
+    summary = await store.dailySummary();
+    expect(summary.closingCash, 164000);
+    expect(summary.closingVariance, -1000);
+  });
+
+  test('POS-014 skipped opening cash vs explicit zero opening cash and skipped closing', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Suki Two'),
+    );
+    await store.recordOpeningBalance(
+      OpeningBalanceInput(customerId: suki.id, amount: 30000),
+    );
+
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'q1500', price: 150000))
+          .exactAmount(),
+    );
+    await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 30000),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Transport', method: 'cash', amount: 20000),
+    );
+
+    var summary = await store.dailySummary();
+    expect(summary.hasOpeningCash, isFalse);
+    expect(summary.cashMovement, 160000);
+    expect(summary.expectedCash, isNull);
+
+    await store.setOpeningCash(0);
+    summary = await store.dailySummary();
+    expect(summary.hasOpeningCash, isTrue);
+    expect(summary.openingCash, 0);
+    expect(summary.expectedCash, 160000);
+
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'q10', price: 1000))
+          .exactAmount(),
+    );
+    summary = await store.dailySummary();
+    expect(summary.expectedCash, 161000);
+    expect(summary.closingCash, isNull);
+  });
+
+  test('POS-015 owner movements: +₱500 capital, -₱100 withdrawal -> +₱400 cash; personal consumption of ₱15 item -> -1 stock, ₱15 withdrawal in kind, unchanged sales & profit', () async {
+    final tuna = await store.addProduct(
+      const NewProductInput(
+        name: 'Canned Tuna',
+        price: 2500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(unitId: tuna.unitId, quantity: 4, costTotal: 6000),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+
+    await store.recordOwnerCashMove(
+      const OwnerCashMoveInput(kind: OwnerMoveKind.capitalIn, amount: 50000),
+    );
+    await store.recordOwnerCashMove(
+      const OwnerCashMoveInput(
+        kind: OwnerMoveKind.cashWithdrawal,
+        amount: 10000,
+      ),
+    );
+    await store.recordPersonalConsumption(
+      PersonalConsumptionInput(
+        productId: tuna.id,
+        pieces: 1,
+        notes: 'Family dinner',
+      ),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final updated = (await store.listProducts()).firstWhere(
+      (p) => p.id == tuna.id,
+    );
+    expect(updated.available, 3);
+    expect(updated.inventoryValue, 4500);
+
+    final summary = await store.dailySummary();
+    expect(summary.cashMovement, 40000);
+    expect(summary.ownerCapitalIn, 50000);
+    expect(summary.ownerCashWithdrawals, 10000);
+    expect(summary.withdrawalInKind, 1500);
+    expect(summary.salesTotal, 0);
+    expect(summary.knownProfit, 0);
+    expect(summary.operatingProfit, 0);
+    expect(summary.inventoryLosses, 0);
+
+    final moves = await store.listOwnerMoves();
+    expect(moves.length, 3);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-016 to POS-019 all 8 reports match transactions and single-day custom matches today preset', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Lorna'),
+    );
+
+    await store.save(
+      ids.v4(),
+      Sale.empty().adjust(catalog.first).adjust(catalog.first).exactAmount(),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(
+            const QuickSaleLine(id: 'q250', price: 25000, cost: 19500),
+          )
+          .exactAmount(),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(
+            const QuickSaleLine(id: 'q100', price: 10000, cost: 7500),
+          )
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Utilities', method: 'cash', amount: 3000),
+    );
+
+    final todayReport = await store.buildReport(
+      resolvePresetRange(ReportPreset.today, DateTime(2026, 12, 16)),
+    );
+    final customSingleDay = await store.buildReport(
+      const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+    );
+
+    expect(todayReport.saleCount, 3);
+    expect(todayReport.salesTotal, 37600);
+    expect(todayReport.knownGrossProfit, 8000);
+    expect(todayReport.unknownCostSales, 2600);
+    expect(todayReport.expensesTotal, 3000);
+    expect(todayReport.operatingProfit, 5000);
+    expect(todayReport.cashSales, 27600);
+    expect(todayReport.newUtangSales, 10000);
+    expect(todayReport.currentTotalUtang, 10000);
+    expect(todayReport.netCashMovement, 24600);
+    expect(
+      todayReport.productSales
+          .firstWhere((p) => p.productName == 'Coffee')
+          .piecesSold,
+      2,
+    );
+    expect(
+      todayReport.inventory
+          .firstWhere((i) => i.productName == 'Coffee')
+          .available,
+      98,
+    );
+
+    expect(customSingleDay.salesTotal, todayReport.salesTotal);
+    expect(customSingleDay.operatingProfit, todayReport.operatingProfit);
+    expect(customSingleDay.netCashMovement, todayReport.netCashMovement);
+  });
+
+  test('POS-020 free report and exports exclude Nov 30 on Jan 15, 2027 while premium includes it', () async {
+    var now = DateTime.utc(2026, 11, 30, 4);
+    await store.close();
+    store = LocalSales(getDb(), clock: () => now);
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'nov', price: 11100))
+          .exactAmount(),
+    );
+
+    now = DateTime.utc(2026, 12, 1, 4);
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'dec', price: 22200))
+          .exactAmount(),
+    );
+
+    now = DateTime.utc(2027, 1, 15, 4);
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'jan', price: 33300))
+          .exactAmount(),
+    );
+
+    const crossing = ReportDateRange(
+      startDate: '2026-11-01',
+      endDate: '2027-01-15',
+    );
+    final freeReport = await store.buildReport(crossing, isPremium: false);
+    expect(freeReport.range.clampedByFreePlan, isTrue);
+    expect(freeReport.range.effectiveStart, '2026-12-01');
+    expect(freeReport.saleCount, 2);
+    expect(freeReport.salesTotal, 55500);
+    expect(generateReportCsv(freeReport), contains('PHP 555.00'));
+    expect(generateReportCsv(freeReport), isNot(contains('PHP 666.00')));
+
+    final premReport = await store.buildReport(crossing, isPremium: true);
+    expect(premReport.range.clampedByFreePlan, isFalse);
+    expect(premReport.saleCount, 3);
+    expect(premReport.salesTotal, 66600);
+  });
+
+  test('POS-016 to POS-019 all 8 reports match transactions and single-day custom matches today preset', () async {
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Lorna'),
+    );
+
+    await store.save(
+      ids.v4(),
+      Sale.empty().adjust(catalog.first).adjust(catalog.first).exactAmount(),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(
+            const QuickSaleLine(id: 'q250', price: 25000, cost: 19500),
+          )
+          .exactAmount(),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(
+            const QuickSaleLine(id: 'q100', price: 10000, cost: 7500),
+          )
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+    await store.recordExpense(
+      const ExpenseInput(category: 'Utilities', method: 'cash', amount: 3000),
+    );
+
+    final todayReport = await store.buildReport(
+      resolvePresetRange(ReportPreset.today, DateTime(2026, 12, 16)),
+    );
+    final customSingleDay = await store.buildReport(
+      const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+    );
+
+    expect(todayReport.saleCount, 3);
+    expect(todayReport.salesTotal, 37600);
+    expect(todayReport.knownGrossProfit, 8000);
+    expect(todayReport.unknownCostSales, 2600);
+    expect(todayReport.expensesTotal, 3000);
+    expect(todayReport.operatingProfit, 5000);
+    expect(todayReport.cashSales, 27600);
+    expect(todayReport.newUtangSales, 10000);
+    expect(todayReport.currentTotalUtang, 10000);
+    expect(todayReport.netCashMovement, 24600);
+    expect(
+      todayReport.productSales
+          .firstWhere((p) => p.productName == 'Coffee')
+          .piecesSold,
+      2,
+    );
+    expect(
+      todayReport.inventory
+          .firstWhere((i) => i.productName == 'Coffee')
+          .available,
+      98,
+    );
+
+    expect(customSingleDay.salesTotal, todayReport.salesTotal);
+    expect(customSingleDay.operatingProfit, todayReport.operatingProfit);
+    expect(customSingleDay.netCashMovement, todayReport.netCashMovement);
+  });
+
+  test('POS-020 free report and exports exclude Nov 30 on Jan 15, 2027 while premium includes it', () async {
+    var now = DateTime.utc(2026, 11, 30, 4);
+    await store.close();
+    store = LocalSales(getDb(), clock: () => now);
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'nov', price: 11100))
+          .exactAmount(),
+    );
+
+    now = DateTime.utc(2026, 12, 1, 4);
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'dec', price: 22200))
+          .exactAmount(),
+    );
+
+    now = DateTime.utc(2027, 1, 15, 4);
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'jan', price: 33300))
+          .exactAmount(),
+    );
+
+    const crossing = ReportDateRange(
+      startDate: '2026-11-01',
+      endDate: '2027-01-15',
+    );
+    final freeReport = await store.buildReport(crossing, isPremium: false);
+    expect(freeReport.range.clampedByFreePlan, isTrue);
+    expect(freeReport.range.effectiveStart, '2026-12-01');
+    expect(freeReport.saleCount, 2);
+    expect(freeReport.salesTotal, 55500);
+    expect(generateReportCsv(freeReport), contains('PHP 555.00'));
+    expect(generateReportCsv(freeReport), isNot(contains('PHP 666.00')));
+
+    final premReport = await store.buildReport(crossing, isPremium: true);
+    expect(premReport.range.clampedByFreePlan, isFalse);
+    expect(premReport.saleCount, 3);
+    expect(premReport.salesTotal, 66600);
+  });
+
+  test('POS-021 owner lock config persists offline across restart', () async {
+    expect((await store.getOwnerLockConfig()).enabled, isFalse);
+    final cfg = OwnerLockConfig(
+      enabled: true,
+      biometricEnabled: true,
+      pinSalt: 's1',
+      pinHash: hashPin('1234', 's1'),
+    );
+    await store.saveOwnerLockConfig(cfg);
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final reloaded = await store.getOwnerLockConfig();
+    expect(reloaded.enabled, isTrue);
+    expect(reloaded.biometricEnabled, isTrue);
+    expect(reloaded.checkPin('9999'), isFalse);
+    expect(reloaded.checkPin('1234'), isTrue);
+  });
+
+  test('POS-022 void bottle scenario: 12 @ ₱15, mistaken sale of 10 @ ₱20 -> void -> sell 1 @ ₱20 => 11 left, ₱20 net cash, ₱5 gross profit, reject second void', () async {
+    final bottle = await store.addProduct(
+      const NewProductInput(
+        name: 'Cola Bottle',
+        price: 2000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(
+            unitId: bottle.unitId,
+            quantity: 12,
+            costTotal: 18000,
+          ),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+
+    // Mistaken sale of 10 @ ₱20.
+    var mistaken = Sale.empty();
+    for (var i = 0; i < 10; i++) {
+      mistaken = mistaken.adjust(bottle.toSaleProduct());
+    }
+    final mistakenId = ids.v4();
+    final mistakenReceipt = await store.save(
+      mistakenId,
+      mistaken.exactAmount(),
+    );
+
+    // Void it.
+    await store.voidSale(
+      VoidSaleInput(
+        saleOperationId: mistakenId,
+        reason: VoidSaleReason.wrongQuantity,
+      ),
+    );
+    // Second void must be rejected.
+    await expectLater(
+      store.voidSale(
+        VoidSaleInput(
+          saleOperationId: mistakenId,
+          reason: VoidSaleReason.wrongQuantity,
+        ),
+      ),
+      throwsA(SaleCorrectionConflict.alreadyVoided),
+    );
+
+    // Record replacement sale of 1 bottle @ ₱20.
+    await store.save(
+      ids.v4(),
+      Sale.empty().adjust(bottle.toSaleProduct()).exactAmount(),
+    );
+
+    // Update bottle price to ₱22 to verify POS-023 price change history & immutable sales.
+    await store.updateUnitPrice(bottle.unitId, 2200);
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final prod = (await store.listProducts()).firstWhere(
+      (p) => p.id == bottle.id,
+    );
+    expect(prod.available, 11);
+
+    final summary = await store.dailySummary();
+    expect(summary.saleCount, 1);
+    expect(summary.salesTotal, 2000);
+    expect(summary.cashMovement, 2000);
+    expect(summary.knownProfit, 500);
+
+    final history = await store.listFinancialHistory();
+    final voidEntry = history.firstWhere((h) => h.kind == 'sale_void');
+    expect(voidEntry.referencesSequence, mistakenReceipt.sequence);
+    final priceEntry = history.firstWhere((h) => h.kind == 'price_change');
+    expect(priceEntry.summary, '₱20.00 → ₱22.00');
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-022 partial resalable + damaged returns (3 sachets @ ₱13) and debt-first settlement across utang sales', () async {
+    // 1. Sell 3 Coffee @ ₱13: return 1 resalable + 2 damaged -> ₱39 refunds, +1 stock only, block 4th.
+    final saleId = ids.v4();
+    final sale3 = Sale.empty()
+        .adjust(catalog.first)
+        .adjust(catalog.first)
+        .adjust(catalog.first)
+        .exactAmount();
+    await store.save(saleId, sale3);
+    final detail = (await store.getSaleDetail(saleId))!;
+    final lineId = detail.lines.single.id;
+
+    final ret1 = await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: saleId,
+        lines: [
+          ReturnLineInput(
+            saleLineId: lineId,
+            quantity: 1,
+            reason: ReturnItemReason.customerChangedMind,
+            resalable: true,
+          ),
+        ],
+      ),
+    );
+    expect((ret1.total, ret1.refundDue, ret1.cashRefunded), (1300, 1300, 1300));
+
+    final ret2 = await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: saleId,
+        lines: [
+          ReturnLineInput(
+            saleLineId: lineId,
+            quantity: 2,
+            reason: ReturnItemReason.damaged,
+            resalable: false,
+          ),
+        ],
+      ),
+    );
+    expect((ret2.total, ret2.refundDue, ret2.cashRefunded), (2600, 2600, 2600));
+
+    // No further return allowed.
+    await expectLater(
+      store.returnSale(
+        ReturnSaleInput(
+          saleOperationId: saleId,
+          lines: [
+            ReturnLineInput(
+              saleLineId: lineId,
+              quantity: 1,
+              reason: ReturnItemReason.damaged,
+              resalable: false,
+            ),
+          ],
+        ),
+      ),
+      throwsA(SaleCorrectionConflict.exceedsReturnableQuantity),
+    );
+    // Coffee started at 100, sold 3 -> 97, returned 1 resalable -> 98 (2 damaged stay out of stock).
+    expect(
+      (await store.listProducts())
+          .firstWhere((p) => p.name == 'Coffee')
+          .available,
+      98,
+    );
+
+    // 2. Utang debt-first return across sales: ₱500 utang, collect ₱200 (₱300), add ₱80 (₱380), return ₱400 -> ₱0 debt, ₱20 refund.
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Cora'),
+    );
+    final utangSale1Id = ids.v4();
+    await store.save(
+      utangSale1Id,
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+    await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 20000),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'u80', price: 8000))
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+    expect((await store.listCustomers()).single.balance, 38000);
+
+    final uDetail = (await store.getSaleDetail(utangSale1Id))!;
+    final uReturn = await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: utangSale1Id,
+        lines: [
+          ReturnLineInput(
+            saleLineId: uDetail.lines.single.id,
+            quantity: 4,
+            reason: ReturnItemReason.wrongItem,
+            resalable: true,
+          ),
+        ],
+      ),
+    );
+    expect(
+      (uReturn.total, uReturn.debtApplied, uReturn.refundDue),
+      (40000, 38000, 2000),
+    );
+    expect((await store.listCustomers()).single.balance, 0);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-021 owner lock config persists offline across restart', () async {
+    expect((await store.getOwnerLockConfig()).enabled, isFalse);
+    final cfg = OwnerLockConfig(
+      enabled: true,
+      biometricEnabled: true,
+      pinSalt: 's1',
+      pinHash: hashPin('1234', 's1'),
+    );
+    await store.saveOwnerLockConfig(cfg);
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final reloaded = await store.getOwnerLockConfig();
+    expect(reloaded.enabled, isTrue);
+    expect(reloaded.biometricEnabled, isTrue);
+    expect(reloaded.checkPin('9999'), isFalse);
+    expect(reloaded.checkPin('1234'), isTrue);
+  });
+
+  test('POS-022 void bottle scenario: 12 @ ₱15, mistaken sale of 10 @ ₱20 -> void -> sell 1 @ ₱20 => 11 left, ₱20 net cash, ₱5 gross profit, reject second void', () async {
+    final bottle = await store.addProduct(
+      const NewProductInput(
+        name: 'Cola Bottle',
+        price: 2000,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    await store.recordPurchase(
+      PurchaseDraft(
+        lines: [
+          PurchaseLineInput(
+            unitId: bottle.unitId,
+            quantity: 12,
+            costTotal: 18000,
+          ),
+        ],
+        method: PaymentMethod.gcash,
+      ),
+    );
+
+    // Mistaken sale of 10 @ ₱20.
+    var mistaken = Sale.empty();
+    for (var i = 0; i < 10; i++) {
+      mistaken = mistaken.adjust(bottle.toSaleProduct());
+    }
+    final mistakenId = ids.v4();
+    final mistakenReceipt = await store.save(
+      mistakenId,
+      mistaken.exactAmount(),
+    );
+
+    // Void it.
+    await store.voidSale(
+      VoidSaleInput(
+        saleOperationId: mistakenId,
+        reason: VoidSaleReason.wrongQuantity,
+      ),
+    );
+    // Second void must be rejected.
+    await expectLater(
+      store.voidSale(
+        VoidSaleInput(
+          saleOperationId: mistakenId,
+          reason: VoidSaleReason.wrongQuantity,
+        ),
+      ),
+      throwsA(SaleCorrectionConflict.alreadyVoided),
+    );
+
+    // Record replacement sale of 1 bottle @ ₱20.
+    await store.save(
+      ids.v4(),
+      Sale.empty().adjust(bottle.toSaleProduct()).exactAmount(),
+    );
+
+    // Update bottle price to ₱22 to verify POS-023 price change history & immutable sales.
+    await store.updateUnitPrice(bottle.unitId, 2200);
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final prod = (await store.listProducts()).firstWhere(
+      (p) => p.id == bottle.id,
+    );
+    expect(prod.available, 11);
+
+    final summary = await store.dailySummary();
+    expect(summary.saleCount, 1);
+    expect(summary.salesTotal, 2000);
+    expect(summary.cashMovement, 2000);
+    expect(summary.knownProfit, 500);
+
+    final history = await store.listFinancialHistory();
+    final voidEntry = history.firstWhere((h) => h.kind == 'sale_void');
+    expect(voidEntry.referencesSequence, mistakenReceipt.sequence);
+    final priceEntry = history.firstWhere((h) => h.kind == 'price_change');
+    expect(priceEntry.summary, '₱20.00 → ₱22.00');
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-022 partial resalable + damaged returns (3 sachets @ ₱13) and debt-first settlement across utang sales', () async {
+    // 1. Sell 3 Coffee @ ₱13: return 1 resalable + 2 damaged -> ₱39 refunds, +1 stock only, block 4th.
+    final saleId = ids.v4();
+    final sale3 = Sale.empty()
+        .adjust(catalog.first)
+        .adjust(catalog.first)
+        .adjust(catalog.first)
+        .exactAmount();
+    await store.save(saleId, sale3);
+    final detail = (await store.getSaleDetail(saleId))!;
+    final lineId = detail.lines.single.id;
+
+    final ret1 = await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: saleId,
+        lines: [
+          ReturnLineInput(
+            saleLineId: lineId,
+            quantity: 1,
+            reason: ReturnItemReason.customerChangedMind,
+            resalable: true,
+          ),
+        ],
+      ),
+    );
+    expect((ret1.total, ret1.refundDue, ret1.cashRefunded), (1300, 1300, 1300));
+
+    final ret2 = await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: saleId,
+        lines: [
+          ReturnLineInput(
+            saleLineId: lineId,
+            quantity: 2,
+            reason: ReturnItemReason.damaged,
+            resalable: false,
+          ),
+        ],
+      ),
+    );
+    expect((ret2.total, ret2.refundDue, ret2.cashRefunded), (2600, 2600, 2600));
+
+    // No further return allowed.
+    await expectLater(
+      store.returnSale(
+        ReturnSaleInput(
+          saleOperationId: saleId,
+          lines: [
+            ReturnLineInput(
+              saleLineId: lineId,
+              quantity: 1,
+              reason: ReturnItemReason.damaged,
+              resalable: false,
+            ),
+          ],
+        ),
+      ),
+      throwsA(SaleCorrectionConflict.exceedsReturnableQuantity),
+    );
+    // Coffee started at 100, sold 3 -> 97, returned 1 resalable -> 98 (2 damaged stay out of stock).
+    expect(
+      (await store.listProducts())
+          .firstWhere((p) => p.name == 'Coffee')
+          .available,
+      98,
+    );
+
+    // 2. Utang debt-first return across sales: ₱500 utang, collect ₱200 (₱300), add ₱80 (₱380), return ₱400 -> ₱0 debt, ₱20 refund.
+    final suki = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Ate Cora'),
+    );
+    final utangSale1Id = ids.v4();
+    await store.save(
+      utangSale1Id,
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .adjustQuick(const QuickSaleLine(id: 'u500', price: 10000))
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+    await store.recordRepayment(
+      RepaymentInput(customerId: suki.id, method: 'cash', received: 20000),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjustQuick(const QuickSaleLine(id: 'u80', price: 8000))
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: suki.id, nickname: suki.nickname),
+    );
+    expect((await store.listCustomers()).single.balance, 38000);
+
+    final uDetail = (await store.getSaleDetail(utangSale1Id))!;
+    final uReturn = await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: utangSale1Id,
+        lines: [
+          ReturnLineInput(
+            saleLineId: uDetail.lines.single.id,
+            quantity: 4,
+            reason: ReturnItemReason.wrongItem,
+            resalable: true,
+          ),
+        ],
+      ),
+    );
+    expect(
+      (uReturn.total, uReturn.debtApplied, uReturn.refundDue),
+      (40000, 38000, 2000),
+    );
+    expect((await store.listCustomers()).single.balance, 0);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test('POS-032 delete unused entries, block archive with open stock/utang, block delete when used, archive & restore cleanly', () async {
+    // Unused entries can be permanently deleted.
+    final unusedProd = await store.addProduct(
+      const NewProductInput(name: 'Temp Snack', price: 1000, tracked: false),
+    );
+    final unusedCust = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Temp Suki'),
+    );
+    await store.deleteProduct(unusedProd.id);
+    await store.deleteCustomer(unusedCust.id);
+    expect(
+      (await store.listProducts(includeArchived: true))
+          .where((p) => p.id == unusedProd.id),
+      isEmpty,
+    );
+    expect(
+      (await store.listCustomers(includeArchived: true))
+          .where((c) => c.id == unusedCust.id),
+      isEmpty,
+    );
+
+    // Used entries with open stock / utang cannot be archived OR deleted.
+    final prod = await store.addProduct(
+      const NewProductInput(
+        name: 'Archive Soda',
+        price: 2000,
+        tracked: true,
+        openingStock: 1,
+      ),
+    );
+    final cust = await store.addCustomer(
+      const NewCustomerInput(nickname: 'Archive Suki'),
+    );
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjust(prod.toSaleProduct())
+          .selectMethod(PaymentMethod.utang)
+          .selectCustomer(id: cust.id, nickname: cust.nickname),
+    );
+    // Product now has 0 stock (resolved!), customer has ₱20 utang (unresolved!).
+    await expectLater(
+      store.deleteProduct(prod.id),
+      throwsA(ArchiveConflict.inUseCannotDelete),
+    );
+    await expectLater(
+      store.archiveCustomer(cust.id),
+      throwsA(ArchiveConflict.unresolvedUtang),
+    );
+    await expectLater(
+      store.deleteCustomer(cust.id),
+      throwsA(ArchiveConflict.inUseCannotDelete),
+    );
+
+    // Settle customer utang -> still cannot delete, can now archive both.
+    await store.recordRepayment(
+      RepaymentInput(customerId: cust.id, method: 'cash', received: 2000),
+    );
+    await expectLater(
+      store.deleteCustomer(cust.id),
+      throwsA(ArchiveConflict.inUseCannotDelete),
+    );
+
+    await store.archiveProduct(prod.id);
+    await store.archiveCustomer(cust.id);
+
+    // Active lists exclude archived entries.
+    expect((await store.listProducts()).where((p) => p.id == prod.id), isEmpty);
+    expect(
+      (await store.listCustomers()).where((c) => c.id == cust.id),
+      isEmpty,
+    );
+
+    // Restore preserves original transactions exactly once.
+    await store.restoreProduct(prod.id);
+    await store.restoreCustomer(cust.id);
+    expect(
+      (await store.listProducts()).where((p) => p.id == prod.id).length,
+      1,
+    );
+    final activity = await store.listCustomerActivity(cust.id);
+    expect(activity.map((a) => a.kind), ['repayment', 'sale']);
+  });
+
+  test('POS-033 digital overpayments (GCash & Maya): ₱200 toward ₱180 -> ₱20 refund owed, settle once -> net ₱180 digital, unchanged sales/profit/cash', () async {
+    for (final method in const ['gcash', 'maya']) {
+      final suki = await store.addCustomer(
+        NewCustomerInput(nickname: 'Suki-$method'),
+      );
+      await store.recordOpeningBalance(
+        OpeningBalanceInput(customerId: suki.id, amount: 18000),
+      );
+
+      final paid = await store.recordRepayment(
+        RepaymentInput(
+          customerId: suki.id,
+          method: method,
+          received: 20000,
+          walletVerified: true,
+        ),
+      );
+      expect(
+        (paid.received, paid.applied, paid.refundOwed, paid.changeGiven),
+        (20000, 18000, 2000, 0),
+      );
+      expect(paid.remainingBalance, 0);
+
+      // Restart before settling external wallet refund.
+      await store.close();
+      store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+      final refunds = await store.listDigitalRefunds(customerId: suki.id);
+      expect(refunds.length, 1);
+      expect(refunds.single.settled, isFalse);
+      expect(refunds.single.amountDue, 2000);
+
+      await store.settleDigitalRefund(
+        DigitalRefundSettlementInput(
+          refundOperationId: refunds.single.refundOperationId,
+          reference: 'REF-20-$method',
+        ),
+      );
+      // Reject second settlement.
+      await expectLater(
+        store.settleDigitalRefund(
+          DigitalRefundSettlementInput(
+            refundOperationId: refunds.single.refundOperationId,
+          ),
+        ),
+        throwsA(RefundConflict.alreadySettled),
+      );
+    }
+
+    // Both GCash & Maya settled: net digital movement = 180 + 180 = 360 (₱360.00).
+    final report = await store.buildReport(
+      const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+    );
+    expect(report.digitalRepaymentsNet, 36000);
+    expect(report.salesTotal, 0);
+    expect(report.knownGrossProfit, 0);
+    expect(report.netCashMovement, 0);
+  });
+
+  test('POS-034 & POS-035 historical cost correction (21x ₱12 unknown -> select 20 @ ₱8 => ₱160 cost, ₱80 profit, 1 stays flagged) & mandatory expense correction reason', () async {
+    // Sell 21 units in separate ₱12 sales with unknown costs.
+    for (var i = 0; i < 21; i++) {
+      await store.save(
+        ids.v4(),
+        Sale.empty()
+            .adjustQuick(QuickSaleLine(id: 'u-$i', name: 'Candy', price: 1200))
+            .exactAmount(),
+      );
+    }
+
+    final unknownParts = await store.listUnknownCostParts();
+    expect(unknownParts.length, 21);
+
+    final selected20 = unknownParts.take(20).toList();
+    final preview = previewHistoricalCostRevision(
+      selectedParts: selected20,
+      unitCostPerPiece: 800,
+    );
+    expect(
+      (preview.revisedTotalCost, preview.revisedGrossProfit),
+      (16000, 8000),
+    );
+
+    // POS-035: missing reason must fail without modifying DB.
+    await expectLater(
+      store.applyCostRevision(
+        CostRevisionInput(
+          partIds: [for (final p in selected20) p.partId],
+          unitCostPerPiece: 800,
+          reason: null,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    expect((await store.listUnknownCostParts()).length, 21);
+
+    // Confirm with reason + notes.
+    final revisedCount = await store.applyCostRevision(
+      CostRevisionInput(
+        partIds: [for (final p in selected20) p.partId],
+        unitCostPerPiece: 800,
+        reason: CostRevisionReason.lateSupplierReceipt,
+        notes: 'Supplier invoice #44',
+      ),
+    );
+    expect(revisedCount, 20);
+
+    // Check reports & CSV export for the original period.
+    final report = await store.buildReport(
+      const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+    );
+    expect(report.knownCogs, 16000);
+    expect(report.knownGrossProfit, 8000);
+    expect(report.unknownCostSales, 1200); // 21st sale stays flagged!
+    expect(generateReportCsv(report), contains('PHP 12.00'));
+
+    // POS-035: expense correction requires reason, reverses expense cleanly.
+    final exp = await store.recordExpense(
+      const ExpenseInput(category: 'Supplies', method: 'cash', amount: 5000),
+    );
+    await expectLater(
+      store.correctExpense(
+        ExpenseCorrectionInput(
+          expenseOperationId: exp.operationId,
+          reason: null,
+        ),
+      ),
+      throwsArgumentError,
+    );
+    await store.correctExpense(
+      ExpenseCorrectionInput(
+        expenseOperationId: exp.operationId,
+        reason: ExpenseCorrectionReason.wrongAmount,
+        notes: 'Double entered',
+      ),
+    );
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final summary = await store.dailySummary();
+    expect(summary.expensesTotal, 0);
+    final history = await store.listFinancialHistory();
+    expect(history.any((h) => h.kind == 'cost_revision'), isTrue);
+    expect(history.any((h) => h.kind == 'expense_correction'), isTrue);
+    expect(
+      await store.db.customSelect('PRAGMA foreign_key_check').get(),
+      isEmpty,
+    );
+  });
+
+  test(
+    'POS-032 delete unused entries, block archive with open stock/utang, block delete when used, archive & restore cleanly',
+    () async {
+      // Unused entries can be permanently deleted.
+      final unusedProd = await store.addProduct(
+        const NewProductInput(name: 'Temp Snack', price: 1000, tracked: false),
+      );
+      final unusedCust = await store.addCustomer(
+        const NewCustomerInput(nickname: 'Temp Suki'),
+      );
+      await store.deleteProduct(unusedProd.id);
+      await store.deleteCustomer(unusedCust.id);
+      expect(
+        (await store.listProducts(includeArchived: true))
+            .where((p) => p.id == unusedProd.id),
+        isEmpty,
+      );
+      expect(
+        (await store.listCustomers(includeArchived: true))
+            .where((c) => c.id == unusedCust.id),
+        isEmpty,
+      );
+
+      // Used entries with open stock / utang cannot be archived OR deleted.
+      final prod = await store.addProduct(
+        const NewProductInput(
+          name: 'Archive Soda',
+          price: 2000,
+          tracked: true,
+          openingStock: 1,
+        ),
+      );
+      final cust = await store.addCustomer(
+        const NewCustomerInput(nickname: 'Archive Suki'),
+      );
+      await store.save(
+        ids.v4(),
+        Sale.empty()
+            .adjust(prod.toSaleProduct())
+            .selectMethod(PaymentMethod.utang)
+            .selectCustomer(id: cust.id, nickname: cust.nickname),
+      );
+      // Product now has 0 stock (resolved!), customer has ₱20 utang (unresolved!).
+      await expectLater(
+        store.deleteProduct(prod.id),
+        throwsA(ArchiveConflict.inUseCannotDelete),
+      );
+      await expectLater(
+        store.archiveCustomer(cust.id),
+        throwsA(ArchiveConflict.unresolvedUtang),
+      );
+      await expectLater(
+        store.deleteCustomer(cust.id),
+        throwsA(ArchiveConflict.inUseCannotDelete),
+      );
+
+      // Settle customer utang -> still cannot delete, can now archive both.
+      await store.recordRepayment(
+        RepaymentInput(customerId: cust.id, method: 'cash', received: 2000),
+      );
+      await expectLater(
+        store.deleteCustomer(cust.id),
+        throwsA(ArchiveConflict.inUseCannotDelete),
+      );
+
+      await store.archiveProduct(prod.id);
+      await store.archiveCustomer(cust.id);
+
+      // Active lists exclude archived entries.
+      expect(
+        (await store.listProducts()).where((p) => p.id == prod.id),
+        isEmpty,
+      );
+      expect(
+        (await store.listCustomers()).where((c) => c.id == cust.id),
+        isEmpty,
+      );
+
+      // Restore preserves original transactions exactly once.
+      await store.restoreProduct(prod.id);
+      await store.restoreCustomer(cust.id);
+      expect(
+        (await store.listProducts()).where((p) => p.id == prod.id).length,
+        1,
+      );
+      final activity = await store.listCustomerActivity(cust.id);
+      expect(activity.map((a) => a.kind), ['repayment', 'sale']);
+    },
+  );
+
+  test(
+    'POS-033 digital overpayments (GCash & Maya): ₱200 toward ₱180 -> ₱20 refund owed, settle once -> net ₱180 digital, unchanged sales/profit/cash',
+    () async {
+      for (final method in const ['gcash', 'maya']) {
+        final suki = await store.addCustomer(
+          NewCustomerInput(nickname: 'Suki-$method'),
+        );
+        await store.recordOpeningBalance(
+          OpeningBalanceInput(customerId: suki.id, amount: 18000),
+        );
+
+        final paid = await store.recordRepayment(
+          RepaymentInput(
+            customerId: suki.id,
+            method: method,
+            received: 20000,
+            walletVerified: true,
+          ),
+        );
+        expect((paid.received, paid.applied, paid.refundOwed, paid.changeGiven), (
+          20000,
+          18000,
+          2000,
+          0,
+        ));
+        expect(paid.remainingBalance, 0);
+
+        // Restart before settling external wallet refund.
+        await store.close();
+        store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+        final refunds = await store.listDigitalRefunds(customerId: suki.id);
+        expect(refunds.length, 1);
+        expect(refunds.single.settled, isFalse);
+        expect(refunds.single.amountDue, 2000);
+
+        await store.settleDigitalRefund(
+          DigitalRefundSettlementInput(
+            refundOperationId: refunds.single.refundOperationId,
+            reference: 'REF-20-$method',
+          ),
+        );
+        // Reject second settlement.
+        await expectLater(
+          store.settleDigitalRefund(
+            DigitalRefundSettlementInput(
+              refundOperationId: refunds.single.refundOperationId,
+            ),
+          ),
+          throwsA(RefundConflict.alreadySettled),
+        );
+      }
+
+      // Both GCash & Maya settled: net digital movement = 180 + 180 = 360 (₱360.00).
+      final report = await store.buildReport(
+        const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+      );
+      expect(report.digitalRepaymentsNet, 36000);
+      expect(report.salesTotal, 0);
+      expect(report.knownGrossProfit, 0);
+      expect(report.netCashMovement, 0);
+    },
+  );
+
+  test(
+    'POS-034 & POS-035 historical cost correction (21x ₱12 unknown -> select 20 @ ₱8 => ₱160 cost, ₱80 profit, 1 stays flagged) & mandatory expense correction reason',
+    () async {
+      // Sell 21 units in separate ₱12 sales with unknown costs.
+      for (var i = 0; i < 21; i++) {
+        await store.save(
+          ids.v4(),
+          Sale.empty()
+              .adjustQuick(QuickSaleLine(id: 'u-$i', name: 'Candy', price: 1200))
+              .exactAmount(),
+        );
+      }
+
+      final unknownParts = await store.listUnknownCostParts();
+      expect(unknownParts.length, 21);
+
+      final selected20 = unknownParts.take(20).toList();
+      final preview = previewHistoricalCostRevision(
+        selectedParts: selected20,
+        unitCostPerPiece: 800,
+      );
+      expect((preview.revisedTotalCost, preview.revisedGrossProfit), (16000, 8000));
+
+      // POS-035: missing reason must fail without modifying DB.
+      await expectLater(
+        store.applyCostRevision(
+          CostRevisionInput(
+            partIds: [for (final p in selected20) p.partId],
+            unitCostPerPiece: 800,
+            reason: null,
+          ),
+        ),
+        throwsArgumentError,
+      );
+      expect((await store.listUnknownCostParts()).length, 21);
+
+      // Confirm with reason + notes.
+      final revisedCount = await store.applyCostRevision(
+        CostRevisionInput(
+          partIds: [for (final p in selected20) p.partId],
+          unitCostPerPiece: 800,
+          reason: CostRevisionReason.lateSupplierReceipt,
+          notes: 'Supplier invoice #44',
+        ),
+      );
+      expect(revisedCount, 20);
+
+      // Check reports & CSV export for the original period.
+      final report = await store.buildReport(
+        const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
+      );
+      expect(report.knownCogs, 16000);
+      expect(report.knownGrossProfit, 8000);
+      expect(report.unknownCostSales, 1200); // 21st sale stays flagged!
+      expect(generateReportCsv(report), contains('PHP 12.00'));
+
+      // POS-035: expense correction requires reason, reverses expense cleanly.
+      final exp = await store.recordExpense(
+        const ExpenseInput(category: 'Supplies', method: 'cash', amount: 5000),
+      );
+      await expectLater(
+        store.correctExpense(
+          ExpenseCorrectionInput(
+            expenseOperationId: exp.operationId,
+            reason: null,
+          ),
+        ),
+        throwsArgumentError,
+      );
+      await store.correctExpense(
+        ExpenseCorrectionInput(
+          expenseOperationId: exp.operationId,
+          reason: ExpenseCorrectionReason.wrongAmount,
+          notes: 'Double entered',
+        ),
+      );
+
+      await store.close();
+      store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+      final summary = await store.dailySummary();
+      expect(summary.expensesTotal, 0);
+      final history = await store.listFinancialHistory();
+      expect(history.any((h) => h.kind == 'cost_revision'), isTrue);
+      expect(history.any((h) => h.kind == 'expense_correction'), isTrue);
+      expect(
+        await store.db.customSelect('PRAGMA foreign_key_check').get(),
+        isEmpty,
+      );
+    },
+  );
 }

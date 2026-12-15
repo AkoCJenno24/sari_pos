@@ -30,13 +30,24 @@ class Checkout extends ValueNotifier<Sale> {
   void reset() => value = Sale.empty();
   void add(Product product) => value = value.adjust(product);
   void remove(Product product) => value = value.adjust(product, remove: true);
+  void addUnit(UnitSaleLine line) => value = value.adjustUnit(line);
+  void removeUnit(UnitSaleLine line) =>
+      value = value.adjustUnit(line, remove: true);
   void addQuick(QuickSaleLine line) => value = value.adjustQuick(line);
   void removeQuick(QuickSaleLine line) =>
       value = value.adjustQuick(line, remove: true);
   void selectMethod(PaymentMethod method) => value = value.selectMethod(method);
+  void selectCustomer({required String id, required String nickname}) =>
+      value = value.selectCustomer(id: id, nickname: nickname);
+  void setSplitToUtang(bool split) => value = value.setSplitToUtang(split);
+  void setPartialAmount(String amount) => value = value.enter(amount);
   void setReference(String reference) => value = value.setReference(reference);
   void setWalletVerified(bool verified) =>
       value = value.setWalletVerified(verified);
+  void setShortageOverride(bool override) =>
+      value = value.withShortageOverride(override);
+  void setLimitOverride(bool override) =>
+      value = value.withLimitOverride(override);
   void clearCash() => value = value.enter('').setWalletVerified(false);
   void exact() => value = value.exactAmount();
   void delete() {

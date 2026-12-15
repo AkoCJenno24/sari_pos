@@ -51,7 +51,40 @@ class Receipt extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (sale.isWallet) ...[
+                        if (sale.isPartialUtang) ...[
+                          Text(
+                            '${sale.method == PaymentMethod.cash
+                                ? 'Cash'
+                                : sale.method == PaymentMethod.gcash
+                                ? 'GCash'
+                                : 'Maya'} + Utang · ${sale.customerNickname ?? ''}',
+                            style: strong,
+                          ),
+                          MoneyText(
+                            pesos(total),
+                            style: amount.copyWith(fontSize: 36, color: teal),
+                          ),
+                          Text(
+                            '${t("Paid now", "Bayad ngayon")}: ${pesos(sale.paidNow)} · ${t("Added to Utang", "Nadagdag sa Utang")}: ${pesos(sale.utangAmount)}',
+                            style: strong,
+                          ),
+                        ] else if (sale.isUtang) ...[
+                          Text(
+                            '${t("Utang", "Utang")} · ${sale.customerNickname ?? ''}',
+                            style: strong,
+                          ),
+                          MoneyText(
+                            pesos(total),
+                            style: amount.copyWith(fontSize: 42, color: teal),
+                          ),
+                          Text(
+                            t(
+                              'Added to customer utang · ₱0.00 cash received',
+                              'Nadagdag sa utang · ₱0.00 natanggap na cash',
+                            ),
+                            style: const TextStyle(fontSize: 14, color: ink),
+                          ),
+                        ] else if (sale.isWallet) ...[
                           Text(
                             sale.method == PaymentMethod.gcash
                                 ? 'GCash'
@@ -111,6 +144,11 @@ class Receipt extends StatelessWidget {
                           for (final line in sale.items.entries)
                             Text(
                               '${line.value} × ${line.key.name} · ${pesos(line.key.price * line.value)}',
+                              style: const TextStyle(fontSize: 14, color: ink),
+                            ),
+                          for (final line in sale.unitItems.entries)
+                            Text(
+                              '${line.value} × ${line.key.displayName} · ${pesos(line.key.price * line.value)}',
                               style: const TextStyle(fontSize: 14, color: ink),
                             ),
                           for (final line in sale.quickItems.entries)

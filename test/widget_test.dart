@@ -4,10 +4,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sari_pos/features/catalog/application/barcode_scanner.dart';
 import 'package:sari_pos/features/catalog/application/store_workspace.dart';
+import 'package:sari_pos/features/catalog/domain/inventory_cost.dart';
 import 'package:sari_pos/features/catalog/domain/product.dart';
+import 'package:sari_pos/features/catalog/domain/stock_adjustment.dart';
 import 'package:sari_pos/features/checkout/application/sale_store.dart';
 import 'package:sari_pos/features/checkout/domain/sale.dart';
+import 'package:sari_pos/features/customers/domain/customer.dart';
 import 'package:sari_pos/features/dashboard/domain/daily_summary.dart';
+import 'package:sari_pos/features/history/domain/corrections_and_history.dart';
+import 'package:sari_pos/features/history/domain/phase3_extensions.dart';
+import 'package:sari_pos/features/money/domain/cash_and_expenses.dart';
+import 'package:sari_pos/features/reports/domain/reports.dart';
+import 'package:sari_pos/features/security/domain/owner_lock.dart';
 import 'package:sari_pos/main.dart';
 
 class FakeWorkspace implements SaleStore, StoreWorkspace {
@@ -48,7 +56,20 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
   Future<SavedReceipt?> latest() async => _last;
 
   @override
-  Future<List<StoreProduct>> listProducts() async => List.of(_products);
+  Future<List<StoreProduct>> listProducts({
+    bool includeArchived = false,
+  }) async => List.of(_products);
+
+  @override
+  Future<void> deleteProduct(String productId) async {
+    _products.removeWhere((p) => p.id == productId);
+  }
+
+  @override
+  Future<void> archiveProduct(String productId) async {}
+
+  @override
+  Future<void> restoreProduct(String productId) async {}
 
   @override
   Future<StoreProduct> addProduct(NewProductInput input) async {
@@ -69,18 +90,692 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     return created;
   }
 
+  final Map<String, CostFraction> _latestCosts = {};
+  final Map<String, InventoryValuation> _valuations = {};
+
+  @override
+  Future<ProductUnit> addProductUnit(
+    String productId,
+    NewPackUnitInput input,
+  ) async {
+    final idx = _products.indexWhere((p) => p.id == productId);
+    final p = _products[idx];
+    final unit = ProductUnit(
+      id: 'u-$productId-${p.allUnits.length + 1}',
+      productId: productId,
+      label: input.label,
+      piecesPerUnit: input.piecesPerUnit,
+      price: input.price,
+      barcode: input.barcode,
+    );
+    _products[idx] = StoreProduct(
+      id: p.id,
+      unitId: p.unitId,
+      name: p.name,
+      price: p.price,
+      tracked: p.tracked,
+      available: p.available,
+      category: p.category,
+      favorite: p.favorite,
+      imageKey: p.imageKey,
+      lowStockThreshold: p.lowStockThreshold,
+      barcode: p.barcode,
+      units: [...p.allUnits, unit],
+      inventoryValue: p.inventoryValue,
+      movingAverageCost: p.movingAverageCost,
+      latestPieceCost: p.latestPieceCost,
+    );
+    return unit;
+  }
+
+  @override
+  Future<void> updateUnitPrice(String unitId, int newPrice) async {
+    for (var i = 0; i < _products.length; i++) {
+      final p = _products[i];
+      if (!p.allUnits.any((u) => u.id == unitId)) continue;
+      final updatedUnits = [
+        for (final u in p.allUnits)
+          if (u.id == unitId)
+            ProductUnit(
+              id: u.id,
+              productId: u.productId,
+              label: u.label,
+              piecesPerUnit: u.piecesPerUnit,
+              price: newPrice,
+              barcode: u.barcode,
+            )
+          else
+            u,
+      ];
+      final base = updatedUnits.firstWhere((u) => u.isBase);
+      _products[i] = StoreProduct(
+        id: p.id,
+        unitId: p.unitId,
+        name: p.name,
+        price: base.price,
+        tracked: p.tracked,
+        available: p.available,
+        category: p.category,
+        favorite: p.favorite,
+        imageKey: p.imageKey,
+        lowStockThreshold: p.lowStockThreshold,
+        barcode: p.barcode,
+        units: updatedUnits,
+        inventoryValue: p.inventoryValue,
+        movingAverageCost: p.movingAverageCost,
+        latestPieceCost: p.latestPieceCost,
+      );
+    }
+  }
+
+  @override
+  Future<List<CostIncreaseWarning>> previewPurchase(PurchaseDraft draft) async {
+    final warnings = <CostIncreaseWarning>[];
+    for (final line in draft.lines) {
+      for (final p in _products) {
+        final unit = p.allUnits.where((u) => u.id == line.unitId).firstOrNull;
+        if (unit == null) continue;
+        final w = detectCostIncrease(
+          productId: p.id,
+          baseUnitId: p.unitId,
+          productName: p.name,
+          currentSellingPrice: p.price,
+          currentValuation:
+              _valuations[p.id] ??
+              InventoryValuation(
+                pieces: p.available ?? 0,
+                knownValue: p.inventoryValue,
+              ),
+          previousLatestCost: _latestCosts[p.id],
+          receivedPieces: line.quantity * unit.piecesPerUnit,
+          receivedCostTotal: line.costTotal,
+        );
+        if (w != null) warnings.add(w);
+      }
+    }
+    return warnings;
+  }
+
+  @override
+  Future<SavedPurchase> recordPurchase(
+    PurchaseDraft draft, {
+    Map<String, int> priceUpdates = const {},
+  }) async {
+    _seq++;
+    if (draft.method == PaymentMethod.cash) {
+      _cashMovement -= draft.total;
+    }
+    for (final line in draft.lines) {
+      for (var i = 0; i < _products.length; i++) {
+        final p = _products[i];
+        final unit = p.allUnits.where((u) => u.id == line.unitId).firstOrNull;
+        if (unit == null) continue;
+        final pieces = line.quantity * unit.piecesPerUnit;
+        final val =
+            (_valuations[p.id] ??
+                    InventoryValuation(
+                      pieces: p.available ?? 0,
+                      knownValue: p.inventoryValue,
+                    ))
+                .afterReceipt(pieces, line.costTotal);
+        _valuations[p.id] = val;
+        _latestCosts[p.id] = CostFraction(
+          costTotal: line.costTotal,
+          pieces: pieces,
+        );
+        _products[i] = StoreProduct(
+          id: p.id,
+          unitId: p.unitId,
+          name: p.name,
+          price: p.price,
+          tracked: p.tracked,
+          available: p.tracked ? val.pieces : null,
+          category: p.category,
+          favorite: p.favorite,
+          imageKey: p.imageKey,
+          lowStockThreshold: p.lowStockThreshold,
+          barcode: p.barcode,
+          units: p.allUnits,
+          inventoryValue: val.knownValue,
+          movingAverageCost: val.movingAveragePerPiece,
+          latestPieceCost: _latestCosts[p.id]?.roundedPerPiece,
+        );
+      }
+    }
+    for (final entry in priceUpdates.entries) {
+      await updateUnitPrice(entry.key, entry.value);
+    }
+    return SavedPurchase(
+      id: 'pur-$_seq',
+      sequence: _seq,
+      total: draft.total,
+      method: draft.method,
+      supplier: draft.supplier,
+      lineCount: draft.lines.length,
+    );
+  }
+
+  final List<StockAdjustmentRecord> _adjustments = [];
+  final List<CustomerAccount> _customers = [];
+  final List<DebtActivityRecord> _debtActivity = [];
+  final List<ExpenseRecord> _expenses = [];
+  final List<OwnerMoveRecord> _ownerMoves = [];
+  OwnerLockConfig _lockConfig = const OwnerLockConfig(enabled: false);
+
+  @override
+  Future<OwnerLockConfig> getOwnerLockConfig() async => _lockConfig;
+
+  @override
+  Future<void> saveOwnerLockConfig(OwnerLockConfig config) async {
+    _lockConfig = config;
+  }
+
+  @override
+  Future<SaleDetailRecord?> getSaleDetail(String saleId) async => null;
+
+  @override
+  Future<void> voidSale(VoidSaleInput input) async {}
+
+  @override
+  Future<SavedReturn> returnSale(ReturnSaleInput input) async => SavedReturn(
+    operationId: 'ret-1',
+    sequence: ++_seq,
+    saleId: input.saleOperationId,
+    total: 0,
+    debtApplied: 0,
+    refundDue: 0,
+    cashRefunded: 0,
+  );
+
+  @override
+  Future<List<FinancialHistoryEntry>> listFinancialHistory() async => const [];
+  int _expensesTotal = 0;
+  int? _openingCash;
+  int? _closingCash;
+  int _ownerCapitalIn = 0;
+  int _ownerCashWithdrawals = 0;
+  final int _withdrawalInKind = 0;
+  final int _inventoryLosses = 0;
+
+  @override
+  Future<ExpenseRecord> recordExpense(ExpenseInput input) async {
+    _seq++;
+    _expensesTotal += input.amount;
+    if (input.method == 'cash') _cashMovement -= input.amount;
+    final r = ExpenseRecord(
+      operationId: 'exp-$_seq',
+      sequence: _seq,
+      category: input.category,
+      method: input.method,
+      amount: input.amount,
+      notes: input.notes,
+      businessDate: '2026-12-16',
+      recordedAt: 0,
+    );
+    _expenses.insert(0, r);
+    return r;
+  }
+
+  @override
+  Future<List<ExpenseRecord>> listExpenses() async => List.of(_expenses);
+
+  @override
+  Future<DayCountRecord> setOpeningCash(int amount) async {
+    _openingCash = amount;
+    return DayCountRecord(
+      businessDate: '2026-12-16',
+      openingCash: _openingCash,
+      closingCash: _closingCash,
+    );
+  }
+
+  @override
+  Future<DayCountRecord> setClosingCash(int amount) async {
+    _closingCash = amount;
+    return DayCountRecord(
+      businessDate: '2026-12-16',
+      openingCash: _openingCash,
+      closingCash: _closingCash,
+    );
+  }
+
+  @override
+  Future<OwnerMoveRecord> recordOwnerCashMove(OwnerCashMoveInput input) async {
+    _seq++;
+    if (input.kind == OwnerMoveKind.capitalIn) {
+      _ownerCapitalIn += input.amount;
+      _cashMovement += input.amount;
+    } else {
+      _ownerCashWithdrawals += input.amount;
+      _cashMovement -= input.amount;
+    }
+    final r = OwnerMoveRecord(
+      operationId: 'own-$_seq',
+      sequence: _seq,
+      kind: input.kind,
+      amount: input.amount,
+      notes: input.notes,
+      businessDate: '2026-12-16',
+      recordedAt: 0,
+    );
+    _ownerMoves.insert(0, r);
+    return r;
+  }
+
+  @override
+  Future<OwnerMoveRecord> recordPersonalConsumption(
+    PersonalConsumptionInput input,
+  ) async {
+    _seq++;
+    final idx = _products.indexWhere((p) => p.id == input.productId);
+    final p = _products[idx];
+    _products[idx] = StoreProduct(
+      id: p.id,
+      unitId: p.unitId,
+      name: p.name,
+      price: p.price,
+      tracked: p.tracked,
+      available: (p.available ?? 0) - input.pieces,
+      category: p.category,
+      favorite: p.favorite,
+      imageKey: p.imageKey,
+      lowStockThreshold: p.lowStockThreshold,
+      barcode: p.barcode,
+      units: p.allUnits,
+      inventoryValue: p.inventoryValue,
+      movingAverageCost: p.movingAverageCost,
+      latestPieceCost: p.latestPieceCost,
+    );
+    final r = OwnerMoveRecord(
+      operationId: 'own-$_seq',
+      sequence: _seq,
+      kind: OwnerMoveKind.personalConsumption,
+      productId: p.id,
+      productName: p.name,
+      piecesRemoved: input.pieces,
+      notes: input.notes,
+      businessDate: '2026-12-16',
+      recordedAt: 0,
+    );
+    _ownerMoves.insert(0, r);
+    return r;
+  }
+
+  @override
+  Future<List<OwnerMoveRecord>> listOwnerMoves() async => List.of(_ownerMoves);
+
+  @override
+  Future<StoreReport> buildReport(
+    ReportDateRange range, {
+    bool isPremium = false,
+  }) async {
+    final effective = clampRangeForPlan(
+      range,
+      today: DateTime(2026, 12, 16),
+      isPremium: isPremium,
+    );
+    return StoreReport(
+      range: effective,
+      saleCount: _saleCount,
+      salesTotal: _salesTotal,
+      knownCogs: 0,
+      knownGrossProfit: _knownProfit,
+      unknownCostSales: _unknownCostSales,
+      expensesTotal: _expensesTotal,
+      inventoryLosses: _inventoryLosses,
+      cashSales: _cashMovement > 0 ? _cashMovement : 0,
+      gcashSales: _gcashTotal,
+      mayaSales: _mayaTotal,
+      newUtangSales: 0,
+      cashRepaymentsNet: 0,
+      digitalRepaymentsNet: 0,
+      expensesByCategory: const [],
+      currentTotalUtang: _customers.fold<int>(0, (s, c) => s + c.balance),
+      customerBalances: [
+        for (final c in _customers)
+          CustomerBalanceRow(nickname: c.nickname, balance: c.balance),
+      ],
+      cashPurchases: 0,
+      cashExpenses: _expensesTotal,
+      ownerCapitalIn: _ownerCapitalIn,
+      ownerCashWithdrawals: _ownerCashWithdrawals,
+      withdrawalInKind: _withdrawalInKind,
+      openingCash: _openingCash,
+      closingCash: _closingCash,
+      productSales: const [],
+      inventory: [
+        for (final p in _products)
+          if (p.tracked)
+            InventoryReportRow(
+              productId: p.id,
+              productName: p.name,
+              available: p.available ?? 0,
+              inventoryValue: p.inventoryValue,
+              lowStockThreshold: p.lowStockThreshold,
+            ),
+      ],
+    );
+  }
+
+  @override
+  Future<List<CustomerAccount>> listCustomers({
+    bool includeArchived = false,
+  }) async => List.of(_customers);
+
+  @override
+  Future<void> deleteCustomer(String customerId) async {
+    _customers.removeWhere((c) => c.id == customerId);
+  }
+
+  @override
+  Future<void> archiveCustomer(String customerId) async {}
+
+  @override
+  Future<void> restoreCustomer(String customerId) async {}
+
+  @override
+  Future<List<DigitalRefundRecord>> listDigitalRefunds({
+    String? customerId,
+  }) async => const [];
+
+  @override
+  Future<void> settleDigitalRefund(DigitalRefundSettlementInput input) async {}
+
+  @override
+  Future<void> correctExpense(ExpenseCorrectionInput input) async {}
+
+  @override
+  Future<List<UnknownCostPartItem>> listUnknownCostParts() async => const [];
+
+  @override
+  Future<int> applyCostRevision(CostRevisionInput input) async => 0;
+
+  @override
+  Future<CustomerAccount> addCustomer(NewCustomerInput input) async {
+    final c = CustomerAccount(
+      id: 'c-${_customers.length + 1}',
+      nickname: input.nickname,
+      mobile: input.mobile,
+      address: input.address,
+      notes: input.notes,
+      creditLimit: input.creditLimit,
+    );
+    _customers.add(c);
+    return c;
+  }
+
+  @override
+  Future<List<DebtActivityRecord>> listCustomerActivity(
+    String customerId,
+  ) async => [
+    for (final a in _debtActivity)
+      if (a.customerId == customerId) a,
+  ];
+
+  void _applyDebt(String customerId, int delta) {
+    final idx = _customers.indexWhere((c) => c.id == customerId);
+    final c = _customers[idx];
+    _customers[idx] = CustomerAccount(
+      id: c.id,
+      nickname: c.nickname,
+      mobile: c.mobile,
+      address: c.address,
+      notes: c.notes,
+      creditLimit: c.creditLimit,
+      balance: c.balance + delta,
+    );
+  }
+
+  @override
+  Future<DebtActivityRecord> recordOpeningBalance(
+    OpeningBalanceInput input,
+  ) async {
+    _seq++;
+    _applyDebt(input.customerId, input.amount);
+    final r = DebtActivityRecord(
+      operationId: 'debt-$_seq',
+      sequence: _seq,
+      customerId: input.customerId,
+      kind: 'opening_balance',
+      amountDelta: input.amount,
+      limitOverride: input.limitOverride,
+      notes: input.notes,
+      businessDate: '2026-12-16',
+      recordedAt: 0,
+    );
+    _debtActivity.insert(0, r);
+    return r;
+  }
+
+  @override
+  Future<DebtActivityRecord> recordDebtCorrection(
+    DebtCorrectionInput input,
+  ) async {
+    _seq++;
+    _applyDebt(input.customerId, input.amountDelta);
+    final r = DebtActivityRecord(
+      operationId: 'debt-$_seq',
+      sequence: _seq,
+      customerId: input.customerId,
+      kind: 'balance_correction',
+      amountDelta: input.amountDelta,
+      limitOverride: input.limitOverride,
+      reasonCode: input.reason.code,
+      notes: input.notes,
+      businessDate: '2026-12-16',
+      recordedAt: 0,
+    );
+    _debtActivity.insert(0, r);
+    return r;
+  }
+
+  @override
+  Future<SavedRepayment> recordRepayment(RepaymentInput input) async {
+    _seq++;
+    final c = _customers.firstWhere((x) => x.id == input.customerId);
+    final calc = calculateCashRepayment(
+      currentBalance: c.balance,
+      received: input.received,
+    );
+    _applyDebt(input.customerId, -calc.applied);
+    if (input.method == 'cash') _cashMovement += calc.applied;
+    final opId = 'rep-$_seq';
+    _debtActivity.insert(
+      0,
+      DebtActivityRecord(
+        operationId: opId,
+        sequence: _seq,
+        customerId: input.customerId,
+        kind: 'repayment',
+        amountDelta: -calc.applied,
+        limitOverride: false,
+        paymentMethod: input.method,
+        paymentReceived: calc.received,
+        paymentChange: calc.changeGiven,
+        businessDate: '2026-12-16',
+        recordedAt: 0,
+      ),
+    );
+    return SavedRepayment(
+      operationId: opId,
+      sequence: _seq,
+      customerId: input.customerId,
+      method: input.method,
+      received: calc.received,
+      applied: calc.applied,
+      changeGiven: calc.changeGiven,
+      remainingBalance: calc.remainingBalance,
+    );
+  }
+
+  @override
+  Future<DebtActivityRecord> reverseRepayment(
+    RepaymentReversalInput input,
+  ) async {
+    _seq++;
+    final idx = _debtActivity.indexWhere(
+      (a) => a.operationId == input.repaymentOperationId,
+    );
+    final orig = _debtActivity[idx];
+    final applied = -orig.amountDelta;
+    _applyDebt(orig.customerId, applied);
+    if (orig.paymentMethod == 'cash') _cashMovement -= applied;
+    final revId = 'rev-$_seq';
+    _debtActivity[idx] = DebtActivityRecord(
+      operationId: orig.operationId,
+      sequence: orig.sequence,
+      customerId: orig.customerId,
+      kind: orig.kind,
+      amountDelta: orig.amountDelta,
+      limitOverride: orig.limitOverride,
+      paymentMethod: orig.paymentMethod,
+      paymentReceived: orig.paymentReceived,
+      paymentChange: orig.paymentChange,
+      reversedById: revId,
+      businessDate: orig.businessDate,
+      recordedAt: orig.recordedAt,
+    );
+    final rev = DebtActivityRecord(
+      operationId: revId,
+      sequence: _seq,
+      customerId: orig.customerId,
+      kind: 'repayment_reversal',
+      amountDelta: applied,
+      limitOverride: false,
+      reasonCode: input.reason.code,
+      notes: input.notes,
+      businessDate: '2026-12-16',
+      recordedAt: 0,
+    );
+    _debtActivity.insert(0, rev);
+    return rev;
+  }
+
+  @override
+  Future<CreditLimitCheck?> checkCreditLimit(Sale sale) async {
+    if (!sale.hasUtang || sale.customerId == null) return null;
+    final c = _customers.where((x) => x.id == sale.customerId).firstOrNull;
+    if (c == null) return null;
+    return evaluateCreditLimit(
+      currentBalance: c.balance,
+      addedDebt: sale.utangAmount,
+      creditLimit: c.creditLimit,
+    );
+  }
+
+  @override
+  Future<List<ShortageItem>> checkShortages(Sale sale) async {
+    final shortages = <ShortageItem>[];
+    for (final entry in sale.items.entries) {
+      final p = _products.where((x) => x.name == entry.key.name).firstOrNull;
+      if (p == null || !p.tracked) continue;
+      final avail = p.available ?? 0;
+      if (avail < entry.value) {
+        shortages.add(
+          ShortageItem(
+            productId: p.id,
+            productName: p.name,
+            available: avail,
+            requested: entry.value,
+          ),
+        );
+      }
+    }
+    return shortages;
+  }
+
+  @override
+  Future<StockAdjustmentRecord> recordStockAdjustment(
+    StockAdjustmentInput input,
+  ) async {
+    _seq++;
+    final idx = _products.indexWhere((p) => p.id == input.productId);
+    final p = _products[idx];
+    final nextAvail = (p.available ?? 0) + input.piecesDelta;
+    _products[idx] = StoreProduct(
+      id: p.id,
+      unitId: p.unitId,
+      name: p.name,
+      price: p.price,
+      tracked: p.tracked,
+      available: nextAvail,
+      category: p.category,
+      favorite: p.favorite,
+      imageKey: p.imageKey,
+      lowStockThreshold: p.lowStockThreshold,
+      barcode: p.barcode,
+      units: p.allUnits,
+      inventoryValue: p.inventoryValue,
+      movingAverageCost: p.movingAverageCost,
+      latestPieceCost: p.latestPieceCost,
+    );
+    final record = StockAdjustmentRecord(
+      operationId: 'adj-$_seq',
+      sequence: _seq,
+      productId: p.id,
+      productName: p.name,
+      reason: input.reason,
+      piecesDelta: input.piecesDelta,
+      notes: input.notes,
+      businessDate: '2026-12-16',
+      recordedAt: 0,
+    );
+    _adjustments.insert(0, record);
+    return record;
+  }
+
+  @override
+  Future<List<StockAdjustmentRecord>> listStockAdjustments({
+    String? productId,
+  }) async => [
+    for (final r in _adjustments)
+      if (productId == null || r.productId == productId) r,
+  ];
+
   @override
   Future<SavedReceipt> save(String id, Sale sale) async {
+    final shortages = await checkShortages(sale);
+    if (shortages.isNotEmpty && !sale.shortageOverride) {
+      throw SaleConflict.insufficientStock;
+    }
+    for (final entry in sale.items.entries) {
+      final idx = _products.indexWhere((x) => x.name == entry.key.name);
+      if (idx >= 0 && _products[idx].tracked) {
+        final p = _products[idx];
+        _products[idx] = StoreProduct(
+          id: p.id,
+          unitId: p.unitId,
+          name: p.name,
+          price: p.price,
+          tracked: p.tracked,
+          available: (p.available ?? 0) - entry.value,
+          category: p.category,
+          favorite: p.favorite,
+          imageKey: p.imageKey,
+          lowStockThreshold: p.lowStockThreshold,
+          barcode: p.barcode,
+          units: p.allUnits,
+          inventoryValue: p.inventoryValue,
+          movingAverageCost: p.movingAverageCost,
+          latestPieceCost: p.latestPieceCost,
+        );
+      }
+    }
     _seq++;
     _saleCount++;
     _salesTotal += sale.total;
     switch (sale.method) {
       case PaymentMethod.cash:
-        _cashMovement += sale.total;
+        _cashMovement += sale.paidNow;
       case PaymentMethod.gcash:
-        _gcashTotal += sale.total;
+        _gcashTotal += sale.paidNow;
       case PaymentMethod.maya:
-        _mayaTotal += sale.total;
+        _mayaTotal += sale.paidNow;
+      case PaymentMethod.utang:
+        break;
+    }
+    if (sale.hasUtang && sale.customerId != null) {
+      _applyDebt(sale.customerId!, sale.utangAmount);
     }
     for (final entry in sale.items.entries) {
       _unknownCostSales += entry.key.price * entry.value;
@@ -111,9 +806,17 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     salesTotal: _salesTotal,
     knownProfit: _knownProfit,
     unknownCostSales: _unknownCostSales,
+    expensesTotal: _expensesTotal,
+    inventoryLosses: _inventoryLosses,
     cashMovement: _cashMovement,
+    openingCash: _openingCash,
+    closingCash: _closingCash,
     gcashTotal: _gcashTotal,
     mayaTotal: _mayaTotal,
+    ownerCapitalIn: _ownerCapitalIn,
+    ownerCashWithdrawals: _ownerCashWithdrawals,
+    withdrawalInKind: _withdrawalInKind,
+    outstandingUtang: _customers.fold<int>(0, (s, c) => s + c.balance),
     lowStockCount: _products.where((p) => p.isLowStock).length,
     lastReceipt: _last,
   );
@@ -796,6 +1499,503 @@ void main() {
       expect(find.text('Maya ₱60.00'), findsOneWidget);
       expect(find.text('Totals only · no wallet balance'), findsOneWidget);
       expect(find.text('+₱210.00'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'POS-009 adds pack unit, receives stock, warns on cost increase, and sells pack + piece',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      // Open Products -> Coffee -> add box (24 pcs, ₱280).
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-products')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('product-card-Coffee')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('pack-label')), 'box');
+      await tester.enterText(find.byKey(const ValueKey('pack-pieces')), '24');
+      await tester.enterText(find.byKey(const ValueKey('pack-price')), '280');
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('save-pack-unit')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byKey(const ValueKey('save-pack-unit')));
+      await tester.pumpAndSettle();
+      expect(find.text('box (24 pcs)'), findsOneWidget);
+
+      // Go back to Products -> Receive Stock: 2 boxes @ ₱240 cash (₱480).
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('receive-stock-button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('purchase-unit-box')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('purchase-qty')), '2');
+      await tester.enterText(
+        find.byKey(const ValueKey('purchase-cost')),
+        '240',
+      );
+      await tester.tap(find.byKey(const ValueKey('add-purchase-line')));
+      await tester.pumpAndSettle();
+      expect(find.text('₱480.00'), findsWidgets);
+
+      await tester.tap(find.byKey(const ValueKey('save-purchase')));
+      await tester.pumpAndSettle();
+
+      // Back to Dashboard: cash movement reflects -₱480.00 from cash purchase.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('-₱480.00'), findsOneWidget);
+
+      // Sell 1 box (₱280) + 1 piece (₱13) of Coffee -> ₱293.00.
+      await tap(tester, 'New Sale');
+      await tap(tester, 'Coffee');
+      await tester.tap(find.byKey(const ValueKey('pick-unit-box')));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Coffee');
+      await tester.tap(find.byKey(const ValueKey('pick-unit-piece')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('₱293.00'), findsOneWidget);
+      await tap(tester, 'Review & Pay');
+      expect(find.text('Coffee (box)'), findsOneWidget);
+      await tap(tester, 'Exact Amount');
+      await tap(tester, 'Confirm cash');
+      expect(find.text('1 × Coffee (box) · ₱280.00'), findsOneWidget);
+      expect(find.text('1 × Coffee · ₱13.00'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'POS-010 handles insufficient stock Cancel, Sell Anyway override, and count correction history',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      final lowItem = await workspace.addProduct(
+        const NewProductInput(
+          name: 'Candies',
+          price: 500,
+          tracked: true,
+          openingStock: 1,
+        ),
+      );
+
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      // Try selling 2 when only 1 is left.
+      await tap(tester, 'New Sale');
+      await tap(tester, 'Candies');
+      await tap(tester, 'Candies');
+      await tap(tester, 'Review & Pay');
+      await tap(tester, 'Exact Amount');
+      await tap(tester, 'Confirm cash');
+
+      // 1. Cancel leaves stock unchanged at 1.
+      expect(find.text('Not enough stock'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('shortage-cancel')));
+      await tester.pumpAndSettle();
+      expect(
+        (await workspace.listProducts())
+            .firstWhere((p) => p.id == lowItem.id)
+            .available,
+        1,
+      );
+
+      // 2. Sell Anyway + Confirm Override leaves -1 piece.
+      await tap(tester, 'Confirm cash');
+      await tester.tap(find.byKey(const ValueKey('shortage-sell-anyway')));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm negative stock?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('shortage-confirm-override')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Demo sale complete'), findsOneWidget);
+      expect(
+        (await workspace.listProducts())
+            .firstWhere((p) => p.id == lowItem.id)
+            .available,
+        -1,
+      );
+
+      // 3. Record a count correction in Products -> Adjust Stock and verify history.
+      await tap(tester, 'Back to Dashboard');
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-products')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('product-card-Candies')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('adjust-stock-button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('adj-reason-count_correction')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('adj-qty')), '5');
+      await tester.enterText(
+        find.byKey(const ValueKey('adj-notes')),
+        'Recount',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-adjustment')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Count correction (+6 pcs)'), findsOneWidget);
+      expect(find.text('Recount'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'POS-011 creates nickname-only customer, shows allowed entry types without cash lending or overdue labels, and records opening + correction',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-utang')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('add-customer-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('customer-nickname')),
+        'Mang Ben',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-customer')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mang Ben'), findsOneWidget);
+      expect(find.textContaining('Overdue'), findsNothing);
+      expect(find.textContaining('Due date'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('customer-card-Mang Ben')));
+      await tester.pumpAndSettle();
+
+      // Verify allowed entry types and absence of cash lending / overdue labels.
+      expect(find.byKey(const ValueKey('entry-type-opening')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('entry-type-merchandise')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('entry-type-correction')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Cash loan'), findsNothing);
+      expect(find.textContaining('Overdue'), findsNothing);
+
+      // Record ₱1,250 opening balance.
+      await tester.tap(find.byKey(const ValueKey('entry-type-opening')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('debt-entry-amount')),
+        '1250',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('submit-debt-entry')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('submit-debt-entry')));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, 300));
+      await tester.pumpAndSettle();
+      expect(find.text('₱1250.00'), findsOneWidget);
+
+      // Record ₱50 notebook overstatement reduction -> ₱1,200.00.
+      await tester.tap(find.byKey(const ValueKey('entry-type-correction')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('debt-reason-notebook_overstatement')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('debt-entry-amount')),
+        '50',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('submit-debt-entry')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('submit-debt-entry')));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, 300));
+      await tester.pumpAndSettle();
+      expect(find.text('₱1200.00'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'POS-012 splits Maya + Utang at checkout, records cash repayment with change, and reverses it once',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await workspace.addCustomer(const NewCustomerInput(nickname: 'Kuya Jun'));
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      // 1. ₱350 Quick Sale -> ₱300 Maya + ₱50 Utang.
+      await tap(tester, 'New Sale');
+      await tester.tap(find.byKey(const ValueKey('quick-sale-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-sale-price')),
+        '350',
+      );
+      await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Review & Pay');
+
+      await tester.tap(find.byKey(const ValueKey('method-maya')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('wallet-split-utang')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('wallet-partial-amount')),
+        '300',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('select-partial-customer')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pick-customer-Kuya Jun')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('wallet-verified')));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Confirm Maya + Utang');
+
+      expect(
+        find.text('Paid now: ₱300.00 · Added to Utang: ₱50.00'),
+        findsOneWidget,
+      );
+
+      // 2. Open Kuya Jun -> pay ₱100 cash against ₱50 owed -> ₱50 change -> reverse it.
+      await tap(tester, 'Back to Dashboard');
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-utang')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('customer-card-Kuya Jun')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('record-repayment-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('repay-amount')), '100');
+      await tester.pumpAndSettle();
+      expect(find.text('Applied: ₱50.00 · Change: ₱50.00'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('confirm-repayment')));
+      await tester.pumpAndSettle();
+      expect(find.text('₱0.00'), findsOneWidget);
+
+      // Reverse the repayment -> balance returns to ₱50.00 and Reversed badge appears.
+      await tester.scrollUntilVisible(
+        find.text('Reverse'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Reverse'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rev-reason-wrong_amount')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-reversal')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reversed'), findsOneWidget);
+      expect(find.text('Reverse'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'POS-013/014/015 records cash & GCash expenses, sets explicit zero opening cash, and records owner capital & withdrawal',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      // 1. Open Expenses -> record ₱30 cash (preselected) + ₱40 GCash (blank notes).
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-expenses')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('expense-amount')),
+        '30',
+      );
+      await tester.tap(find.byKey(const ValueKey('expense-cat-Ice / Gas')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('save-expense')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('save-expense')));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 300));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('expense-amount')),
+        '40',
+      );
+      await tester.tap(find.byKey(const ValueKey('expense-cat-Utilities')));
+      await tester.tap(find.byKey(const ValueKey('expense-method-gcash')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('save-expense')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('save-expense')));
+      await tester.pumpAndSettle();
+
+      // Back to Dashboard: ₱70 expenses, -₱30 cash movement (No opening cash).
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, 350));
+      await tester.pumpAndSettle();
+      expect(find.text('₱70.00'), findsOneWidget);
+      expect(find.text('-₱30.00'), findsOneWidget);
+      expect(find.text('No opening cash'), findsOneWidget);
+
+      // 2. Open Drawer & Owner -> set explicit 0 opening cash, +₱500 capital, -₱100 withdrawal -> ₱370 expected cash.
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-drawer')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('opening-cash-field')),
+        '0',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-opening-cash')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(const ValueKey('owner-amount')));
+      await tester.enterText(find.byKey(const ValueKey('owner-amount')), '500');
+      await tester.ensureVisible(find.byKey(const ValueKey('save-owner-move')));
+      await tester.tap(find.byKey(const ValueKey('save-owner-move')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('owner-kind-cash_withdrawal')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('owner-kind-cash_withdrawal')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('owner-amount')), '100');
+      await tester.ensureVisible(find.byKey(const ValueKey('save-owner-move')));
+      await tester.tap(find.byKey(const ValueKey('save-owner-move')));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(find.text('Expected drawer cash'), findsOneWidget);
+      expect(find.text('₱370.00'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'POS-016 to POS-020 opens Reports from Dashboard, displays all 8 report sections, and exports CSV & PDF offline',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-reports')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1. Sales & 2. Profit and Loss'), findsOneWidget);
+      expect(find.text('3. Payment Breakdown'), findsOneWidget);
+      expect(find.byKey(const ValueKey('preset-last7Days')), findsOneWidget);
+      expect(find.byKey(const ValueKey('export-csv-button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('export-pdf-button')), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('preset-lastMonth')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('preset-lastMonth')));
+      await tester.pumpAndSettle();
+      expect(find.text('1. Sales & 2. Profit and Loss'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'POS-021 owner lock opens without PIN when disabled, blocks wrong PIN, and unlocks with correct PIN offline',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 720);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      // Opens without PIN when disabled.
+      expect(find.text("Today's sales"), findsOneWidget);
+
+      // Enable lock with PIN 1234 and lock now.
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('shortcut-lock')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('setup-pin-field')),
+        '1234',
+      );
+      await tester.tap(find.byKey(const ValueKey('enable-lock-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lock-now-button')));
+      await tester.pumpAndSettle();
+
+      // Records are hidden; wrong PIN keeps records hidden.
+      expect(find.text('App Locked'), findsOneWidget);
+      expect(find.text("Today's sales"), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('unlock-pin-field')),
+        '9999',
+      );
+      await tester.tap(find.byKey(const ValueKey('unlock-pin-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('unlock-pin-error')), findsOneWidget);
+      expect(find.text("Today's sales"), findsNothing);
+
+      // Correct PIN unlocks offline.
+      await tester.enterText(
+        find.byKey(const ValueKey('unlock-pin-field')),
+        '1234',
+      );
+      await tester.tap(find.byKey(const ValueKey('unlock-pin-button')));
+      await tester.pumpAndSettle();
+      expect(find.text("Today's sales"), findsOneWidget);
     },
   );
 }

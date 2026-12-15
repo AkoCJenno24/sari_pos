@@ -8,6 +8,13 @@ import '../catalog/application/store_workspace.dart';
 import '../catalog/presentation/products_page.dart';
 import '../checkout/application/checkout.dart';
 import '../checkout/presentation/selection.dart';
+import '../customers/presentation/customers_page.dart';
+import '../history/presentation/history_page.dart';
+import '../money/presentation/cash_drawer_page.dart';
+import '../money/presentation/expenses_page.dart';
+import '../reports/presentation/reports_page.dart';
+import '../security/domain/owner_lock.dart';
+import '../security/presentation/owner_lock_page.dart';
 import 'domain/daily_summary.dart';
 
 class Dashboard extends StatefulWidget {
@@ -15,9 +22,11 @@ class Dashboard extends StatefulWidget {
     this.checkout, {
     super.key,
     this.scanner = const OfflineBarcodeScanner(),
+    this.biometric = const UnavailableBiometricAuthenticator(),
   });
   final Checkout checkout;
   final BarcodeScanner scanner;
+  final BiometricAuthenticator biometric;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -29,6 +38,25 @@ class _DashboardState extends State<Dashboard> {
       : null;
 
   late Future<DailySummary>? _summaryFuture = _loadSummary();
+  OwnerLockConfig _lockConfig = const OwnerLockConfig(enabled: false);
+  bool _locked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLockState();
+  }
+
+  Future<void> _loadLockState() async {
+    final ws = _workspace;
+    if (ws == null) return;
+    final cfg = await ws.getOwnerLockConfig();
+    if (!mounted) return;
+    setState(() {
+      _lockConfig = cfg;
+      _locked = cfg.enabled && cfg.hasPin;
+    });
+  }
 
   Future<DailySummary>? _loadSummary() {
     final workspace = _workspace;
@@ -55,6 +83,13 @@ class _DashboardState extends State<Dashboard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_locked && _lockConfig.enabled && _lockConfig.hasPin) {
+      return OwnerLockOverlay(
+        config: _lockConfig,
+        biometric: widget.biometric,
+        onUnlocked: () => setState(() => _locked = false),
+      );
+    }
     if (_summaryFuture == null) {
       return ValueListenableBuilder(
         valueListenable: checkout,
@@ -107,10 +142,15 @@ class _DashboardState extends State<Dashboard> {
               knownProfit: data.knownProfit,
               unknownCostSales: data.unknownCostSales,
               expensesTotal: data.expensesTotal,
+              inventoryLosses: data.inventoryLosses,
               cashMovement: data.cashMovement,
+              openingCash: data.openingCash,
+              closingCash: data.closingCash,
               gcashTotal: data.gcashTotal,
               mayaTotal: data.mayaTotal,
-              hasOpeningCash: data.hasOpeningCash,
+              ownerCapitalIn: data.ownerCapitalIn,
+              ownerCashWithdrawals: data.ownerCashWithdrawals,
+              withdrawalInKind: data.withdrawalInKind,
               outstandingUtang: data.outstandingUtang,
               lowStockCount: data.lowStockCount,
               lastReceipt: checkout.lastReceipt ?? data.lastReceipt,
@@ -216,11 +256,16 @@ class _DashboardState extends State<Dashboard> {
                           width: cardWidth,
                           child: _MetricCard(
                             label: t('Known profit', 'Tubo'),
-                            value: pesos(summary.knownProfit),
+                            value: pesos(summary.operatingProfit),
                             subtitle: summary.hasMissingCosts
                                 ? t(
                                     '${pesos(summary.unknownCostSales)} missing cost',
                                     '${pesos(summary.unknownCostSales)} walang puhunan',
+                                  )
+                                : summary.inventoryLosses > 0
+                                ? t(
+                                    'Includes ${pesos(summary.inventoryLosses)} stock loss',
+                                    'May ${pesos(summary.inventoryLosses)} lugi sa stock',
                                   )
                                 : null,
                           ),
@@ -239,7 +284,7 @@ class _DashboardState extends State<Dashboard> {
                                 ? t('Expected cash', 'Inaasahang cash')
                                 : t('Cash movement', 'Galaw ng cash'),
                             value: summary.hasOpeningCash
-                                ? pesos(summary.cashMovement)
+                                ? pesos(summary.expectedCash!)
                                 : signedPesos(summary.cashMovement),
                             subtitle: summary.hasOpeningCash
                                 ? null
@@ -388,11 +433,25 @@ class _DashboardState extends State<Dashboard> {
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(48, 48),
                       ),
-                      onPressed: () => _showComingSoon(
-                        context,
-                        'Utang tracking is coming in the next milestone.',
-                        'Susunod na idadagdag ang Utang.',
-                      ),
+                      onPressed: workspace == null
+                          ? () => _showComingSoon(
+                              context,
+                              'Utang tracking is unavailable in browser preview.',
+                              'Walang lokal na database sa browser preview.',
+                            )
+                          : () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => CustomersPage(
+                                    workspace,
+                                    checkout: checkout,
+                                    scanner: widget.scanner,
+                                  ),
+                                ),
+                              );
+                              if (mounted) _refresh();
+                            },
                       icon: const Icon(Icons.people_outline),
                       label: Text(t('Utang', 'Utang')),
                     ),
@@ -401,14 +460,106 @@ class _DashboardState extends State<Dashboard> {
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(48, 48),
                       ),
-                      onPressed: () => _showComingSoon(
-                        context,
-                        'Expense recording is coming in the next milestone.',
-                        'Susunod na idadagdag ang Gastos.',
-                      ),
+                      onPressed: workspace == null
+                          ? () => _showComingSoon(
+                              context,
+                              'Expense recording is unavailable in browser preview.',
+                              'Walang lokal na database sa browser preview.',
+                            )
+                          : () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ExpensesPage(workspace),
+                                ),
+                              );
+                              if (mounted) _refresh();
+                            },
                       icon: const Icon(Icons.receipt_long_outlined),
                       label: Text(t('Expenses', 'Gastos')),
                     ),
+                    if (workspace != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('shortcut-drawer'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => CashDrawerPage(workspace),
+                            ),
+                          );
+                          if (mounted) _refresh();
+                        },
+                        icon: const Icon(Icons.account_balance_wallet_outlined),
+                        label: Text(t('Drawer & Owner', 'Cash at May-ari')),
+                      ),
+                    if (workspace != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('shortcut-reports'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => ReportsPage(workspace),
+                            ),
+                          );
+                          if (mounted) _refresh();
+                        },
+                        icon: const Icon(Icons.bar_chart_outlined),
+                        label: Text(t('Reports', 'Mga ulat')),
+                      ),
+                    if (workspace != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('shortcut-history'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => HistoryPage(workspace),
+                            ),
+                          );
+                          if (mounted) _refresh();
+                        },
+                        icon: const Icon(Icons.history),
+                        label: Text(t('History', 'Kasaysayan')),
+                      ),
+                    if (workspace != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('shortcut-lock'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () async {
+                          final lockNow = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute<bool>(
+                              builder: (_) => OwnerLockSettingsPage(
+                                workspace,
+                                biometric: widget.biometric,
+                              ),
+                            ),
+                          );
+                          final cfg = await workspace.getOwnerLockConfig();
+                          if (!mounted) return;
+                          setState(() {
+                            _lockConfig = cfg;
+                            if (lockNow == true && cfg.enabled && cfg.hasPin) {
+                              _locked = true;
+                            }
+                          });
+                        },
+                        icon: const Icon(Icons.lock_outline),
+                        label: Text(t('App Lock', 'Lock')),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 12),

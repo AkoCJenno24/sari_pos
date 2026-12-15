@@ -10,7 +10,27 @@ const productIcons = <String>[
   'grocery',
 ];
 
-enum ProductConflict { duplicateName, duplicateBarcode }
+enum ProductConflict { duplicateName, duplicateBarcode, duplicateUnitLabel }
+
+class ProductUnit {
+  const ProductUnit({
+    required this.id,
+    required this.productId,
+    required this.label,
+    required this.piecesPerUnit,
+    required this.price,
+    this.barcode,
+  });
+
+  final String id;
+  final String productId;
+  final String label;
+  final int piecesPerUnit;
+  final int price;
+  final String? barcode;
+
+  bool get isBase => piecesPerUnit == 1;
+}
 
 enum ProductValidationError {
   blankName,
@@ -33,6 +53,11 @@ class StoreProduct {
     this.imageKey,
     this.lowStockThreshold,
     this.barcode,
+    this.units = const [],
+    this.inventoryValue,
+    this.movingAverageCost,
+    this.latestPieceCost,
+    this.archivedAt,
   });
 
   final String id;
@@ -46,6 +71,31 @@ class StoreProduct {
   final String? imageKey;
   final int? lowStockThreshold;
   final String? barcode;
+  final List<ProductUnit> units;
+  final int? inventoryValue;
+  final int? movingAverageCost;
+  final int? latestPieceCost;
+  final int? archivedAt;
+
+  bool get isArchived => archivedAt != null;
+
+  List<ProductUnit> get allUnits => units.isNotEmpty
+      ? units
+      : [
+          ProductUnit(
+            id: unitId,
+            productId: id,
+            label: 'piece',
+            piecesPerUnit: 1,
+            price: price,
+            barcode: barcode,
+          ),
+        ];
+
+  List<ProductUnit> get packUnits =>
+      allUnits.where((u) => !u.isBase).toList(growable: false);
+
+  bool get hasPackUnits => allUnits.any((u) => !u.isBase);
 
   bool get isLowStock =>
       tracked &&
@@ -53,6 +103,15 @@ class StoreProduct {
       (available ?? 0) < lowStockThreshold!;
 
   Product toSaleProduct() => (name: name, price: price);
+
+  UnitSaleLine toUnitSaleLine(ProductUnit unit) => UnitSaleLine(
+    unitId: unit.id,
+    productId: id,
+    productName: name,
+    unitLabel: unit.label,
+    factor: unit.piecesPerUnit,
+    price: unit.price,
+  );
 }
 
 class NewProductInput {

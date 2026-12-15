@@ -8,7 +8,12 @@ typedef SavedReceipt = ({
   int change,
 });
 
-enum SaleConflict { changedProduct, insufficientStock, reusedId }
+enum SaleConflict {
+  changedProduct,
+  insufficientStock,
+  creditLimitExceeded,
+  reusedId,
+}
 
 abstract interface class SaleStore {
   Future<SavedReceipt?> latest();
