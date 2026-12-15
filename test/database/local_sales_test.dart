@@ -6,6 +6,7 @@ import 'package:sari_pos/features/catalog/domain/product.dart';
 import 'package:sari_pos/features/checkout/application/checkout.dart';
 import 'package:sari_pos/features/checkout/application/sale_store.dart';
 import 'package:sari_pos/features/checkout/data/catalog.dart';
+import 'package:sari_pos/features/checkout/domain/quick_sale.dart';
 import 'package:sari_pos/features/checkout/domain/sale.dart';
 import 'package:sari_pos/infrastructure/database/database.dart' hide Sale;
 import 'package:sari_pos/infrastructure/database/local_sales.dart';
@@ -69,7 +70,7 @@ void main() {
     'future schema refuses writes and preserves the existing file',
     () async {
       await store.save(id, sale);
-      await store.db.customStatement('PRAGMA user_version=3');
+      await store.db.customStatement('PRAGMA user_version=4');
       await store.close();
       store = LocalSales(getDb());
       await expectLater(store.latest(), throwsStateError);
@@ -78,7 +79,7 @@ void main() {
         mode: OpenMode.readOnly,
       );
       try {
-        expect(check.userVersion, 3);
+        expect(check.userVersion, 4);
         expect(check.select('SELECT total FROM sales').single['total'], 4500);
       } finally {
         check.close();
@@ -340,5 +341,108 @@ void main() {
       ),
     );
     expect((await migrated.listProducts()).length, 2);
+    final quickOnMigrated = Sale.empty()
+        .adjustQuick(const QuickSaleLine(id: 'q-mig', price: 2000))
+        .exactAmount();
+    await migrated.save(ids.v4(), quickOnMigrated);
+    expect((await migrated.dailySummary()).salesTotal, 2000);
   });
+
+  test('POS-006 quick sale persists optional name/cost without inventing zero cost', () async {
+    const knownQuick = QuickSaleLine(
+      id: 'q-known',
+      price: 25000,
+      name: 'Bread',
+      cost: 19500,
+    );
+    const unknownQuick = QuickSaleLine(id: 'q-unknown', price: 20000);
+    final quickSale = Sale.empty()
+        .adjustQuick(knownQuick)
+        .adjustQuick(unknownQuick)
+        .enter('500');
+
+    final receipt = await store.save(id, quickSale);
+    expect(receipt.total, 45000);
+    expect(receipt.change, 5000);
+
+    await store.close();
+    store = LocalSales(getDb(), clock: () => DateTime.utc(2026, 12, 15, 16));
+
+    final db = store.db;
+    final savedLines = await db.select(db.saleLines).get();
+    expect(savedLines.length, 2);
+    expect(
+      savedLines.every((l) => l.unitId == null && l.productId == null),
+      isTrue,
+    );
+    expect(savedLines.map((l) => l.nameSnapshot), ['Bread', 'Quick Sale']);
+
+    final parts = await db.select(db.costParts).get();
+    expect(parts.map((p) => (p.status, p.costTotal, p.revenue)), [
+      ('known', 19500, 25000),
+      ('unknown', null, 20000),
+    ]);
+
+    // Quick Sale must not touch stock_moves (only the 2 opening fixture rows exist).
+    expect((await db.select(db.stockMoves).get()).length, 2);
+    expect(await db.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+
+    final summary = await store.dailySummary();
+    expect(summary.salesTotal, 45000);
+    expect(summary.knownProfit, 5500);
+    expect(summary.unknownCostSales, 20000);
+    expect(summary.cashMovement, 45000);
+  });
+
+  test(
+    'POS-006 quick sale persists optional name/cost without inventing zero cost',
+    () async {
+      const knownQuick = QuickSaleLine(
+        id: 'q-known',
+        price: 25000,
+        name: 'Bread',
+        cost: 19500,
+      );
+      const unknownQuick = QuickSaleLine(
+        id: 'q-unknown',
+        price: 20000,
+      );
+      final quickSale = Sale.empty()
+          .adjustQuick(knownQuick)
+          .adjustQuick(unknownQuick)
+          .enter('500');
+
+      final receipt = await store.save(id, quickSale);
+      expect(receipt.total, 45000);
+      expect(receipt.change, 5000);
+
+      await store.close();
+      store = LocalSales(
+        getDb(),
+        clock: () => DateTime.utc(2026, 12, 15, 16),
+      );
+
+      final db = store.db;
+      final savedLines = await db.select(db.saleLines).get();
+      expect(savedLines.length, 2);
+      expect(savedLines.every((l) => l.unitId == null && l.productId == null), isTrue);
+      expect(savedLines.map((l) => l.nameSnapshot), ['Bread', 'Quick Sale']);
+
+      final parts = await db.select(db.costParts).get();
+      expect(parts.map((p) => (p.status, p.costTotal, p.revenue)), [
+        ('known', 19500, 25000),
+        ('unknown', null, 20000),
+      ]);
+
+      // Quick Sale must not touch stock_moves (only the 2 opening fixture rows exist).
+      expect((await db.select(db.stockMoves).get()).length, 2);
+      expect(await db.customSelect('PRAGMA foreign_key_check').get(), isEmpty);
+
+      final summary = await store.dailySummary();
+      expect(summary.salesTotal, 45000);
+      expect(summary.knownProfit, 5500);
+      expect(summary.unknownCostSales, 20000);
+      expect(summary.cashMovement, 45000);
+    },
+  );
 }

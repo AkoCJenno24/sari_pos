@@ -12,6 +12,7 @@ import '../application/checkout.dart';
 import '../data/catalog.dart';
 import '../domain/sale.dart';
 import 'payment.dart';
+import 'quick_sale_dialog.dart';
 import 'receipt.dart';
 
 class Selection extends StatefulWidget {
@@ -154,7 +155,7 @@ class _SelectionState extends State<Selection> {
           }
           if (checkout.locked) return PaymentProgress(checkout);
         }
-        final empty = sale.items.isEmpty;
+        final empty = sale.isEmpty;
         return PopScope<void>(
           canPop: empty || sale.completed,
           onPopInvokedWithResult: (didPop, result) {
@@ -254,6 +255,22 @@ class _SelectionState extends State<Selection> {
                             scrollDirection: Axis.horizontal,
                             child: Row(
                               children: [
+                                ActionChip(
+                                  key: const ValueKey('quick-sale-button'),
+                                  avatar: const Icon(Icons.bolt, size: 18),
+                                  label: Text(
+                                    t('Quick Sale', 'Mabilisang benta'),
+                                  ),
+                                  onPressed: () async {
+                                    final line = await showQuickSaleDialog(
+                                      context,
+                                    );
+                                    if (line != null && mounted) {
+                                      checkout.addQuick(line);
+                                    }
+                                  },
+                                ),
+                                const SizedBox(width: 8),
                                 ChoiceChip(
                                   key: const ValueKey('filter-favorites'),
                                   label: Text(t('Favorites', 'Paborito')),

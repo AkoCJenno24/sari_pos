@@ -1885,10 +1885,10 @@ class SaleLines extends Table with TableInfo<SaleLines, SaleLine> {
   late final GeneratedColumn<String> unitId = GeneratedColumn<String>(
     'unit_id',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
+    requiredDuringInsert: false,
+    $customConstraints: '',
   );
   static const VerificationMeta _productIdMeta = const VerificationMeta(
     'productId',
@@ -1896,10 +1896,10 @@ class SaleLines extends Table with TableInfo<SaleLines, SaleLine> {
   late final GeneratedColumn<String> productId = GeneratedColumn<String>(
     'product_id',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    $customConstraints: 'NOT NULL',
+    requiredDuringInsert: false,
+    $customConstraints: '',
   );
   static const VerificationMeta _nameSnapshotMeta = const VerificationMeta(
     'nameSnapshot',
@@ -2005,16 +2005,12 @@ class SaleLines extends Table with TableInfo<SaleLines, SaleLine> {
         _unitIdMeta,
         unitId.isAcceptableOrUnknown(data['unit_id']!, _unitIdMeta),
       );
-    } else if (isInserting) {
-      context.missing(_unitIdMeta);
     }
     if (data.containsKey('product_id')) {
       context.handle(
         _productIdMeta,
         productId.isAcceptableOrUnknown(data['product_id']!, _productIdMeta),
       );
-    } else if (isInserting) {
-      context.missing(_productIdMeta);
     }
     if (data.containsKey('name_snapshot')) {
       context.handle(
@@ -2088,11 +2084,11 @@ class SaleLines extends Table with TableInfo<SaleLines, SaleLine> {
       unitId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}unit_id'],
-      )!,
+      ),
       productId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}product_id'],
-      )!,
+      ),
       nameSnapshot: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}name_snapshot'],
@@ -2123,6 +2119,7 @@ class SaleLines extends Table with TableInfo<SaleLines, SaleLine> {
 
   @override
   List<String> get customConstraints => const [
+    'CHECK ((unit_id IS NULL AND product_id IS NULL) OR (unit_id IS NOT NULL AND product_id IS NOT NULL))',
     'FOREIGN KEY (unit_id, product_id) REFERENCES units(id, product_id)',
     'UNIQUE (sale_id, position)',
     'UNIQUE (id, sale_id, product_id)',
@@ -2135,8 +2132,8 @@ class SaleLine extends DataClass implements Insertable<SaleLine> {
   final String id;
   final String saleId;
   final int position;
-  final String unitId;
-  final String productId;
+  final String? unitId;
+  final String? productId;
   final String nameSnapshot;
   final String unitLabel;
   final int factor;
@@ -2146,8 +2143,8 @@ class SaleLine extends DataClass implements Insertable<SaleLine> {
     required this.id,
     required this.saleId,
     required this.position,
-    required this.unitId,
-    required this.productId,
+    this.unitId,
+    this.productId,
     required this.nameSnapshot,
     required this.unitLabel,
     required this.factor,
@@ -2160,8 +2157,12 @@ class SaleLine extends DataClass implements Insertable<SaleLine> {
     map['id'] = Variable<String>(id);
     map['sale_id'] = Variable<String>(saleId);
     map['position'] = Variable<int>(position);
-    map['unit_id'] = Variable<String>(unitId);
-    map['product_id'] = Variable<String>(productId);
+    if (!nullToAbsent || unitId != null) {
+      map['unit_id'] = Variable<String>(unitId);
+    }
+    if (!nullToAbsent || productId != null) {
+      map['product_id'] = Variable<String>(productId);
+    }
     map['name_snapshot'] = Variable<String>(nameSnapshot);
     map['unit_label'] = Variable<String>(unitLabel);
     map['factor'] = Variable<int>(factor);
@@ -2175,8 +2176,12 @@ class SaleLine extends DataClass implements Insertable<SaleLine> {
       id: Value(id),
       saleId: Value(saleId),
       position: Value(position),
-      unitId: Value(unitId),
-      productId: Value(productId),
+      unitId: unitId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(unitId),
+      productId: productId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(productId),
       nameSnapshot: Value(nameSnapshot),
       unitLabel: Value(unitLabel),
       factor: Value(factor),
@@ -2194,8 +2199,8 @@ class SaleLine extends DataClass implements Insertable<SaleLine> {
       id: serializer.fromJson<String>(json['id']),
       saleId: serializer.fromJson<String>(json['sale_id']),
       position: serializer.fromJson<int>(json['position']),
-      unitId: serializer.fromJson<String>(json['unit_id']),
-      productId: serializer.fromJson<String>(json['product_id']),
+      unitId: serializer.fromJson<String?>(json['unit_id']),
+      productId: serializer.fromJson<String?>(json['product_id']),
       nameSnapshot: serializer.fromJson<String>(json['name_snapshot']),
       unitLabel: serializer.fromJson<String>(json['unit_label']),
       factor: serializer.fromJson<int>(json['factor']),
@@ -2210,8 +2215,8 @@ class SaleLine extends DataClass implements Insertable<SaleLine> {
       'id': serializer.toJson<String>(id),
       'sale_id': serializer.toJson<String>(saleId),
       'position': serializer.toJson<int>(position),
-      'unit_id': serializer.toJson<String>(unitId),
-      'product_id': serializer.toJson<String>(productId),
+      'unit_id': serializer.toJson<String?>(unitId),
+      'product_id': serializer.toJson<String?>(productId),
       'name_snapshot': serializer.toJson<String>(nameSnapshot),
       'unit_label': serializer.toJson<String>(unitLabel),
       'factor': serializer.toJson<int>(factor),
@@ -2224,8 +2229,8 @@ class SaleLine extends DataClass implements Insertable<SaleLine> {
     String? id,
     String? saleId,
     int? position,
-    String? unitId,
-    String? productId,
+    Value<String?> unitId = const Value.absent(),
+    Value<String?> productId = const Value.absent(),
     String? nameSnapshot,
     String? unitLabel,
     int? factor,
@@ -2235,8 +2240,8 @@ class SaleLine extends DataClass implements Insertable<SaleLine> {
     id: id ?? this.id,
     saleId: saleId ?? this.saleId,
     position: position ?? this.position,
-    unitId: unitId ?? this.unitId,
-    productId: productId ?? this.productId,
+    unitId: unitId.present ? unitId.value : this.unitId,
+    productId: productId.present ? productId.value : this.productId,
     nameSnapshot: nameSnapshot ?? this.nameSnapshot,
     unitLabel: unitLabel ?? this.unitLabel,
     factor: factor ?? this.factor,
@@ -2310,8 +2315,8 @@ class SaleLinesCompanion extends UpdateCompanion<SaleLine> {
   final Value<String> id;
   final Value<String> saleId;
   final Value<int> position;
-  final Value<String> unitId;
-  final Value<String> productId;
+  final Value<String?> unitId;
+  final Value<String?> productId;
   final Value<String> nameSnapshot;
   final Value<String> unitLabel;
   final Value<int> factor;
@@ -2335,8 +2340,8 @@ class SaleLinesCompanion extends UpdateCompanion<SaleLine> {
     required String id,
     required String saleId,
     required int position,
-    required String unitId,
-    required String productId,
+    this.unitId = const Value.absent(),
+    this.productId = const Value.absent(),
     required String nameSnapshot,
     required String unitLabel,
     required int factor,
@@ -2346,8 +2351,6 @@ class SaleLinesCompanion extends UpdateCompanion<SaleLine> {
   }) : id = Value(id),
        saleId = Value(saleId),
        position = Value(position),
-       unitId = Value(unitId),
-       productId = Value(productId),
        nameSnapshot = Value(nameSnapshot),
        unitLabel = Value(unitLabel),
        factor = Value(factor),
@@ -2385,8 +2388,8 @@ class SaleLinesCompanion extends UpdateCompanion<SaleLine> {
     Value<String>? id,
     Value<String>? saleId,
     Value<int>? position,
-    Value<String>? unitId,
-    Value<String>? productId,
+    Value<String?>? unitId,
+    Value<String?>? productId,
     Value<String>? nameSnapshot,
     Value<String>? unitLabel,
     Value<int>? factor,
@@ -5657,8 +5660,8 @@ typedef $SaleLinesCreateCompanionBuilder = SaleLinesCompanion Function({
   required String id,
   required String saleId,
   required int position,
-  required String unitId,
-  required String productId,
+  Value<String?> unitId,
+  Value<String?> productId,
   required String nameSnapshot,
   required String unitLabel,
   required int factor,
@@ -5670,8 +5673,8 @@ typedef $SaleLinesUpdateCompanionBuilder = SaleLinesCompanion Function({
   Value<String> id,
   Value<String> saleId,
   Value<int> position,
-  Value<String> unitId,
-  Value<String> productId,
+  Value<String?> unitId,
+  Value<String?> productId,
   Value<String> nameSnapshot,
   Value<String> unitLabel,
   Value<int> factor,
@@ -5932,8 +5935,8 @@ class $SaleLinesTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> saleId = const Value.absent(),
                 Value<int> position = const Value.absent(),
-                Value<String> unitId = const Value.absent(),
-                Value<String> productId = const Value.absent(),
+                Value<String?> unitId = const Value.absent(),
+                Value<String?> productId = const Value.absent(),
                 Value<String> nameSnapshot = const Value.absent(),
                 Value<String> unitLabel = const Value.absent(),
                 Value<int> factor = const Value.absent(),
@@ -5958,8 +5961,8 @@ class $SaleLinesTableManager
                 required String id,
                 required String saleId,
                 required int position,
-                required String unitId,
-                required String productId,
+                Value<String?> unitId = const Value.absent(),
+                Value<String?> productId = const Value.absent(),
                 required String nameSnapshot,
                 required String unitLabel,
                 required int factor,

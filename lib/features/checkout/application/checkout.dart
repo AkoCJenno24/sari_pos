@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../domain/quick_sale.dart';
 import '../domain/sale.dart';
 import 'sale_store.dart';
 
@@ -29,6 +30,9 @@ class Checkout extends ValueNotifier<Sale> {
   void reset() => value = Sale.empty();
   void add(Product product) => value = value.adjust(product);
   void remove(Product product) => value = value.adjust(product, remove: true);
+  void addQuick(QuickSaleLine line) => value = value.adjustQuick(line);
+  void removeQuick(QuickSaleLine line) =>
+      value = value.adjustQuick(line, remove: true);
   void clearCash() => value = value.enter('');
   void exact() => value = value.exactAmount();
   void delete() {

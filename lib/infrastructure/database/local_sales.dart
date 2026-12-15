@@ -164,6 +164,7 @@ class LocalSales implements SaleStore, StoreWorkspace {
       throw ArgumentError('Invalid cash sale');
     }
     final lines = sale.items.entries.toList();
+    final quickLines = sale.quickItems.entries.toList();
     final digest = sha256
         .convert(
           utf8.encode(
@@ -172,6 +173,8 @@ class LocalSales implements SaleStore, StoreWorkspace {
               sale.total,
               for (final line in lines)
                 [unitId(line.key.name), line.key.price, line.value],
+              for (final q in quickLines)
+                ['quick', q.key.name, q.key.price, q.key.cost, q.value],
             ]),
           ),
         )
@@ -267,6 +270,36 @@ class LocalSales implements SaleStore, StoreWorkspace {
           await db.customStatement(
             'INSERT INTO stock_moves VALUES (?,?,?,?,?,NULL)',
             [ids.v4(), id, u.productId, lineId, -line.value],
+          );
+        }
+      }
+      for (final (qIndex, entry) in quickLines.indexed) {
+        final q = entry.key;
+        final qty = entry.value;
+        final lineId = ids.v4();
+        final revenue = qty * q.price;
+        total += revenue;
+        await db.customStatement(
+          "INSERT INTO sale_lines VALUES (?,?,?,NULL,NULL,?,'piece',1,?,?)",
+          [
+            lineId,
+            id,
+            lines.length + qIndex,
+            q.name ?? 'Quick Sale',
+            qty,
+            q.price,
+          ],
+        );
+        if (q.cost != null) {
+          await db.customStatement(
+            "INSERT INTO cost_parts VALUES (?,?,1,?,?,?,'known')",
+            [ids.v4(), lineId, qty, revenue, qty * q.cost!],
+          );
+        } else {
+          // Quick Sale without cost stays explicitly unknown, never 0.
+          await db.customStatement(
+            "INSERT INTO cost_parts VALUES (?,?,1,?,?,NULL,'unknown')",
+            [ids.v4(), lineId, qty, revenue],
           );
         }
       }

@@ -152,7 +152,7 @@ class Payment extends StatelessWidget {
                         ),
                         onPressed: () {
                           checkout.remove(line.key);
-                          if (checkout.value.items.isEmpty) {
+                          if (checkout.value.isEmpty) {
                             Navigator.pop(context);
                           }
                         },
@@ -165,6 +165,49 @@ class Payment extends StatelessWidget {
                           'Dagdagan ang ${line.key.name}',
                         ),
                         onPressed: () => checkout.add(line.key),
+                        icon: const Icon(Icons.add_circle_outline),
+                      ),
+                    ],
+                  ),
+                for (final line in sale.quickItems.entries)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              line.key.name ??
+                                  t('Quick Sale', 'Mabilisang benta'),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(pesos(line.key.price)),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: t(
+                          'Remove one ${line.key.name ?? 'Quick Sale'}',
+                          'Bawasan ang ${line.key.name ?? 'Mabilisang benta'}',
+                        ),
+                        onPressed: () {
+                          checkout.removeQuick(line.key);
+                          if (checkout.value.isEmpty) {
+                            Navigator.pop(context);
+                          }
+                        },
+                        icon: const Icon(Icons.remove_circle_outline),
+                      ),
+                      Flexible(child: Text('${line.value}', style: strong)),
+                      IconButton(
+                        tooltip: t(
+                          'Add one ${line.key.name ?? 'Quick Sale'}',
+                          'Dagdagan ang ${line.key.name ?? 'Mabilisang benta'}',
+                        ),
+                        onPressed: () => checkout.addQuick(line.key),
                         icon: const Icon(Icons.add_circle_outline),
                       ),
                     ],

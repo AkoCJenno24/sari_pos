@@ -18,7 +18,7 @@ String manilaDay(DateTime utc) => utc
 class StoreDatabase extends _$StoreDatabase {
   StoreDatabase(super.e);
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) => transaction(() async {
@@ -26,26 +26,57 @@ class StoreDatabase extends _$StoreDatabase {
       await seed();
     }),
     onUpgrade: (m, from, to) async {
-      if (from == 1 && to == 2) {
+      if ((from == 1 || from == 2) && to == 3) {
         await transaction(() async {
-          await customStatement(
-            'ALTER TABLE products ADD COLUMN category TEXT',
-          );
-          await customStatement(
-            'ALTER TABLE products ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1))',
-          );
-          await customStatement(
-            'ALTER TABLE products ADD COLUMN image_key TEXT',
-          );
-          await customStatement(
-            'ALTER TABLE products ADD COLUMN low_stock_threshold INTEGER CHECK(low_stock_threshold IS NULL OR low_stock_threshold>=0)',
-          );
-          await customStatement(
-            'ALTER TABLE units ADD COLUMN barcode TEXT CHECK(barcode IS NULL OR length(trim(barcode))>0)',
-          );
-          await customStatement(
-            'CREATE UNIQUE INDEX unit_barcode ON units(barcode) WHERE barcode IS NOT NULL',
-          );
+          if (from < 2) {
+            await customStatement(
+              'ALTER TABLE products ADD COLUMN category TEXT',
+            );
+            await customStatement(
+              'ALTER TABLE products ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0,1))',
+            );
+            await customStatement(
+              'ALTER TABLE products ADD COLUMN image_key TEXT',
+            );
+            await customStatement(
+              'ALTER TABLE products ADD COLUMN low_stock_threshold INTEGER CHECK(low_stock_threshold IS NULL OR low_stock_threshold>=0)',
+            );
+            await customStatement(
+              'ALTER TABLE units ADD COLUMN barcode TEXT CHECK(barcode IS NULL OR length(trim(barcode))>0)',
+            );
+            await customStatement(
+              'CREATE UNIQUE INDEX unit_barcode ON units(barcode) WHERE barcode IS NOT NULL',
+            );
+          }
+          if (from < 3) {
+            await customStatement('''
+CREATE TABLE sale_lines_v3 (
+ id TEXT PRIMARY KEY NOT NULL,
+ sale_id TEXT NOT NULL REFERENCES sales(id),
+ position INTEGER NOT NULL,
+ unit_id TEXT,
+ product_id TEXT,
+ name_snapshot TEXT NOT NULL,
+ unit_label TEXT NOT NULL,
+ factor INTEGER NOT NULL CHECK(factor>0),
+ quantity INTEGER NOT NULL CHECK(quantity>0),
+ unit_price INTEGER NOT NULL CHECK(unit_price>=0),
+ CHECK((unit_id IS NULL AND product_id IS NULL) OR (unit_id IS NOT NULL AND product_id IS NOT NULL)),
+ FOREIGN KEY(unit_id,product_id) REFERENCES units(id,product_id),
+ UNIQUE(sale_id,position),
+ UNIQUE(id,sale_id,product_id)
+)''');
+            await customStatement(
+              'INSERT INTO sale_lines_v3 SELECT id, sale_id, position, unit_id, product_id, name_snapshot, unit_label, factor, quantity, unit_price FROM sale_lines',
+            );
+            await customStatement('DROP TABLE sale_lines');
+            await customStatement(
+              'ALTER TABLE sale_lines_v3 RENAME TO sale_lines',
+            );
+            await customStatement(
+              'CREATE INDEX sold_unit ON sale_lines(unit_id)',
+            );
+          }
         });
         return;
       }

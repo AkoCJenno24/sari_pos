@@ -34,6 +34,8 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
   int _seq = 1;
   int _saleCount = 0;
   int _salesTotal = 0;
+  int _knownProfit = 0;
+  int _unknownCostSales = 0;
   SavedReceipt? _last;
 
   @override
@@ -69,6 +71,17 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     _seq++;
     _saleCount++;
     _salesTotal += sale.total;
+    for (final entry in sale.items.entries) {
+      _unknownCostSales += entry.key.price * entry.value;
+    }
+    for (final entry in sale.quickItems.entries) {
+      final revenue = entry.key.price * entry.value;
+      if (entry.key.cost != null) {
+        _knownProfit += revenue - entry.key.cost! * entry.value;
+      } else {
+        _unknownCostSales += revenue;
+      }
+    }
     final receipt = (
       id: id,
       sequence: _seq,
@@ -85,7 +98,8 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     businessDate: '2026-12-16',
     saleCount: _saleCount,
     salesTotal: _salesTotal,
-    unknownCostSales: _salesTotal,
+    knownProfit: _knownProfit,
+    unknownCostSales: _unknownCostSales,
     cashMovement: _salesTotal,
     lowStockCount: _products.where((p) => p.isLowStock).length,
     lastReceipt: _last,
@@ -498,6 +512,10 @@ void main() {
       expect(find.text('1 item'), findsOneWidget);
 
       // 2. Find by Category -> add 1 Sardines
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('filter-cat-Canned')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('filter-cat-Canned')));
       await tester.pumpAndSettle();
       await tap(tester, 'Sardines');
@@ -546,15 +564,98 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('scanner-notice')), findsOneWidget);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('product-search')),
-      'soa',
-    );
+    await tester.enterText(find.byKey(const ValueKey('product-search')), 'soa');
     await tester.pumpAndSettle();
     await tap(tester, 'Soap');
     expect(find.text('1 item'), findsOneWidget);
     expect(find.text('₱19.00'), findsWidgets);
   });
+
+  testWidgets(
+    'POS-006 quick sale accepts blank name and cost with no invented profit',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+
+      final store = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: store));
+      await tester.pumpAndSettle();
+      await tap(tester, 'New Sale');
+
+      await tester.tap(find.byKey(const ValueKey('quick-sale-button')));
+      await tester.pumpAndSettle();
+
+      // Blank price is rejected.
+      await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('above ₱0.00'), findsOneWidget);
+
+      // Price only (blank name and blank cost) is accepted.
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-sale-price')),
+        '200',
+      );
+      await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 item'), findsOneWidget);
+      expect(find.text('₱200.00'), findsOneWidget);
+
+      await tap(tester, 'Review & Pay');
+      expect(find.text('Quick Sale'), findsOneWidget);
+      await tap(tester, 'Exact Amount');
+      await tap(tester, 'Confirm cash');
+      await tap(tester, 'Back to Dashboard');
+
+      expect(find.text('1 sale'), findsOneWidget);
+      expect(find.text('₱200.00 missing cost'), findsOneWidget);
+      expect(find.text('+₱200.00'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'POS-006 quick sale accepts blank name and cost with no invented profit',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 700);
+      addTearDown(tester.view.reset);
+
+      final store = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: store));
+      await tester.pumpAndSettle();
+      await tap(tester, 'New Sale');
+
+      await tester.tap(find.byKey(const ValueKey('quick-sale-button')));
+      await tester.pumpAndSettle();
+
+      // Blank price is rejected.
+      await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('above ₱0.00'), findsOneWidget);
+
+      // Price only (blank name and blank cost) is accepted.
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-sale-price')),
+        '200',
+      );
+      await tester.tap(find.byKey(const ValueKey('quick-sale-submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 item'), findsOneWidget);
+      expect(find.text('₱200.00'), findsOneWidget);
+
+      await tap(tester, 'Review & Pay');
+      expect(find.text('Quick Sale'), findsOneWidget);
+      await tap(tester, 'Exact Amount');
+      await tap(tester, 'Confirm cash');
+      await tap(tester, 'Back to Dashboard');
+
+      expect(find.text('1 sale'), findsOneWidget);
+      expect(find.text('₱200.00 missing cost'), findsOneWidget);
+      expect(find.text('+₱200.00'), findsOneWidget);
+    },
+  );
 }
 
 class _DeniedCameraScanner implements BarcodeScanner {

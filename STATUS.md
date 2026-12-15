@@ -1,10 +1,20 @@
 # Project status
 
-Current phase | POS-005 (find products: favorites, categories, name search, offline scan) implemented for internal review. Native device verification pending.
-Next | Review POS-003–POS-005 or proceed to POS-006 (Quick Sale). Native Android camera scanning and restart checks remain pending Android SDK/JDK and a connected phone.
+Current phase | POS-006 (Quick Sale) implemented for internal review. Native device verification pending.
+Next | Review POS-003–POS-006, commit POS-006, or proceed to POS-007 (Checkout polish) and POS-008 (Wallet entries: GCash/Maya). Native Android checks remain pending Android SDK/JDK and a connected phone.
 POS-001 owner acceptance | Approved 15 December 2026.
 POS-002 owner acceptance | Pending.
-POS-003 / POS-004 / POS-005 owner acceptance | Pending.
+POS-003 / POS-004 / POS-005 / POS-006 owner acceptance | Pending.
+
+## 2026-12-15 | POS-006 Quick Sale
+
+- Added pure Dart Quick Sale domain model and validation in [quick_sale.dart](lib/features/checkout/domain/quick_sale.dart) requiring a selling price above ₱0.00 while keeping name and unit cost optional (never inventing `0` for missing cost).
+- Extended [sale.dart](lib/features/checkout/domain/sale.dart) and [checkout.dart](lib/features/checkout/application/checkout.dart) with `quickItems`, `adjustQuick`, `addQuick`, and `removeQuick`.
+- Upgraded [schema.drift](lib/infrastructure/database/schema.drift) and [database.dart](lib/infrastructure/database/database.dart) to version 3 with transactional `v1/v2 -> v3` migration so `sale_lines` permits nullable `(unit_id, product_id)` for Quick Sale while preserving foreign keys for registered items.
+- Updated [local_sales.dart](lib/infrastructure/database/local_sales.dart) to persist Quick Sale lines with `NULL` unit/product IDs, `'known'` vs `'unknown'` (`NULL`) cost parts, no stock movement, and digest replay protection.
+- Added [quick_sale_dialog.dart](lib/features/checkout/presentation/quick_sale_dialog.dart) and wired Quick Sale into [selection.dart](lib/features/checkout/presentation/selection.dart) and [payment.dart](lib/features/checkout/presentation/payment.dart).
+- Formatted all 31 Dart files, ran `flutter analyze` with no issues, and passed all 36 tests across [money_test.dart](test/core/money_test.dart), [product_test.dart](test/features/product_test.dart), [checkout_test.dart](test/features/checkout_test.dart), [local_sales_test.dart](test/database/local_sales_test.dart) (including the ₱250 known-cost + ₱200 unknown-cost Quick Sale scenario from `TASKS.md`), and [widget_test.dart](test/widget_test.dart).
+- Still unverified: physical Android/iOS device trials, native camera barcode plugin, airplane mode, and accessibility checks.
 
 ## 2026-12-15 | POS-005 find products & repo organization
 
