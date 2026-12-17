@@ -59,6 +59,13 @@ abstract interface class CloudGateway {
 
   Future<void> signOutOnline();
 
+  Future<void> requestPasswordReset({required String email});
+
+  Future<void> deleteAccountOnline({
+    required String ownerId,
+    required String storeId,
+  });
+
   Future<CloudBackupMeta> uploadFreeBackup({
     required String ownerId,
     required String storeId,
@@ -106,6 +113,94 @@ abstract interface class CloudGateway {
     String? ownerName,
     required PlanRecord record,
   });
+}
+
+/// Fail-closed cloud gateway used in production if Supabase initialization
+/// fails (e.g. cold-start offline), preventing silent fallback to in-memory
+/// mock accounts or fake backups.
+class UnavailableCloudGateway implements CloudGateway {
+  const UnavailableCloudGateway();
+
+  @override
+  Future<AccountBinding> registerOnline({
+    required String email,
+    required String storeName,
+    required String localStoreId,
+    String ownerName = '',
+    String? password,
+    bool completeSetup = true,
+    bool rejectExisting = false,
+    DateTime? now,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<AccountBinding> signInOnline({
+    required String email,
+    String? password,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<void> signOutOnline() async {}
+
+  @override
+  Future<void> requestPasswordReset({required String email}) async =>
+      throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<void> deleteAccountOnline({
+    required String ownerId,
+    required String storeId,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<CloudBackupMeta> uploadFreeBackup({
+    required String ownerId,
+    required String storeId,
+    required StoreSnapshot snapshot,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<CloudBackupMeta> uploadPremiumBackup({
+    required String ownerId,
+    required String storeId,
+    required StoreSnapshot snapshot,
+    required bool recordDailyPoint,
+    String? dayKey,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<List<CloudBackupMeta>> listBackups({
+    required String ownerId,
+    required String storeId,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<String> downloadBackupPayload({
+    required String ownerId,
+    required String storeId,
+    required String versionId,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<void> pruneExpiredPaidBackups({
+    required String ownerId,
+    required String storeId,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<PlanRecord?> fetchPlanRecord({
+    required String ownerId,
+    required String storeId,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<void> savePlanRecord({
+    required String ownerId,
+    required String storeId,
+    required String storeName,
+    String? ownerName,
+    required PlanRecord record,
+  }) async => throw BackupConflict.offlineUnavailable;
 }
 
 /// Offline-testable in-memory cloud gateway that enforces owner isolation,
@@ -217,6 +312,30 @@ class SimulatedCloudGateway implements CloudGateway {
 
   @override
   Future<void> signOutOnline() async {}
+
+  @override
+  Future<void> requestPasswordReset({required String email}) async {
+    _requireOnline();
+    final cleanEmail = email.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      throw ArgumentError('Enter a valid email address.');
+    }
+  }
+
+  @override
+  Future<void> deleteAccountOnline({
+    required String ownerId,
+    required String storeId,
+  }) async {
+    _requireOnline();
+    final bucket = _bucketsByStore[storeId];
+    if (bucket != null && bucket.ownerId != ownerId) {
+      throw BackupConflict.unauthorizedAccount;
+    }
+    _bucketsByStore.remove(storeId);
+    _plansByStore.remove(storeId);
+    _accountsByEmail.removeWhere((_, acct) => acct.ownerId == ownerId);
+  }
 
   @override
   Future<CloudBackupMeta> uploadFreeBackup({

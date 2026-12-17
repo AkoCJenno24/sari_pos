@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/design.dart';
+import 'core/theme_prefs_native.dart'
+    if (dart.library.html) 'core/theme_prefs_web.dart';
 import 'features/auth/presentation/auth_gate.dart';
 import 'features/catalog/application/barcode_scanner.dart';
 import 'features/catalog/application/native_barcode_scanner.dart';
@@ -18,7 +21,15 @@ import 'l10n/language.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  CloudGateway? cloudGateway;
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint('SariPOS FlutterError: ${details.exceptionAsString()}');
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('SariPOS PlatformError: $error');
+    return true;
+  };
+  CloudGateway cloudGateway = const UnavailableCloudGateway();
   if (SupabaseConfig.isConfigured) {
     try {
       await Supabase.initialize(
@@ -27,15 +38,20 @@ Future<void> main() async {
       );
       cloudGateway = SupabaseCloudGateway(Supabase.instance.client);
     } catch (_) {
-      // Offline-first: app startup must succeed even when cloud init fails.
+      // Offline-first: app startup must succeed even when cloud init fails,
+      // while failing closed on cloud actions instead of mocking accounts.
     }
   }
+  final savedDarkMode = await loadDarkModePreference();
+  final savedFilipino = await loadFilipinoPreference();
   runApp(
     SariPos(
       store: openStore(),
       scanner: const NativeBarcodeScanner(),
       biometric: NativeBiometricAuthenticator(),
       cloudGateway: cloudGateway,
+      initialFilipino: savedFilipino ?? false,
+      initialDarkMode: savedDarkMode ?? false,
       requireAuth: true,
     ),
   );
@@ -49,6 +65,7 @@ class SariPos extends StatefulWidget {
     this.biometric,
     this.cloudGateway,
     this.initialFilipino = false,
+    this.initialDarkMode = false,
     this.requireAuth = false,
   });
   final SaleStore? store;
@@ -56,6 +73,7 @@ class SariPos extends StatefulWidget {
   final BiometricAuthenticator? biometric;
   final CloudGateway? cloudGateway;
   final bool initialFilipino;
+  final bool initialDarkMode;
   final bool requireAuth;
   @override
   State<SariPos> createState() => _SariPosState();
@@ -63,10 +81,13 @@ class SariPos extends StatefulWidget {
 
 class _SariPosState extends State<SariPos> {
   late final checkout = Checkout(widget.store);
+  late final navController = GlobalNavController();
   late bool filipino = widget.initialFilipino;
+  late bool darkMode = widget.initialDarkMode;
   @override
   void dispose() {
     checkout.dispose();
+    navController.dispose();
     super.dispose();
   }
 
@@ -74,11 +95,28 @@ class _SariPosState extends State<SariPos> {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Sari POS',
     debugShowCheckedModeBanner: false,
-    theme: theme,
-    builder: (context, child) => Language(
-      filipino: filipino,
-      toggle: () => setState(() => filipino = !filipino),
-      child: child!,
+    theme: lightTheme,
+    darkTheme: darkTheme,
+    themeMode: darkMode ? ThemeMode.dark : ThemeMode.light,
+    builder: (context, child) => GlobalNavScope(
+      controller: navController,
+      child: AppThemeMode(
+        darkMode: darkMode,
+        toggle: () {
+          final next = !darkMode;
+          setState(() => darkMode = next);
+          saveDarkModePreference(next);
+        },
+        child: Language(
+          filipino: filipino,
+          toggle: () {
+            final next = !filipino;
+            setState(() => filipino = next);
+            saveFilipinoPreference(next);
+          },
+          child: child!,
+        ),
+      ),
     ),
     home: AuthGate(
       checkout: checkout,

@@ -83,6 +83,7 @@ abstract interface class StoreWorkspace {
     bool autoRestoreLatest = true,
   });
   Future<void> signOutAccount({CloudGateway? gateway});
+  Future<void> deleteAccount({required CloudGateway gateway});
   Future<PlanEntitlement> completeStoreSetup({
     CloudGateway? gateway,
     String? ownerName,
@@ -91,6 +92,10 @@ abstract interface class StoreWorkspace {
   Future<AccountBinding> updateStoreProfile({
     required String storeName,
     String? ownerName,
+    CloudGateway? gateway,
+  });
+  Future<AccountBinding> updateUserProfile({
+    required String ownerName,
     CloudGateway? gateway,
   });
   Future<PlanEntitlement> getPlanEntitlement({bool isOnline = false});

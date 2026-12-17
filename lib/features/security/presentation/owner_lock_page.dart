@@ -81,15 +81,16 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      showBottomNav: false,
       child: Center(
         child: ListView(
           shrinkWrap: true,
           children: [
-            const Icon(Icons.lock_outline, size: 56, color: teal),
+            Icon(Icons.lock_outline, size: 56, color: context.colors.primary),
             gap,
             Text(
               t('App Locked', 'Naka-lock ang app'),
-              style: amount,
+              style: context.amountStyle,
               textAlign: TextAlign.center,
             ),
             gap,
@@ -106,6 +107,8 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
               controller: _pin,
               obscureText: true,
               keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _tryPin(),
               decoration: InputDecoration(
                 labelText: t('Owner PIN', 'Owner PIN'),
                 border: const OutlineInputBorder(),
@@ -116,8 +119,8 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
               Text(
                 _error!,
                 key: const ValueKey('unlock-pin-error'),
-                style: const TextStyle(
-                  color: error,
+                style: TextStyle(
+                  color: context.colors.danger,
                   fontWeight: FontWeight.bold,
                 ),
                 textAlign: TextAlign.center,
@@ -249,13 +252,14 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Owner App Lock', 'Lock ng May-ari'),
+      activeTab: AppTab.settings,
+      showBottomNav: false,
       back: () => Navigator.pop(context, false),
       child: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               children: [
-                Text(t('Owner App Lock', 'Lock ng May-ari'), style: amount),
-                gap,
                 Text(
                   t(
                     'Protect store records on this phone offline. No employee accounts required.',
@@ -266,9 +270,9 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: context.colors.surface,
                     borderRadius: corners,
-                    border: Border.all(color: const Color(0xffc6ddd5)),
+                    border: Border.all(color: context.colors.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -277,7 +281,7 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                         _config.enabled
                             ? t('App lock is ON', 'Naka-ON ang app lock')
                             : t('App lock is OFF', 'Naka-OFF ang app lock'),
-                        style: strong,
+                        style: context.strongStyle,
                       ),
                       gap,
                       TextField(
@@ -295,8 +299,8 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                         gap,
                         Text(
                           _error!,
-                          style: const TextStyle(
-                            color: error,
+                          style: TextStyle(
+                            color: context.colors.danger,
                             fontWeight: FontWeight.bold,
                           ),
                         ),

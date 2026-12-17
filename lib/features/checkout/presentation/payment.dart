@@ -452,6 +452,8 @@ class Payment extends StatelessWidget {
         if (didPop) checkout.clearCash();
       },
       child: DemoPage(
+        title: t.review,
+        showBottomNav: false,
         back: () => Navigator.maybePop(context),
         child: Builder(
           builder: (context) {
@@ -463,28 +465,18 @@ class Payment extends StatelessWidget {
                 !pendingDecimal;
             final lines = ListView(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        t.review,
-                        style: strong,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    t(
+                      '${sale.count} ${sale.count == 1 ? 'item' : 'items'}',
+                      '${sale.count} piraso',
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      t(
-                        '${sale.count} ${sale.count == 1 ? 'item' : 'items'}',
-                        '${sale.count} piraso',
-                      ),
-                      style: const TextStyle(
-                        color: teal,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    style: TextStyle(
+                      color: context.colors.primaryStrong,
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
+                  ),
                 ),
                 for (final line in sale.items.entries)
                   Row(
@@ -661,11 +653,12 @@ class Payment extends StatelessWidget {
               ),
               const SizedBox(height: 4),
             ];
+            final c = context.colors;
             final utangControls = <Widget>[
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: const BoxDecoration(
-                  color: mint,
+                decoration: BoxDecoration(
+                  color: c.warningSoft,
                   borderRadius: corners,
                 ),
                 child: Column(
@@ -673,8 +666,8 @@ class Payment extends StatelessWidget {
                   children: [
                     Text(
                       '${t.total} · Utang',
-                      style: const TextStyle(
-                        color: teal,
+                      style: TextStyle(
+                        color: c.warning,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -684,7 +677,7 @@ class Payment extends StatelessWidget {
                         'Full credit · ₱0.00 received now',
                         'Buong utang · ₱0.00 natanggap ngayon',
                       ),
-                      style: const TextStyle(fontSize: 13, color: ink),
+                      style: TextStyle(fontSize: 13, color: c.textPrimary),
                     ),
                   ],
                 ),
@@ -719,8 +712,8 @@ class Payment extends StatelessWidget {
             final walletControls = <Widget>[
               Container(
                 padding: const EdgeInsets.all(12),
-                decoration: const BoxDecoration(
-                  color: mint,
+                decoration: BoxDecoration(
+                  color: c.infoSoft,
                   borderRadius: corners,
                 ),
                 child: Column(
@@ -728,8 +721,8 @@ class Payment extends StatelessWidget {
                   children: [
                     Text(
                       '${t.total} · $methodLabel',
-                      style: const TextStyle(
-                        color: teal,
+                      style: TextStyle(
+                        color: c.info,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -744,7 +737,7 @@ class Payment extends StatelessWidget {
                               'No cash drawer change. Verify transfer outside this app.',
                               'Walang galaw sa cash drawer. Suriin ang transfer bago kumpirmahin.',
                             ),
-                      style: const TextStyle(fontSize: 13, color: ink),
+                      style: TextStyle(fontSize: 13, color: c.textPrimary),
                     ),
                   ],
                 ),
@@ -892,7 +885,7 @@ class Payment extends StatelessWidget {
                                 'Use up to 2 decimals.',
                                 'Hanggang 2 desimal lang.',
                               ),
-                        style: const TextStyle(color: error),
+                        style: TextStyle(color: context.colors.danger),
                       ),
                     ),
                   for (final row in ['123', '456', '789', '.0<'])
@@ -903,7 +896,7 @@ class Payment extends StatelessWidget {
                             child: Padding(
                               padding: const EdgeInsets.all(1),
                               child: Material(
-                                color: Colors.white,
+                                color: c.surface,
                                 borderRadius: corners,
                                 child: InkWell(
                                   key: ValueKey('cash-$key'),
@@ -923,9 +916,12 @@ class Payment extends StatelessWidget {
                                                 'Delete',
                                                 'Burahin',
                                               ),
-                                              color: ink,
+                                              color: c.textPrimary,
                                             )
-                                          : Text(key, style: amount),
+                                          : Text(
+                                              key,
+                                              style: context.amountStyle,
+                                            ),
                                     ),
                                   ),
                                 ),
@@ -1030,9 +1026,10 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
+    final c = context.colors;
     final balance = sale.balance;
     final short = balance != null && balance < 0;
-    final color = short ? error : teal;
+    final color = short ? c.danger : c.primaryStrong;
     final stacked =
         MediaQuery.textScalerOf(context).scale(16) > 19 || sale.cash.length > 8;
     final fields = [
@@ -1049,7 +1046,7 @@ class _Summary extends StatelessWidget {
           ),
           MoneyText(
             balance == null ? '—' : pesos(balance.abs()),
-            style: amount.copyWith(color: color),
+            style: context.amountStyle.copyWith(color: color),
           ),
         ],
       ),
@@ -1063,7 +1060,7 @@ class _Summary extends StatelessWidget {
           vertical: compact ? 4 : 8,
         ),
         decoration: BoxDecoration(
-          color: short ? const Color(0xffffede7) : mint,
+          color: short ? c.dangerSoft : c.primarySoft,
           borderRadius: corners,
         ),
         child: stacked

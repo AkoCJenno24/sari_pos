@@ -38,7 +38,27 @@ class _ProductsPageState extends State<ProductsPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Products', 'Paninda'),
+      activeTab: AppTab.products,
       back: () => Navigator.maybePop(context),
+      trailing: IconButton(
+        key: const ValueKey('add-product-button'),
+        tooltip: t('Add Product', 'Magdagdag ng paninda'),
+        onPressed: () async {
+          final added = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute<bool>(
+              builder: (_) => AddProductPage(widget.workspace),
+            ),
+          );
+          if (added == true && mounted) _reload();
+        },
+        icon: Icon(
+          Icons.add_circle_outline,
+          color: context.colors.primary,
+          size: 26,
+        ),
+      ),
       child: FutureBuilder<List<StoreProduct>>(
         future: _products,
         builder: (context, snapshot) {
@@ -74,10 +94,10 @@ class _ProductsPageState extends State<ProductsPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(t('Products', 'Paninda'), style: amount),
-              gap,
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   ChoiceChip(
                     label: Text('${t("All", "Lahat")} (${all.length})'),
@@ -89,9 +109,27 @@ class _ProductsPageState extends State<ProductsPage> {
                     selected: _lowStockOnly,
                     onSelected: (_) => setState(() => _lowStockOnly = true),
                   ),
+                  ActionChip(
+                    key: const ValueKey('receive-stock-button'),
+                    avatar: Icon(
+                      Icons.local_shipping_outlined,
+                      size: 18,
+                      color: context.colors.primaryStrong,
+                    ),
+                    label: Text(t('Receive Stock', 'Mag-restock')),
+                    onPressed: () async {
+                      final saved = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute<bool>(
+                          builder: (_) => ReceiveStockPage(widget.workspace),
+                        ),
+                      );
+                      if (saved == true && mounted) _reload();
+                    },
+                  ),
                 ],
               ),
-              gap,
+              const SizedBox(height: 10),
               Expanded(
                 child: visible.isEmpty
                     ? Center(
@@ -102,15 +140,16 @@ class _ProductsPageState extends State<ProductsPage> {
                                   'Walang panindang mababa ang stock ngayon.',
                                 )
                               : t(
-                                  'No products yet. Add your first item below.',
-                                  'Wala pang paninda. Magdagdag sa ibaba.',
+                                  'No products yet. Tap + to add your first item.',
+                                  'Wala pang paninda. Pindutin ang + para magdagdag.',
                                 ),
                           textAlign: TextAlign.center,
                         ),
                       )
                     : ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 56),
                         itemCount: visible.length,
-                        separatorBuilder: (_, _) => gap,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) => _ProductCard(
                           visible[index],
                           onTap: () async {
@@ -128,46 +167,6 @@ class _ProductsPageState extends State<ProductsPage> {
                         ),
                       ),
               ),
-              gap,
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const ValueKey('receive-stock-button'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed: () async {
-                        final saved = await Navigator.push<bool>(
-                          context,
-                          MaterialPageRoute<bool>(
-                            builder: (_) => ReceiveStockPage(widget.workspace),
-                          ),
-                        );
-                        if (saved == true && mounted) _reload();
-                      },
-                      icon: const Icon(Icons.local_shipping_outlined),
-                      label: Text(t('Receive Stock', 'Mag-restock')),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () async {
-                        final added = await Navigator.push<bool>(
-                          context,
-                          MaterialPageRoute<bool>(
-                            builder: (_) => AddProductPage(widget.workspace),
-                          ),
-                        );
-                        if (added == true && mounted) _reload();
-                      },
-                      icon: const Icon(Icons.add),
-                      label: Text(t('Add Product', 'Magdagdag')),
-                    ),
-                  ),
-                ],
-              ),
             ],
           );
         },
@@ -184,20 +183,21 @@ class _ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
+    final c = context.colors;
     final visual = productVisual(product.imageKey);
     return Material(
-      color: Colors.white,
+      color: c.surface,
       borderRadius: corners,
       child: InkWell(
         key: ValueKey('product-card-${product.name}'),
         borderRadius: corners,
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: corners,
             border: Border.all(
-              color: product.isLowStock ? error : const Color(0xffc6ddd5),
+              color: product.isLowStock ? c.warning : c.border,
               width: product.isLowStock ? 2 : 1,
             ),
           ),
@@ -215,19 +215,17 @@ class _ProductCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Expanded(child: Text(product.name, style: strong)),
+                        Expanded(
+                          child: Text(product.name, style: context.strongStyle),
+                        ),
                         if (product.favorite)
-                          const Icon(
-                            Icons.star,
-                            color: Color(0xffd49400),
-                            size: 20,
-                          ),
+                          Icon(Icons.star, color: c.warning, size: 20),
                       ],
                     ),
                     Text(
                       pesos(product.price),
-                      style: const TextStyle(
-                        color: teal,
+                      style: TextStyle(
+                        color: c.primaryStrong,
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                       ),
@@ -241,7 +239,9 @@ class _ProductCard extends StatelessWidget {
                               ? '${product.available ?? 0} ${t("pcs", "piraso")}'
                               : t('Untracked', 'Hindi binibilang'),
                           style: TextStyle(
-                            color: product.isLowStock ? error : ink,
+                            color: product.isLowStock
+                                ? c.warning
+                                : c.textPrimary,
                             fontWeight: product.isLowStock
                                 ? FontWeight.bold
                                 : FontWeight.normal,
@@ -250,17 +250,17 @@ class _ProductCard extends StatelessWidget {
                         if (product.movingAverageCost != null)
                           Text(
                             '· ${t("Avg", "Puhunan")} ${pesos(product.movingAverageCost!)}',
-                            style: const TextStyle(color: ink),
+                            style: TextStyle(color: c.textSecondary),
                           ),
                         if (product.category != null)
                           Text(
                             '· ${product.category!}',
-                            style: const TextStyle(color: ink),
+                            style: TextStyle(color: c.textSecondary),
                           ),
                         if (product.barcode != null)
                           Text(
                             '· ${product.barcode!}',
-                            style: const TextStyle(color: ink),
+                            style: TextStyle(color: c.textSecondary),
                           ),
                       ],
                     ),
@@ -274,8 +274,8 @@ class _ProductCard extends StatelessWidget {
                                     '${u.label} (${u.piecesPerUnit} pcs) ${pesos(u.price)}',
                               )
                               .join(' · '),
-                          style: const TextStyle(
-                            color: Color(0xff526b65),
+                          style: TextStyle(
+                            color: c.textSecondary,
                             fontSize: 13,
                           ),
                         ),
@@ -288,14 +288,14 @@ class _ProductCard extends StatelessWidget {
                             horizontal: 8,
                             vertical: 2,
                           ),
-                          decoration: const BoxDecoration(
-                            color: Color(0xffffede7),
+                          decoration: BoxDecoration(
+                            color: c.warningSoft,
                             borderRadius: corners,
                           ),
                           child: Text(
                             '${t("Low stock", "Mababa ang stock")} (< ${product.lowStockThreshold})',
-                            style: const TextStyle(
-                              color: error,
+                            style: TextStyle(
+                              color: c.warning,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -304,7 +304,7 @@ class _ProductCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: Color(0xff526b65)),
+              Icon(Icons.chevron_right, color: c.textSecondary),
             ],
           ),
         ),
@@ -496,11 +496,12 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: _product.name,
+      activeTab: AppTab.products,
+      showBottomNav: false,
       back: () => Navigator.pop(context, _changed),
       child: ListView(
         children: [
-          Text(_product.name, style: amount),
-          gap,
           Text(
             _product.tracked
                 ? '${t("On hand", "Stock")}: ${_product.available ?? 0} ${t("pcs", "piraso")}'
@@ -544,9 +545,9 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.colors.surface,
                   borderRadius: corners,
-                  border: Border.all(color: const Color(0xffc6ddd5)),
+                  border: Border.all(color: context.colors.border),
                 ),
                 child: Row(
                   children: [
@@ -558,12 +559,12 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                             unit.isBase
                                 ? '${unit.label} (1 pc)'
                                 : '${unit.label} (${unit.piecesPerUnit} pcs)',
-                            style: strong,
+                            style: context.strongStyle,
                           ),
                           Text(
                             pesos(unit.price),
-                            style: const TextStyle(
-                              color: teal,
+                            style: TextStyle(
+                              color: context.colors.primaryStrong,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -584,23 +585,23 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.colors.surface,
               borderRadius: corners,
-              border: Border.all(color: const Color(0xffc6ddd5)),
+              border: Border.all(color: context.colors.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   t('Add pack unit (Tingi)', 'Magdagdag ng pack unit'),
-                  style: strong,
+                  style: context.strongStyle,
                 ),
                 gap,
                 if (_error != null) ...[
                   Text(
                     _error!,
-                    style: const TextStyle(
-                      color: error,
+                    style: TextStyle(
+                      color: context.colors.danger,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -788,6 +789,9 @@ class _AddProductPageState extends State<AddProductPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Add Product', 'Magdagdag ng paninda'),
+      activeTab: AppTab.products,
+      showBottomNav: false,
       back: _saving ? null : () => Navigator.maybePop(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -795,8 +799,6 @@ class _AddProductPageState extends State<AddProductPage> {
           Expanded(
             child: ListView(
               children: [
-                Text(t('Add Product', 'Magdagdag ng paninda'), style: amount),
-                gap,
                 Text(
                   t(
                     'Only name and selling price are required. Cost is optional and added later.',
@@ -807,14 +809,14 @@ class _AddProductPageState extends State<AddProductPage> {
                 if (_error != null) ...[
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: Color(0xffffede7),
+                    decoration: BoxDecoration(
+                      color: context.colors.dangerSoft,
                       borderRadius: corners,
                     ),
                     child: Text(
                       _error!,
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),

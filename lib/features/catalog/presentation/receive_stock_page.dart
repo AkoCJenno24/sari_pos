@@ -281,6 +281,9 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Receive Stock', 'Mag-restock'),
+      activeTab: AppTab.products,
+      showBottomNav: false,
       back: _saving ? null : () => Navigator.maybePop(context),
       child: FutureBuilder<List<StoreProduct>>(
         future: _productsFuture,
@@ -318,8 +321,6 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
               Expanded(
                 child: ListView(
                   children: [
-                    Text(t('Receive Stock', 'Mag-restock'), style: amount),
-                    gap,
                     TextField(
                       key: const ValueKey('purchase-supplier'),
                       controller: _supplier,
@@ -358,16 +359,16 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: context.colors.surface,
                         borderRadius: corners,
-                        border: Border.all(color: const Color(0xffc6ddd5)),
+                        border: Border.all(color: context.colors.border),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
                             t('Add item to receipt', 'Magdagdag ng paninda'),
-                            style: strong,
+                            style: context.strongStyle,
                           ),
                           gap,
                           DropdownButtonFormField<String>(
@@ -519,7 +520,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: mint,
+                              color: context.colors.primarySoft,
                               borderRadius: corners,
                             ),
                             child: Row(
@@ -531,7 +532,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                     children: [
                                       Text(
                                         '${line.input.quantity} × ${line.product.name} (${line.unit.label})',
-                                        style: strong,
+                                        style: context.strongStyle,
                                       ),
                                       Text(
                                         '${line.input.quantity * line.unit.piecesPerUnit} ${t("pcs", "piraso")} · ${pesos(line.input.costTotal)}',

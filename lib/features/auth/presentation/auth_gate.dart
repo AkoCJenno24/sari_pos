@@ -249,6 +249,91 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  Future<void> _forgotPassword() async {
+    if (_busy) return;
+    final t = Language.of(context);
+    var draftEmail = _email.text.trim();
+    final submitted = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(t('Reset Password', 'I-reset ang Password')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              t(
+                'Enter your registered email address to receive a password reset link.',
+                'Ilagay ang nakarehistrong email para makatanggap ng password reset link.',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey('forgot-password-email'),
+              initialValue: draftEmail,
+              keyboardType: TextInputType.emailAddress,
+              autofocus: true,
+              onChanged: (v) => draftEmail = v,
+              decoration: InputDecoration(
+                labelText: t('Email address', 'Email'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(t('Cancel', 'Kanselahin')),
+          ),
+          FilledButton(
+            key: const ValueKey('forgot-password-send'),
+            onPressed: () => Navigator.pop(dialog, draftEmail.trim()),
+            child: Text(t('Send Reset Link', 'Ipadala ang Link')),
+          ),
+        ],
+      ),
+    );
+    if (submitted == null || !mounted) return;
+    if (!isValidEmail(submitted)) {
+      setState(() {
+        _error = t('Enter a valid email address.', 'Maglagay ng tamang email.');
+        _notice = null;
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await widget.gateway.requestPasswordReset(email: submitted);
+      if (!mounted) return;
+      setState(() {
+        _notice = t(
+          'Password reset link sent to $submitted. Check your inbox and spam folder.',
+          'Naipadala na ang reset link sa $submitted. Tingnan ang iyong inbox.',
+        );
+      });
+    } on BackupConflict catch (c) {
+      if (!mounted) return;
+      setState(() {
+        _error = c == BackupConflict.offlineUnavailable
+            ? t(
+                'Internet connection is required to reset your password.',
+                'Kailangan ng internet para i-reset ang password.',
+              )
+            : t(
+                'Could not send reset email. Please try again.',
+                'Hindi naipadala ang reset email. Subukang muli.',
+              );
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
@@ -263,29 +348,29 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(20),
-                  decoration: const BoxDecoration(
-                    color: teal,
+                  decoration: BoxDecoration(
+                    color: context.colors.primary,
                     borderRadius: corners,
                   ),
                   child: Column(
                     children: [
                       Container(
                         padding: const EdgeInsets.all(12),
-                        decoration: const BoxDecoration(
-                          color: gold,
+                        decoration: BoxDecoration(
+                          color: context.colors.badgeBg,
                           borderRadius: corners,
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.storefront,
-                          color: ink,
+                          color: context.colors.badgeFg,
                           size: 36,
                         ),
                       ),
                       const SizedBox(height: 12),
-                      const Text(
+                      Text(
                         'Sari POS',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: context.colors.onPrimary,
                           fontSize: 26,
                           fontWeight: FontWeight.w900,
                         ),
@@ -301,7 +386,12 @@ class _LoginPageState extends State<LoginPage> {
                                 'Log in to your store',
                                 'Mag-log in sa iyong tindahan',
                               ),
-                        style: const TextStyle(color: mint, fontSize: 15),
+                        style: TextStyle(
+                          color: context.colors.onPrimary.withValues(
+                            alpha: 0.85,
+                          ),
+                          fontSize: 15,
+                        ),
                       ),
                     ],
                   ),
@@ -311,14 +401,14 @@ class _LoginPageState extends State<LoginPage> {
                   Container(
                     key: const ValueKey('auth-error'),
                     padding: const EdgeInsets.all(12),
-                    decoration: const BoxDecoration(
-                      color: Color(0xffffede7),
+                    decoration: BoxDecoration(
+                      color: context.colors.dangerSoft,
                       borderRadius: corners,
                     ),
                     child: Text(
                       _error!,
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -329,11 +419,14 @@ class _LoginPageState extends State<LoginPage> {
                   Container(
                     key: const ValueKey('auth-notice'),
                     padding: const EdgeInsets.all(12),
-                    decoration: const BoxDecoration(
-                      color: mint,
+                    decoration: BoxDecoration(
+                      color: context.colors.primarySoft,
                       borderRadius: corners,
                     ),
-                    child: Text(_notice!, style: strong.copyWith(fontSize: 15)),
+                    child: Text(
+                      _notice!,
+                      style: context.strongStyle.copyWith(fontSize: 15),
+                    ),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -346,7 +439,7 @@ class _LoginPageState extends State<LoginPage> {
                     labelText: t('Email address', 'Email'),
                     border: const OutlineInputBorder(),
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: context.colors.surface,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -362,7 +455,7 @@ class _LoginPageState extends State<LoginPage> {
                     labelText: t('Password', 'Password'),
                     border: const OutlineInputBorder(),
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: context.colors.surface,
                   ),
                 ),
                 if (_isRegister) ...[
@@ -380,7 +473,30 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       border: const OutlineInputBorder(),
                       filled: true,
-                      fillColor: Colors.white,
+                      fillColor: context.colors.surface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    t(
+                      'By registering, you agree to the Sari POS Privacy Policy and Terms of Service.',
+                      'Sa pagrehistro, sumasang-ayon ka sa Privacy Policy at Terms of Service ng Sari POS.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: context.colors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ] else ...[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      key: const ValueKey('auth-forgot-password'),
+                      onPressed: _busy ? null : _forgotPassword,
+                      child: Text(
+                        t('Forgot password?', 'Nakalimutan ang password?'),
+                      ),
                     ),
                   ),
                 ],
@@ -391,12 +507,12 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   onPressed: _busy ? null : _submit,
                   child: _busy
-                      ? const SizedBox(
+                      ? SizedBox(
                           height: 22,
                           width: 22,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.5,
-                            color: Colors.white,
+                            color: context.colors.onPrimary,
                           ),
                         )
                       : Text(
@@ -525,7 +641,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               children: [
                 Text(
                   t('Welcome to Sari POS!', 'Maligayang pagdating!'),
-                  style: amount,
+                  style: context.amountStyle,
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -538,14 +654,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 Container(
                   key: const ValueKey('onboarding-settings-notice'),
                   padding: const EdgeInsets.all(12),
-                  decoration: const BoxDecoration(
-                    color: mint,
+                  decoration: BoxDecoration(
+                    color: context.colors.primarySoft,
                     borderRadius: corners,
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.info_outline, color: teal),
+                      Icon(Icons.info_outline, color: context.colors.primary),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -553,7 +669,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                             'You can change your name and store name anytime later in Settings.',
                             'Maaari mong palitan ang iyong pangalan at pangalan ng tindahan anumang oras sa Settings.',
                           ),
-                          style: strong.copyWith(fontSize: 14),
+                          style: context.strongStyle.copyWith(fontSize: 14),
                         ),
                       ),
                     ],
@@ -563,14 +679,14 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 if (_error != null) ...[
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: Color(0xffffede7),
+                    decoration: BoxDecoration(
+                      color: context.colors.dangerSoft,
                       borderRadius: corners,
                     ),
                     child: Text(
                       _error!,
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -585,7 +701,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     labelText: t('Your Name', 'Iyong Pangalan'),
                     border: const OutlineInputBorder(),
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: context.colors.surface,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -598,7 +714,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     labelText: t('Store Name', 'Pangalan ng Tindahan'),
                     border: const OutlineInputBorder(),
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: context.colors.surface,
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -606,12 +722,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   key: const ValueKey('onboarding-done-button'),
                   onPressed: _busy ? null : _done,
                   child: _busy
-                      ? const SizedBox(
+                      ? SizedBox(
                           height: 22,
                           width: 22,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.5,
-                            color: Colors.white,
+                            color: context.colors.onPrimary,
                           ),
                         )
                       : Text(t('Done', 'Tapos')),

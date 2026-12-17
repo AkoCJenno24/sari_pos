@@ -138,14 +138,30 @@ class SupabaseCloudGateway implements CloudGateway {
     String? password,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
-    final secret = _requirePassword(password);
+    final hasPassword = password != null && password.trim().isNotEmpty;
     try {
-      final auth = await _client.auth.signInWithPassword(
-        email: cleanEmail,
-        password: secret,
-      );
-      final user = auth.user ?? _client.auth.currentUser;
-      final session = auth.session ?? _client.auth.currentSession;
+      User? user;
+      Session? session;
+      if (!hasPassword) {
+        final existingUser = _client.auth.currentUser;
+        final existingSession = _client.auth.currentSession;
+        if (existingUser != null &&
+            existingSession != null &&
+            (existingUser.email?.trim().toLowerCase() ?? '') == cleanEmail) {
+          user = existingUser;
+          session = existingSession;
+        } else {
+          throw BackupConflict.unauthorizedAccount;
+        }
+      } else {
+        final secret = _requirePassword(password);
+        final auth = await _client.auth.signInWithPassword(
+          email: cleanEmail,
+          password: secret,
+        );
+        user = auth.user ?? _client.auth.currentUser;
+        session = auth.session ?? _client.auth.currentSession;
+      }
       if (user == null) throw BackupConflict.unauthorizedAccount;
       if (session == null) throw BackupConflict.emailConfirmationRequired;
 
@@ -183,6 +199,42 @@ class SupabaseCloudGateway implements CloudGateway {
       await _client.auth.signOut();
     } catch (_) {
       // Allow local sign-out even when offline.
+    }
+  }
+
+  @override
+  Future<void> requestPasswordReset({required String email}) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      throw ArgumentError('Enter a valid email address.');
+    }
+    try {
+      await _client.auth.resetPasswordForEmail(cleanEmail);
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<void> deleteAccountOnline({
+    required String ownerId,
+    required String storeId,
+  }) async {
+    try {
+      final session = _client.auth.currentSession;
+      if (session == null) throw BackupConflict.unauthorizedAccount;
+      final res = await _client.functions.invoke('delete-account');
+      if (res.status < 200 || res.status >= 300) {
+        if (res.status == 401 || res.status == 403) {
+          throw BackupConflict.unauthorizedAccount;
+        }
+        throw BackupConflict.offlineUnavailable;
+      }
+      try {
+        await _client.auth.signOut();
+      } catch (_) {}
+    } catch (e) {
+      _rethrowCloudError(e);
     }
   }
 
@@ -511,6 +563,8 @@ class SupabaseCloudGateway implements CloudGateway {
     required PlanRecord record,
   }) async {
     try {
+      // Note: paid_expires_at is intentionally never written from the client;
+      // server-side billing webhooks / service_role exclusively manage it.
       await _client
           .from('stores')
           .update({
@@ -518,13 +572,6 @@ class SupabaseCloudGateway implements CloudGateway {
             'owner_name': ?ownerName,
             if (record.setupCompletedAt != null)
               'setup_completed_at': _isoFromMs(record.setupCompletedAt!),
-            if (record.trialStartsAt != null)
-              'trial_starts_at': _isoFromMs(record.trialStartsAt!),
-            if (record.trialEndsAt != null)
-              'trial_ends_at': _isoFromMs(record.trialEndsAt!),
-            'paid_expires_at': record.paidExpiresAt != null
-                ? _isoFromMs(record.paidExpiresAt!)
-                : null,
           })
           .eq('owner_id', ownerId)
           .eq('id', storeId);

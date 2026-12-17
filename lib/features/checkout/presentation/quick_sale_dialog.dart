@@ -70,14 +70,14 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
             if (_error != null) ...[
               Container(
                 padding: const EdgeInsets.all(8),
-                decoration: const BoxDecoration(
-                  color: Color(0xffffede7),
+                decoration: BoxDecoration(
+                  color: context.colors.dangerSoft,
                   borderRadius: corners,
                 ),
                 child: Text(
                   _error!,
-                  style: const TextStyle(
-                    color: error,
+                  style: TextStyle(
+                    color: context.colors.danger,
                     fontWeight: FontWeight.bold,
                   ),
                 ),

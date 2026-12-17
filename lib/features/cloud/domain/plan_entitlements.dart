@@ -5,6 +5,9 @@ const Duration kOfflineGraceDuration = Duration(days: 7);
 const Duration kBackupTransitionDuration = Duration(days: 30);
 const int kMaxDailyRecoveryPoints = 30;
 
+/// Indicative monthly Premium subscription price in integer centavos (₱99.00).
+const int kPremiumMonthlyPriceCentavos = 9900;
+
 enum PlanStatus {
   setupIncomplete,
   trialActive,
@@ -112,6 +115,26 @@ class PlanEntitlement {
   final int? backupTransitionEndsAt;
 
   bool get isPremium => effectiveTier == PlanTier.premium;
+
+  int _effectiveNowMs(DateTime now) => _maxNullable(
+    record.offlineClockWatermark,
+    now.toUtc().millisecondsSinceEpoch,
+  )!;
+
+  /// Whole days remaining (rounded up) until [activeExpiresAt], respecting
+  /// the monotonic offline clock watermark. Returns 0 when expired or unset.
+  int remainingDays(DateTime now) =>
+      _ceilDaysRemaining(activeExpiresAt, _effectiveNowMs(now));
+
+  /// Whole days remaining (rounded up) in the 7-day offline grace period.
+  int graceRemainingDays(DateTime now) => inOfflineGrace
+      ? _ceilDaysRemaining(graceEndsAt, _effectiveNowMs(now))
+      : 0;
+
+  /// Whole days remaining (rounded up) in the 30-day post-paid-expiry
+  /// backup recovery transition window.
+  int backupTransitionRemainingDays(DateTime now) =>
+      _ceilDaysRemaining(backupTransitionEndsAt, _effectiveNowMs(now));
 }
 
 /// Pure POS-028 plan, trial, 7-day offline grace, and 30-day backup-transition
@@ -198,6 +221,13 @@ int? _maxNullable(int? a, int? b) {
   if (a == null) return b;
   if (b == null) return a;
   return a >= b ? a : b;
+}
+
+int _ceilDaysRemaining(int? targetMs, int effectiveNowMs) {
+  if (targetMs == null || targetMs <= effectiveNowMs) return 0;
+  final diffMs = targetMs - effectiveNowMs;
+  return (diffMs + Duration.millisecondsPerDay - 1) ~/
+      Duration.millisecondsPerDay;
 }
 
 String utcDayKey(DateTime dt) {

@@ -29,6 +29,7 @@ class _HistoryPageState extends State<HistoryPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Financial History', 'Kasaysayan'),
       back: () => Navigator.maybePop(context),
       child: FutureBuilder<List<FinancialHistoryEntry>>(
         future: _historyFuture,
@@ -40,29 +41,22 @@ class _HistoryPageState extends State<HistoryPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      t('Financial History', 'Kasaysayan'),
-                      style: amount,
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('open-cost-corrections'),
-                    onPressed: () async {
-                      final revised = await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute<bool>(
-                          builder: (_) => CostCorrectionPage(widget.workspace),
-                        ),
-                      );
-                      if (revised == true && mounted) _reload();
-                    },
-                    icon: const Icon(Icons.edit_note),
-                    label: Text(t('Fix Costs', 'Puhunan')),
-                  ),
-                ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  key: const ValueKey('open-cost-corrections'),
+                  onPressed: () async {
+                    final revised = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute<bool>(
+                        builder: (_) => CostCorrectionPage(widget.workspace),
+                      ),
+                    );
+                    if (revised == true && mounted) _reload();
+                  },
+                  icon: const Icon(Icons.edit_note),
+                  label: Text(t('Fix Costs', 'Puhunan')),
+                ),
               ),
               gap,
               Expanded(
@@ -73,14 +67,16 @@ class _HistoryPageState extends State<HistoryPage> {
                         ),
                       )
                     : ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 56),
                         itemCount: entries.length,
-                        separatorBuilder: (_, _) => gap,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final e = entries[index];
+                          final c = context.colors;
                           final isEditableSale =
                               e.kind == 'sale' && !e.isVoided;
                           return Material(
-                            color: Colors.white,
+                            color: c.surface,
                             borderRadius: corners,
                             child: InkWell(
                               key: ValueKey('history-entry-${e.sequence}'),
@@ -102,13 +98,11 @@ class _HistoryPageState extends State<HistoryPage> {
                                     }
                                   : null,
                               child: Container(
-                                padding: const EdgeInsets.all(12),
+                                padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
                                   borderRadius: corners,
                                   border: Border.all(
-                                    color: e.isVoided
-                                        ? error
-                                        : const Color(0xffc6ddd5),
+                                    color: e.isVoided ? c.danger : c.border,
                                   ),
                                 ),
                                 child: Row(
@@ -118,11 +112,14 @@ class _HistoryPageState extends State<HistoryPage> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text(e.title, style: strong),
+                                          Text(
+                                            e.title,
+                                            style: context.strongStyle,
+                                          ),
                                           Text(
                                             '${e.businessDate} · ${e.summary}',
-                                            style: const TextStyle(
-                                              color: Color(0xff526b65),
+                                            style: TextStyle(
+                                              color: c.textSecondary,
                                               fontSize: 13,
                                             ),
                                           ),
@@ -133,14 +130,16 @@ class _HistoryPageState extends State<HistoryPage> {
                                     if (e.amount != null)
                                       MoneyText(
                                         pesos(e.amount!),
-                                        style: strong.copyWith(
-                                          color: e.isVoided ? error : teal,
+                                        style: context.strongStyle.copyWith(
+                                          color: e.isVoided
+                                              ? c.danger
+                                              : c.primaryStrong,
                                         ),
                                       ),
                                     if (isEditableSale)
-                                      const Icon(
+                                      Icon(
                                         Icons.chevron_right,
-                                        color: Color(0xff526b65),
+                                        color: c.textSecondary,
                                       ),
                                   ],
                                 ),
@@ -228,7 +227,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                 ),
                 if (err != null) ...[
                   gap,
-                  Text(err!, style: const TextStyle(color: error)),
+                  Text(err!, style: TextStyle(color: context.colors.danger)),
                 ],
               ],
             ),
@@ -247,13 +246,28 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                   });
                   return;
                 }
-                await widget.workspace.voidSale(
-                  VoidSaleInput(
-                    saleOperationId: detail.saleId,
-                    reason: reason!,
-                    notes: notes,
-                  ),
-                );
+                try {
+                  await widget.workspace.voidSale(
+                    VoidSaleInput(
+                      saleOperationId: detail.saleId,
+                      reason: reason!,
+                      notes: notes,
+                    ),
+                  );
+                } on SaleCorrectionConflict catch (conflict) {
+                  setDialogState(() {
+                    err = conflict == SaleCorrectionConflict.hasReturns
+                        ? t(
+                            'Cannot void a sale that already has returned items.',
+                            'Hindi ma-void ang bentang may naibalik nang paninda.',
+                          )
+                        : t(
+                            'This sale can no longer be voided.',
+                            'Hindi na ma-void ang bentang ito.',
+                          );
+                  });
+                  return;
+                }
                 if (dialog.mounted) Navigator.pop(dialog, true);
               },
               child: Text(t('Void Sale', 'I-void')),
@@ -384,6 +398,8 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Sale Details', 'Detalye ng Benta'),
+      showBottomNav: false,
       back: () => Navigator.pop(context, _changed),
       child: FutureBuilder<SaleDetailRecord?>(
         future: _detailFuture,
@@ -415,9 +431,9 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.colors.surface,
                       borderRadius: corners,
-                      border: Border.all(color: const Color(0xffc6ddd5)),
+                      border: Border.all(color: context.colors.border),
                     ),
                     child: Row(
                       children: [
@@ -427,7 +443,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                             children: [
                               Text(
                                 '${line.quantity} × ${line.productName} (${line.unitLabel})',
-                                style: strong,
+                                style: context.strongStyle,
                               ),
                               Text(
                                 '${pesos(line.unitPrice)} · ${t("Returned", "Naibalik")}: ${line.returnedQuantity}',
@@ -568,6 +584,8 @@ class _CostCorrectionPageState extends State<CostCorrectionPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Fix Costs', 'Puhunan'),
+      showBottomNav: false,
       back: _saving ? null : () => Navigator.pop(context, false),
       child: FutureBuilder<List<UnknownCostPartItem>>(
         future: _partsFuture,

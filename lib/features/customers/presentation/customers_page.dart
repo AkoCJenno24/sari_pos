@@ -40,7 +40,27 @@ class _CustomersPageState extends State<CustomersPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Customers & Utang', 'Mga suki at utang'),
+      activeTab: AppTab.customers,
       back: () => Navigator.maybePop(context),
+      trailing: IconButton(
+        key: const ValueKey('add-customer-button'),
+        tooltip: t('Add Customer', 'Magdagdag ng suki'),
+        onPressed: () async {
+          final added = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute<bool>(
+              builder: (_) => AddCustomerPage(widget.workspace),
+            ),
+          );
+          if (added == true && mounted) _reload();
+        },
+        icon: Icon(
+          Icons.person_add_outlined,
+          color: context.colors.primary,
+          size: 25,
+        ),
+      ),
       child: FutureBuilder<List<CustomerAccount>>(
         future: _customersFuture,
         builder: (context, snapshot) {
@@ -59,8 +79,6 @@ class _CustomersPageState extends State<CustomersPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(t('Customers & Utang', 'Mga suki at utang'), style: amount),
-              gap,
               Expanded(
                 child: customers.isEmpty
                     ? Center(
@@ -73,12 +91,15 @@ class _CustomersPageState extends State<CustomersPage> {
                         ),
                       )
                     : ListView.separated(
+                        padding: const EdgeInsets.only(top: 4, bottom: 56),
                         itemCount: customers.length,
-                        separatorBuilder: (_, _) => gap,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final c = customers[index];
+                          final colors = context.colors;
+                          final hasDebt = c.balance > 0;
                           return Material(
-                            color: Colors.white,
+                            color: colors.surface,
                             borderRadius: corners,
                             child: InkWell(
                               key: ValueKey('customer-card-${c.nickname}'),
@@ -98,20 +119,22 @@ class _CustomersPageState extends State<CustomersPage> {
                                 if (mounted) _reload();
                               },
                               child: Container(
-                                padding: const EdgeInsets.all(12),
+                                padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
                                   borderRadius: corners,
-                                  border: Border.all(
-                                    color: const Color(0xffc6ddd5),
-                                  ),
+                                  border: Border.all(color: colors.border),
                                 ),
                                 child: Row(
                                   children: [
-                                    const CircleAvatar(
-                                      backgroundColor: mint,
+                                    CircleAvatar(
+                                      backgroundColor: hasDebt
+                                          ? colors.warningSoft
+                                          : colors.primarySoft,
                                       child: Icon(
                                         Icons.person_outline,
-                                        color: teal,
+                                        color: hasDebt
+                                            ? colors.warning
+                                            : colors.primary,
                                       ),
                                     ),
                                     const SizedBox(width: 12),
@@ -120,11 +143,16 @@ class _CustomersPageState extends State<CustomersPage> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text(c.nickname, style: strong),
+                                          Text(
+                                            c.nickname,
+                                            style: context.strongStyle,
+                                          ),
                                           MoneyText(
                                             pesos(c.balance),
-                                            style: const TextStyle(
-                                              color: teal,
+                                            style: TextStyle(
+                                              color: hasDebt
+                                                  ? colors.warning
+                                                  : colors.primaryStrong,
                                               fontSize: 16,
                                               fontWeight: FontWeight.bold,
                                             ),
@@ -132,8 +160,8 @@ class _CustomersPageState extends State<CustomersPage> {
                                           if (c.creditLimit != null)
                                             Text(
                                               '${t("Limit", "Limit")}: ${pesos(c.creditLimit!)}',
-                                              style: const TextStyle(
-                                                color: Color(0xff526b65),
+                                              style: TextStyle(
+                                                color: colors.textSecondary,
                                                 fontSize: 13,
                                               ),
                                             ),
@@ -141,9 +169,9 @@ class _CustomersPageState extends State<CustomersPage> {
                                         ],
                                       ),
                                     ),
-                                    const Icon(
+                                    Icon(
                                       Icons.chevron_right,
-                                      color: Color(0xff526b65),
+                                      color: colors.textSecondary,
                                     ),
                                   ],
                                 ),
@@ -152,21 +180,6 @@ class _CustomersPageState extends State<CustomersPage> {
                           );
                         },
                       ),
-              ),
-              gap,
-              FilledButton.icon(
-                key: const ValueKey('add-customer-button'),
-                onPressed: () async {
-                  final added = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute<bool>(
-                      builder: (_) => AddCustomerPage(widget.workspace),
-                    ),
-                  );
-                  if (added == true && mounted) _reload();
-                },
-                icon: const Icon(Icons.person_add_outlined),
-                label: Text(t('Add Customer', 'Magdagdag ng suki')),
               ),
             ],
           );
@@ -262,6 +275,9 @@ class _AddCustomerPageState extends State<AddCustomerPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Add Customer', 'Magdagdag ng suki'),
+      activeTab: AppTab.customers,
+      showBottomNav: false,
       back: _saving ? null : () => Navigator.maybePop(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -269,8 +285,6 @@ class _AddCustomerPageState extends State<AddCustomerPage> {
           Expanded(
             child: ListView(
               children: [
-                Text(t('Add Customer', 'Magdagdag ng suki'), style: amount),
-                gap,
                 Text(
                   t(
                     'Only a nickname is required. All other details are optional.',
@@ -281,14 +295,14 @@ class _AddCustomerPageState extends State<AddCustomerPage> {
                 if (_error != null) ...[
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: Color(0xffffede7),
+                    decoration: BoxDecoration(
+                      color: context.colors.dangerSoft,
                       borderRadius: corners,
                     ),
                     child: Text(
                       _error!,
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -527,13 +541,13 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                     gap,
                     Container(
                       padding: const EdgeInsets.all(8),
-                      decoration: const BoxDecoration(
-                        color: mint,
+                      decoration: BoxDecoration(
+                        color: context.colors.primarySoft,
                         borderRadius: corners,
                       ),
                       child: Text(
                         '${t("Applied", "Ibabawas")}: ${pesos(preview.applied)} · ${t("Change", "Sukli")}: ${pesos(preview.changeGiven)}',
-                        style: strong,
+                        style: context.strongStyle,
                       ),
                     ),
                   ],
@@ -918,26 +932,37 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: _customer.nickname,
+      activeTab: AppTab.customers,
+      showBottomNav: false,
       back: _saving ? null : () => Navigator.maybePop(context),
       child: ListView(
         children: [
-          Text(_customer.nickname, style: amount),
-          gap,
           Container(
             padding: const EdgeInsets.all(14),
-            decoration: const BoxDecoration(color: mint, borderRadius: corners),
+            decoration: BoxDecoration(
+              color: _customer.balance > 0
+                  ? context.colors.warningSoft
+                  : context.colors.primarySoft,
+              borderRadius: corners,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(t('Current utang balance', 'Kasalukuyang utang')),
                 MoneyText(
                   pesos(_customer.balance),
-                  style: amount.copyWith(fontSize: 32, color: teal),
+                  style: context.amountStyle.copyWith(
+                    fontSize: 32,
+                    color: _customer.balance > 0
+                        ? context.colors.warning
+                        : context.colors.primaryStrong,
+                  ),
                 ),
                 if (_customer.creditLimit != null)
                   Text(
                     '${t("Credit limit", "Limit ng utang")}: ${pesos(_customer.creditLimit!)}',
-                    style: strong,
+                    style: context.strongStyle,
                   ),
                 if (_customer.mobile != null) Text(_customer.mobile!),
                 if (_customer.address != null) Text(_customer.address!),
@@ -958,16 +983,16 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.colors.surface,
               borderRadius: corners,
-              border: Border.all(color: const Color(0xffc6ddd5)),
+              border: Border.all(color: context.colors.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   t('Record utang entry', 'Magdagdag ng utang'),
-                  style: strong,
+                  style: context.strongStyle,
                 ),
                 gap,
                 Wrap(
@@ -1116,9 +1141,9 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: context.colors.surface,
                           borderRadius: corners,
-                          border: Border.all(color: const Color(0xffc6ddd5)),
+                          border: Border.all(color: context.colors.border),
                         ),
                         child: Row(
                           children: [
@@ -1128,12 +1153,12 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                                 children: [
                                   Text(
                                     '#${item.sequence} · ${_activityTitle(t, item)}',
-                                    style: strong,
+                                    style: context.strongStyle,
                                   ),
                                   Text(
                                     item.businessDate,
-                                    style: const TextStyle(
-                                      color: Color(0xff526b65),
+                                    style: TextStyle(
+                                      color: context.colors.textSecondary,
                                       fontSize: 12,
                                     ),
                                   ),
@@ -1147,8 +1172,8 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                                   if (item.isReversed)
                                     Text(
                                       t('Reversed', 'Na-reverse na'),
-                                      style: const TextStyle(
-                                        color: error,
+                                      style: TextStyle(
+                                        color: context.colors.danger,
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -1161,8 +1186,10 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                               children: [
                                 MoneyText(
                                   signedPesos(item.amountDelta),
-                                  style: strong.copyWith(
-                                    color: item.amountDelta > 0 ? error : teal,
+                                  style: context.strongStyle.copyWith(
+                                    color: item.amountDelta > 0
+                                        ? context.colors.warning
+                                        : context.colors.primaryStrong,
                                   ),
                                 ),
                                 if (item.isReversibleRepayment)

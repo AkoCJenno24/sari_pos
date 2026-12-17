@@ -1,4 +1,4 @@
-package com.example.sari_pos
+package ph.saripos.app
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 

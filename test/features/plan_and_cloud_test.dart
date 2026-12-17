@@ -110,4 +110,127 @@ void main() {
     expect(day30.effectiveTier, PlanTier.free);
     expect(day30.canRestoreOlderBackups, isFalse);
   });
+
+  test(
+    'PlanEntitlement countdown helpers and indicative pricing in centavos',
+    () {
+      expect(kPremiumMonthlyPriceCentavos, 9900);
+
+      final day0 = DateTime.utc(2026, 12, 15, 8);
+      final trial = const PlanRecord().completeSetup(day0);
+
+      final atStart = evaluatePlanEntitlement(
+        record: trial,
+        now: day0,
+        isOnline: true,
+      );
+      expect(atStart.remainingDays(day0), 60);
+      expect(atStart.graceRemainingDays(day0), 0);
+
+      // 1 hour before trial ends still rounds up to 1 day left.
+      final nearEnd = day0.add(const Duration(days: 59, hours: 23));
+      final eNearEnd = evaluatePlanEntitlement(
+        record: trial,
+        now: nearEnd,
+        isOnline: false,
+      );
+      expect(eNearEnd.remainingDays(nearEnd), 1);
+
+      // Offline grace countdown (day 2 of 7-day grace -> 5 days left).
+      final graceDay2 = day0.add(const Duration(days: 62));
+      final eGrace = evaluatePlanEntitlement(
+        record: trial,
+        now: graceDay2,
+        isOnline: false,
+      );
+      expect(eGrace.inOfflineGrace, isTrue);
+      expect(eGrace.remainingDays(graceDay2), 0);
+      expect(eGrace.graceRemainingDays(graceDay2), 5);
+
+      // Monotonic watermark prevents clock rollback from inflating countdown.
+      final watermarked = trial.copyWith(
+        offlineClockWatermark: day0
+            .add(const Duration(days: 50))
+            .millisecondsSinceEpoch,
+      );
+      final eRolledBack = evaluatePlanEntitlement(
+        record: watermarked,
+        now: day0.add(const Duration(days: 5)),
+        isOnline: false,
+      );
+      expect(eRolledBack.remainingDays(day0.add(const Duration(days: 5))), 10);
+
+      // Paid expiry 30-day backup transition countdown.
+      final paidEnd = day0.add(const Duration(days: 90));
+      final paid = trial.withPaidExpiry(paidEnd, verifiedAt: day0);
+      final postPaidDay10 = paidEnd.add(const Duration(days: 10));
+      final eTransition = evaluatePlanEntitlement(
+        record: paid,
+        now: postPaidDay10,
+        isOnline: true,
+      );
+      expect(eTransition.canRestoreOlderBackups, isTrue);
+      expect(eTransition.backupTransitionRemainingDays(postPaidDay10), 20);
+    },
+  );
+
+  test('PlanEntitlement countdown helpers and indicative pricing in centavos', () {
+    expect(kPremiumMonthlyPriceCentavos, 9900);
+
+    final day0 = DateTime.utc(2026, 12, 15, 8);
+    final trial = const PlanRecord().completeSetup(day0);
+
+    final atStart = evaluatePlanEntitlement(
+      record: trial,
+      now: day0,
+      isOnline: true,
+    );
+    expect(atStart.remainingDays(day0), 60);
+    expect(atStart.graceRemainingDays(day0), 0);
+
+    // 1 hour before trial ends still rounds up to 1 day left.
+    final nearEnd = day0.add(const Duration(days: 59, hours: 23));
+    final eNearEnd = evaluatePlanEntitlement(
+      record: trial,
+      now: nearEnd,
+      isOnline: false,
+    );
+    expect(eNearEnd.remainingDays(nearEnd), 1);
+
+    // Offline grace countdown (day 2 of 7-day grace -> 5 days left).
+    final graceDay2 = day0.add(const Duration(days: 62));
+    final eGrace = evaluatePlanEntitlement(
+      record: trial,
+      now: graceDay2,
+      isOnline: false,
+    );
+    expect(eGrace.inOfflineGrace, isTrue);
+    expect(eGrace.remainingDays(graceDay2), 0);
+    expect(eGrace.graceRemainingDays(graceDay2), 5);
+
+    // Monotonic watermark prevents clock rollback from inflating countdown.
+    final watermarked = trial.copyWith(
+      offlineClockWatermark: day0
+          .add(const Duration(days: 50))
+          .millisecondsSinceEpoch,
+    );
+    final eRolledBack = evaluatePlanEntitlement(
+      record: watermarked,
+      now: day0.add(const Duration(days: 5)),
+      isOnline: false,
+    );
+    expect(eRolledBack.remainingDays(day0.add(const Duration(days: 5))), 10);
+
+    // Paid expiry 30-day backup transition countdown.
+    final paidEnd = day0.add(const Duration(days: 90));
+    final paid = trial.withPaidExpiry(paidEnd, verifiedAt: day0);
+    final postPaidDay10 = paidEnd.add(const Duration(days: 10));
+    final eTransition = evaluatePlanEntitlement(
+      record: paid,
+      now: postPaidDay10,
+      isOnline: true,
+    );
+    expect(eTransition.canRestoreOlderBackups, isTrue);
+    expect(eTransition.backupTransitionRemainingDays(postPaidDay10), 20);
+  });
 }

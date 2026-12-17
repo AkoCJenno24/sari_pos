@@ -209,6 +209,7 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Cash Drawer & Owner', 'Cash at May-ari'),
       back: _saving ? null : () => Navigator.maybePop(context),
       child: FutureBuilder(
         future: _dataFuture,
@@ -236,13 +237,12 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
           final moves = snapshot.data!.moves;
 
           return ListView(
+            padding: const EdgeInsets.only(top: 4, bottom: 56),
             children: [
-              Text(t('Cash Drawer & Owner', 'Cash at May-ari'), style: amount),
-              gap,
               Container(
                 padding: const EdgeInsets.all(14),
-                decoration: const BoxDecoration(
-                  color: mint,
+                decoration: BoxDecoration(
+                  color: context.colors.primarySoft,
                   borderRadius: corners,
                 ),
                 child: Column(
@@ -252,13 +252,16 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                       summary.hasOpeningCash
                           ? t('Expected drawer cash', 'Inaasahang cash')
                           : t('Net cash movement', 'Galaw ng cash'),
-                      style: strong,
+                      style: context.strongStyle,
                     ),
                     MoneyText(
                       summary.hasOpeningCash
                           ? pesos(summary.expectedCash!)
                           : signedPesos(summary.cashMovement),
-                      style: amount.copyWith(fontSize: 32, color: teal),
+                      style: context.amountStyle.copyWith(
+                        fontSize: 32,
+                        color: context.colors.primaryStrong,
+                      ),
                     ),
                     if (!summary.hasOpeningCash)
                       Text(
@@ -275,7 +278,7 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                       const Divider(),
                       Text(
                         '${t("Actual closing count", "Aktwal na bilang")}: ${pesos(summary.closingCash!)}',
-                        style: strong,
+                        style: context.strongStyle,
                       ),
                       if (summary.closingVariance != null)
                         Text(
@@ -283,7 +286,9 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                               ? t('Exact match', 'Eksakto')
                               : '${t("Difference", "Pagkakaiba")}: ${signedPesos(summary.closingVariance!)}',
                           style: TextStyle(
-                            color: summary.closingVariance == 0 ? teal : error,
+                            color: summary.closingVariance == 0
+                                ? context.colors.primaryStrong
+                                : context.colors.danger,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -293,11 +298,11 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
               ),
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.colors.surface,
                   borderRadius: corners,
-                  border: Border.all(color: const Color(0xffc6ddd5)),
+                  border: Border.all(color: context.colors.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -307,7 +312,7 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                         'Opening & closing count (optional)',
                         'Bilang ng drawer',
                       ),
-                      style: strong,
+                      style: context.strongStyle,
                     ),
                     gap,
                     Row(
@@ -367,8 +372,8 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                       gap,
                       Text(
                         _drawerError!,
-                        style: const TextStyle(
-                          color: error,
+                        style: TextStyle(
+                          color: context.colors.danger,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -378,26 +383,26 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
               ),
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.colors.surface,
                   borderRadius: corners,
-                  border: Border.all(color: const Color(0xffc6ddd5)),
+                  border: Border.all(color: context.colors.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
                       t('Owner movements', 'Galaw ng may-ari'),
-                      style: strong,
+                      style: context.strongStyle,
                     ),
                     Text(
                       t(
                         'Separate from sales and profit. Personal stock use is valued at cost.',
                         'Hiwalay sa benta at tubo. Ang gamit sa bahay ay nakabase sa puhunan.',
                       ),
-                      style: const TextStyle(
-                        color: Color(0xff526b65),
+                      style: TextStyle(
+                        color: context.colors.textSecondary,
                         fontSize: 12,
                       ),
                     ),
@@ -518,9 +523,9 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: context.colors.surface,
                         borderRadius: corners,
-                        border: Border.all(color: const Color(0xffc6ddd5)),
+                        border: Border.all(color: context.colors.border),
                       ),
                       child: Row(
                         children: [
@@ -530,7 +535,7 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                               children: [
                                 Text(
                                   '#${m.sequence} · ${_moveLabel(t, m.kind)}',
-                                  style: strong,
+                                  style: context.strongStyle,
                                 ),
                                 if (m.productName != null)
                                   Text('${m.piecesRemoved} × ${m.productName}'),

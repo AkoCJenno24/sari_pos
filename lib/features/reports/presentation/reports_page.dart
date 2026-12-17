@@ -34,8 +34,14 @@ class _ReportsPageState extends State<ReportsPage> {
   late Future<StoreReport> _reportFuture = _load();
   bool _exporting = false;
 
-  Future<StoreReport> _load() =>
-      widget.workspace.buildReport(_range, isPremium: widget.isPremium);
+  Future<StoreReport> _load() async {
+    var premium = widget.isPremium;
+    if (!premium) {
+      final ent = await widget.workspace.getPlanEntitlement();
+      premium = ent.isPremium;
+    }
+    return widget.workspace.buildReport(_range, isPremium: premium);
+  }
 
   void _selectPreset(ReportPreset preset) {
     setState(() {
@@ -122,6 +128,7 @@ class _ReportsPageState extends State<ReportsPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Reports', 'Mga ulat'),
       back: () => Navigator.maybePop(context),
       child: FutureBuilder<StoreReport>(
         future: _reportFuture,
@@ -142,8 +149,6 @@ class _ReportsPageState extends State<ReportsPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(t('Reports', 'Mga ulat'), style: amount),
-              const SizedBox(height: 6),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -165,8 +170,8 @@ class _ReportsPageState extends State<ReportsPage> {
               const SizedBox(height: 4),
               Text(
                 '${r.range.effectiveStart} → ${r.range.effectiveEnd}',
-                style: const TextStyle(
-                  color: Color(0xff526b65),
+                style: TextStyle(
+                  color: context.colors.textSecondary,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -175,8 +180,8 @@ class _ReportsPageState extends State<ReportsPage> {
                 Container(
                   key: const ValueKey('free-cutoff-banner'),
                   padding: const EdgeInsets.all(8),
-                  decoration: const BoxDecoration(
-                    color: Color(0xffffede7),
+                  decoration: BoxDecoration(
+                    color: context.colors.warningSoft,
                     borderRadius: corners,
                   ),
                   child: Text(
@@ -184,13 +189,17 @@ class _ReportsPageState extends State<ReportsPage> {
                       'Free plan reports include ${r.range.cutoffDate} onwards.',
                       'Hanggang ${r.range.cutoffDate} pataas lang sa free plan.',
                     ),
-                    style: const TextStyle(color: error, fontSize: 13),
+                    style: TextStyle(
+                      color: context.colors.warning,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
               ],
               gap,
               Expanded(
                 child: ListView(
+                  padding: const EdgeInsets.only(bottom: 56),
                   children: [
                     _ReportCard(
                       title: t(
@@ -226,8 +235,8 @@ class _ReportsPageState extends State<ReportsPage> {
                               key: const ValueKey(
                                 'report-missing-cost-warning',
                               ),
-                              style: const TextStyle(
-                                color: error,
+                              style: TextStyle(
+                                color: context.colors.warning,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -438,22 +447,28 @@ class _ReportCard extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: corners,
-      border: Border.all(color: const Color(0xffc6ddd5)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: strong.copyWith(color: teal)),
-        const SizedBox(height: 6),
-        ...children,
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: corners,
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: context.strongStyle.copyWith(color: c.primaryStrong),
+          ),
+          const SizedBox(height: 6),
+          ...children,
+        ],
+      ),
+    );
+  }
 }
 
 class _RowLine extends StatelessWidget {

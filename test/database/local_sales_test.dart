@@ -3695,4 +3695,39 @@ void main() {
     final freeManual = await store.backupNow(gateway);
     expect(freeManual.backupKind, BackupKind.freeLatest);
   });
+
+  test('Production seed starts with empty catalog and deleteAccount clears cloud & local binding', () async {
+    final prodDb = StoreDatabase(NativeDatabase.memory(), seedDemoData: false);
+    final prodStore = LocalSales(prodDb);
+    addTearDown(prodStore.close);
+
+    expect(await prodStore.listProducts(), isEmpty);
+
+    final gateway = SimulatedCloudGateway(online: true);
+    await prodStore.registerOnlineAccount(
+      gateway: gateway,
+      email: 'prod@saripos.ph',
+      storeName: 'Tindahan ni Juan',
+      ownerName: 'Juan',
+      password: 'password123',
+    );
+    await prodStore.backupNow(gateway);
+
+    // Offline account deletion must fail closed.
+    gateway.online = false;
+    await expectLater(
+      prodStore.deleteAccount(gateway: gateway),
+      throwsA(BackupConflict.offlineUnavailable),
+    );
+    expect(await prodStore.getAccountBinding(), isNotNull);
+
+    // Online account deletion clears cloud and local binding.
+    gateway.online = true;
+    await prodStore.deleteAccount(gateway: gateway);
+    expect(await prodStore.getAccountBinding(), isNull);
+    await expectLater(
+      gateway.signInOnline(email: 'prod@saripos.ph', password: 'password123'),
+      throwsA(BackupConflict.unauthorizedAccount),
+    );
+  });
 }

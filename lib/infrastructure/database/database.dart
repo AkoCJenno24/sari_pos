@@ -16,7 +16,11 @@ String manilaDay(DateTime utc) => utc
 
 @DriftDatabase(include: {'schema.drift'})
 class StoreDatabase extends _$StoreDatabase {
-  StoreDatabase(super.e);
+  StoreDatabase(super.e, {this.seedDemoData = true});
+
+  /// When `false` (used by production native installs), fresh databases start
+  /// with an empty product catalog instead of fictional Coffee/Soap fixtures.
+  final bool seedDemoData;
   @override
   int get schemaVersion => 11;
   @override
@@ -645,6 +649,7 @@ CREATE TABLE cost_revisions (
       "INSERT INTO operations (id, store_id, seq, kind, recorded_at, business_date, request_digest) VALUES (?,?,1,'opening',?,?,'fixture-v1')",
       [opening, storeId, now.millisecondsSinceEpoch, manilaDay(now)],
     );
+    if (!seedDemoData) return;
     for (final item in catalog) {
       final product = ids.v4();
       final iconKey = item.name.toLowerCase();

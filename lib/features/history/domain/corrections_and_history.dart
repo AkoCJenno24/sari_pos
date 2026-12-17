@@ -1,6 +1,7 @@
 enum SaleCorrectionConflict {
   notASale,
   alreadyVoided,
+  hasReturns,
   exceedsReturnableQuantity,
   emptyReturn,
 }

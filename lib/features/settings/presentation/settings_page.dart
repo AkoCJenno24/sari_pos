@@ -7,8 +7,10 @@ import '../../cloud/application/cloud_gateway.dart';
 import '../../cloud/domain/backup_and_account.dart';
 import '../../cloud/domain/plan_entitlements.dart';
 import '../../cloud/presentation/cloud_backup_page.dart';
+import '../../cloud/presentation/subscription_plan_page.dart';
 import '../../security/domain/owner_lock.dart';
 import '../../security/presentation/owner_lock_page.dart';
+import 'user_profile_page.dart';
 
 /// Tailored app settings screen grouping Store & Cloud, Security, Preferences,
 /// and About info for Philippine sari-sari store owners.
@@ -59,17 +61,21 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _planSummary(PlanEntitlement? ent, String Function(String, String) t) {
     if (ent == null) return t('Not registered', 'Hindi pa nakarehistro');
+    final now = DateTime.now();
     return switch (ent.status) {
       PlanStatus.setupIncomplete => t('Setup incomplete', 'Hindi pa tapos'),
       PlanStatus.trialActive => t(
-        '60-day trial active',
-        'Aktibong 60-araw trial',
+        '60-day trial · ${ent.remainingDays(now)}d left',
+        '60-araw trial · ${ent.remainingDays(now)} araw pa',
       ),
       PlanStatus.trialGrace || PlanStatus.paidGrace => t(
-        'Offline grace active',
-        'Aktibong offline grace',
+        'Offline grace · ${ent.graceRemainingDays(now)}d left',
+        'Offline grace · ${ent.graceRemainingDays(now)} araw pa',
       ),
-      PlanStatus.paidActive => t('Premium active', 'Aktibong Premium'),
+      PlanStatus.paidActive => t(
+        'Premium active · ${ent.remainingDays(now)}d left',
+        'Aktibong Premium · ${ent.remainingDays(now)} araw pa',
+      ),
       PlanStatus.trialExpired ||
       PlanStatus.paidExpired => t('Free plan', 'Free plan'),
     };
@@ -91,36 +97,20 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       return;
     }
-    var draftOwner = _account!.ownerName;
     var draftName = _account!.storeName;
-    final saved = await showDialog<({String owner, String store})>(
+    final saved = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(t('Store Profile', 'Profile ng Tindahan')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              key: const ValueKey('settings-owner-name-input'),
-              initialValue: draftOwner,
-              onChanged: (v) => draftOwner = v,
-              decoration: InputDecoration(
-                labelText: t('Your Name', 'Iyong Pangalan'),
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              key: const ValueKey('settings-store-name-input'),
-              initialValue: draftName,
-              autofocus: true,
-              onChanged: (v) => draftName = v,
-              decoration: InputDecoration(
-                labelText: t('Store Name', 'Pangalan ng Tindahan'),
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          ],
+        content: TextFormField(
+          key: const ValueKey('settings-store-name-input'),
+          initialValue: draftName,
+          autofocus: true,
+          onChanged: (v) => draftName = v,
+          decoration: InputDecoration(
+            labelText: t('Store Name', 'Pangalan ng Tindahan'),
+            border: const OutlineInputBorder(),
+          ),
         ),
         actions: [
           TextButton(
@@ -129,28 +119,21 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           FilledButton(
             key: const ValueKey('settings-store-name-save'),
-            onPressed: () => Navigator.pop(dialog, (
-              owner: draftOwner.trim(),
-              store: draftName.trim(),
-            )),
+            onPressed: () => Navigator.pop(dialog, draftName.trim()),
             child: Text(t('Save', 'I-save')),
           ),
         ],
       ),
     );
-    if (saved == null || saved.store.isEmpty || !mounted) return;
+    if (saved == null || saved.isEmpty || !mounted) return;
     try {
       await widget.workspace.updateStoreProfile(
-        storeName: saved.store,
-        ownerName: saved.owner,
+        storeName: saved,
         gateway: widget.gateway,
       );
     } catch (_) {
       // Offline fallback: update local store profile without blocking.
-      await widget.workspace.updateStoreProfile(
-        storeName: saved.store,
-        ownerName: saved.owner,
-      );
+      await widget.workspace.updateStoreProfile(storeName: saved);
     }
     if (!mounted) return;
     await _load();
@@ -163,79 +146,126 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> _signOut() async {
+  void _showLegalDialog({required String title, required String body}) {
     final t = Language.of(context);
-    final navigator = Navigator.of(context);
-    final recovery = await widget.workspace.getRecoveryState();
-    if (!mounted) return;
-    final warning = recovery.hasPendingChanges
-        ? t(
-            'You have ${recovery.pendingCount} change(s) not yet backed up to the cloud. Are you sure you want to log out?',
-            'May ${recovery.pendingCount} pagbabago na hindi pa naka-backup. Sigurado ka bang mag-log out?',
-          )
-        : t(
-            'Log out of this store account? You can log back in anytime.',
-            'Mag-log out sa account na ito? Maaari kang mag-log in muli anumang oras.',
-          );
-    final confirmed = await showDialog<bool>(
+    showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(t('Log Out?', 'Mag-log Out?')),
-        content: Text(warning),
+        title: Text(title),
+        content: SingleChildScrollView(child: Text(body)),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(t('Cancel', 'Kanselahin')),
-          ),
           FilledButton(
-            key: const ValueKey('confirm-logout-button'),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(t('Log Out', 'Mag-log Out')),
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(t('Close', 'Isara')),
           ),
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-    await widget.workspace.signOutAccount(gateway: widget.gateway);
-    if (!mounted) return;
-    navigator.pop();
-    widget.onSignedOut?.call();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
+    final c = context.colors;
+    final themeMode = AppThemeMode.maybeOf(context);
     return DemoPage(
+      title: t('Settings', 'Mga Setting'),
+      activeTab: AppTab.settings,
       back: () => Navigator.maybePop(context),
       child: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.only(top: 8, bottom: 20),
+              padding: const EdgeInsets.only(top: 8, bottom: 60),
               children: [
-                Text(t('Settings', 'Mga Setting'), style: amount),
-                const SizedBox(height: 12),
-
-                // Section 1: Store Settings
-                _SectionHeader(t('STORE SETTINGS', 'MGA SETTING NG TINDAHAN')),
+                // Section 1: Account & Profile
+                _SectionHeader(t('ACCOUNT & PROFILE', 'ACCOUNT AT PROFILE')),
                 _SettingsCard(
                   children: [
                     ListTile(
-                      key: const ValueKey('settings-store-profile'),
-                      leading: const Icon(
-                        Icons.storefront_outlined,
-                        color: teal,
-                      ),
+                      key: const ValueKey('settings-user-profile'),
+                      leading: Icon(Icons.person_outline, color: c.primary),
                       title: Text(
-                        t('Store Profile', 'Profile ng Tindahan'),
-                        style: strong.copyWith(fontSize: 16),
+                        t('User Profile', 'Profile ng May-ari'),
+                        style: context.strongStyle.copyWith(fontSize: 16),
                       ),
                       subtitle: Text(
                         _account != null
                             ? [
                                 if (_account!.ownerName.isNotEmpty)
                                   _account!.ownerName,
-                                _account!.storeName,
+                                _account!.email,
                               ].join(' · ')
+                            : t('Not signed in yet', 'Hindi pa naka-sign in'),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => UserProfilePage(
+                              widget.workspace,
+                              gateway: widget.gateway,
+                              onSignedOut: widget.onSignedOut,
+                            ),
+                          ),
+                        );
+                        if (mounted) _load();
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const ValueKey('settings-subscription-plan'),
+                      leading: Icon(
+                        Icons.workspace_premium_outlined,
+                        color: c.primary,
+                      ),
+                      title: Text(
+                        t('Subscription & Plan', 'Subscription at Plano'),
+                        style: context.strongStyle.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        _account != null
+                            ? _planSummary(_entitlement, t.call)
+                            : t(
+                                'Free plan & 60-day trial details',
+                                'Detalye ng Free plan at 60-araw trial',
+                              ),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => SubscriptionPlanPage(
+                              widget.workspace,
+                              gateway: widget.gateway,
+                            ),
+                          ),
+                        );
+                        if (mounted) _load();
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // Section 2: Store & Cloud
+                _SectionHeader(t('STORE & CLOUD', 'TINDAHAN AT CLOUD')),
+                _SettingsCard(
+                  children: [
+                    ListTile(
+                      key: const ValueKey('settings-store-profile'),
+                      leading: Icon(
+                        Icons.storefront_outlined,
+                        color: c.primary,
+                      ),
+                      title: Text(
+                        t('Store Profile', 'Profile ng Tindahan'),
+                        style: context.strongStyle.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        _account != null
+                            ? _account!.storeName
                             : t(
                                 'Not set yet · register account below',
                                 'Hindi pa nakatakda · magrehistro sa ibaba',
@@ -247,20 +277,20 @@ class _SettingsPageState extends State<SettingsPage> {
                     const Divider(height: 1),
                     ListTile(
                       key: const ValueKey('shortcut-backup'),
-                      leading: const Icon(
+                      leading: Icon(
                         Icons.cloud_done_outlined,
-                        color: teal,
+                        color: c.primary,
                       ),
                       title: Text(
-                        t(
-                          'Account, Plan & Cloud Backup',
-                          'Account at Cloud Backup',
-                        ),
-                        style: strong.copyWith(fontSize: 16),
+                        t('Cloud Backup & Restore', 'Cloud Backup at Restore'),
+                        style: context.strongStyle.copyWith(fontSize: 16),
                       ),
                       subtitle: Text(
                         _account != null
-                            ? _planSummary(_entitlement, t.call)
+                            ? t(
+                                'Back up or restore your store data',
+                                'I-backup o i-restore ang datos ng tindahan',
+                              )
                             : t(
                                 'Register once online to enable backup & restore',
                                 'Magrehistro online para sa backup at restore',
@@ -290,13 +320,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   children: [
                     ListTile(
                       key: const ValueKey('shortcut-lock'),
-                      leading: const Icon(Icons.lock_outline, color: teal),
+                      leading: Icon(Icons.lock_outline, color: c.primary),
                       title: Text(
                         t(
                           'Owner Lock (PIN & Biometrics)',
                           'Owner Lock (PIN at Biometrics)',
                         ),
-                        style: strong.copyWith(fontSize: 16),
+                        style: context.strongStyle.copyWith(fontSize: 16),
                       ),
                       subtitle: Text(
                         _lockConfig.enabled
@@ -340,11 +370,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       const Divider(height: 1),
                       ListTile(
                         key: const ValueKey('settings-lock-now'),
-                        leading: const Icon(Icons.phonelink_lock, color: error),
+                        leading: Icon(Icons.phonelink_lock, color: c.danger),
                         title: Text(
                           t('Lock App Now', 'I-lock ang App Ngayon'),
-                          style: const TextStyle(
-                            color: error,
+                          style: TextStyle(
+                            color: c.danger,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -364,10 +394,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   children: [
                     SwitchListTile(
                       key: const ValueKey('settings-language-toggle'),
-                      secondary: const Icon(Icons.translate, color: teal),
+                      secondary: Icon(Icons.translate, color: c.primary),
                       title: Text(
                         t('Filipino language', 'Wikang Filipino'),
-                        style: strong.copyWith(fontSize: 16),
+                        style: context.strongStyle.copyWith(fontSize: 16),
                       ),
                       subtitle: Text(
                         t.filipino
@@ -377,6 +407,35 @@ class _SettingsPageState extends State<SettingsPage> {
                       value: t.filipino,
                       onChanged: (_) => t.toggle(),
                     ),
+                    if (themeMode != null) ...[
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        key: const ValueKey('settings-dark-mode-toggle'),
+                        secondary: Icon(
+                          themeMode.darkMode
+                              ? Icons.dark_mode_outlined
+                              : Icons.light_mode_outlined,
+                          color: c.primary,
+                        ),
+                        title: Text(
+                          t('Dark mode', 'Dark mode'),
+                          style: context.strongStyle.copyWith(fontSize: 16),
+                        ),
+                        subtitle: Text(
+                          themeMode.darkMode
+                              ? t(
+                                  'Night shift theme active',
+                                  'Naka-on ang tema sa gabi',
+                                )
+                              : t(
+                                  'Daylight glare theme active',
+                                  'Naka-on ang tema sa araw',
+                                ),
+                        ),
+                        value: themeMode.darkMode,
+                        onChanged: (_) => themeMode.toggle(),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -386,13 +445,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 _SettingsCard(
                   children: [
                     ListTile(
-                      leading: const Icon(
+                      leading: Icon(
                         Icons.storefront_outlined,
-                        color: teal,
+                        color: c.primary,
                       ),
                       title: Text(
                         'Sari POS',
-                        style: strong.copyWith(fontSize: 16),
+                        style: context.strongStyle.copyWith(fontSize: 16),
                       ),
                       subtitle: Text(
                         t(
@@ -400,29 +459,62 @@ class _SettingsPageState extends State<SettingsPage> {
                           'Offline-first na POS · Lokal na SQLite + Supabase Cloud Backup',
                         ),
                       ),
-                      trailing: const Text(
+                      trailing: Text(
                         'v1.0.0',
                         style: TextStyle(
-                          color: Color(0xff526b65),
+                          color: c.textSecondary,
                           fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const ValueKey('settings-privacy-policy'),
+                      leading: Icon(
+                        Icons.privacy_tip_outlined,
+                        color: c.primary,
+                      ),
+                      title: Text(
+                        t('Privacy Policy', 'Privacy Policy'),
+                        style: context.strongStyle.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        t(
+                          'How Sari POS handles your store data (RA 10173)',
+                          'Paano pinoprotektahan ang datos ng iyong tindahan',
+                        ),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _showLegalDialog(
+                        title: t('Privacy Policy', 'Privacy Policy'),
+                        body: t(
+                          'Sari POS stores daily sales, inventory, and utang records locally on your device. If you register an account, your email, store name, and encrypted-in-transit backups are stored privately in Supabase (ap-southeast-1) protected by Row-Level Security.\n\nCamera access is used only on-device for barcode scanning. Biometrics stay strictly on your device. We never sell your data or run ad trackers.\n\nYou can permanently delete your cloud account and backups anytime in Settings > User Profile > Delete Account.',
+                          'Iniimbak ng Sari POS ang iyong mga benta, imbentaryo, at utang nang lokal sa iyong telepono. Kapag nagrehistro ka, ang iyong email, pangalan ng tindahan, at mga cloud backup ay nakatago nang pribado sa Supabase (ap-southeast-1).\n\nAng camera ay para lamang sa barcode scan at hindi nagse-save ng larawan. Maaari mong burahin nang permanente ang iyong account anumang oras sa Settings > Profile ng May-ari > Burahin ang Account.',
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const ValueKey('settings-terms-of-service'),
+                      leading: Icon(
+                        Icons.description_outlined,
+                        color: c.primary,
+                      ),
+                      title: Text(
+                        t('Terms of Service', 'Terms of Service'),
+                        style: context.strongStyle.copyWith(fontSize: 16),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _showLegalDialog(
+                        title: t('Terms of Service', 'Terms of Service'),
+                        body: t(
+                          'You are responsible for the accuracy of your prices, stock counts, utang records, and verifying GCash/Maya transfers directly in your wallet app before confirming sales.\n\nNew registered stores receive a one-time 60-day trial upon completing setup, after which offline selling and latest manual cloud backup remain available on the Free Plan.',
+                          'Ikaw ang may pananagutan sa katumpakan ng presyo, imbentaryo, tala ng utang, at pag-verify ng GCash/Maya transfers bago kumpirmahin ang benta.\n\nMay isang beses na 60-araw na trial ang bagong tindahan, at magpapatuloy ang offline selling at manual backup sa Free Plan pagkatapos.',
                         ),
                       ),
                     ),
                   ],
                 ),
-                if (_account != null && widget.onSignedOut != null) ...[
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    key: const ValueKey('settings-logout-button'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: error,
-                      minimumSize: const Size(48, 50),
-                    ),
-                    onPressed: _signOut,
-                    icon: const Icon(Icons.logout),
-                    label: Text(t('Log Out', 'Mag-log Out')),
-                  ),
-                ],
               ],
             ),
     );
@@ -438,8 +530,8 @@ class _SectionHeader extends StatelessWidget {
     padding: const EdgeInsets.only(left: 4, bottom: 6),
     child: Text(
       label,
-      style: const TextStyle(
-        color: Color(0xff526b65),
+      style: TextStyle(
+        color: context.colors.textSecondary,
         fontSize: 12,
         fontWeight: FontWeight.w800,
         letterSpacing: 0.8,
@@ -453,13 +545,16 @@ class _SettingsCard extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: corners,
-      side: const BorderSide(color: Color(0xffc6ddd5)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: Column(children: children),
-  );
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: corners,
+        side: BorderSide(color: c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
 }

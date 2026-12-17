@@ -1896,7 +1896,9 @@ SELECT
  COALESCE(SUM(l.quantity * l.unit_price), 0) AS revenue
 FROM operations o
 JOIN sale_lines l ON l.sale_id=o.id
-WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
+WHERE o.kind='sale'
+  AND o.business_date >= ? AND o.business_date <= ?
+  AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
 GROUP BY l.name_snapshot
 ORDER BY revenue DESC, l.name_snapshot ASC
 ''', variables: vars).get();
@@ -2070,6 +2072,15 @@ ORDER BY l.position ASC
               .getSingleOrNull();
       if (existingVoid != null) {
         throw SaleCorrectionConflict.alreadyVoided;
+      }
+      final existingReturn = await db
+          .customSelect(
+            'SELECT 1 FROM returns WHERE sale_id = ? LIMIT 1',
+            variables: [Variable.withString(input.saleOperationId)],
+          )
+          .getSingleOrNull();
+      if (existingReturn != null) {
+        throw SaleCorrectionConflict.hasReturns;
       }
 
       final now = clock().toUtc();
@@ -2669,6 +2680,21 @@ ORDER BY o.seq DESC
         // Allow local sign-out even while offline.
       }
     }
+    await _clearLocalAccountSettings();
+  }
+
+  @override
+  Future<void> deleteAccount({required CloudGateway gateway}) async {
+    final account = await getAccountBinding();
+    if (account == null) throw BackupConflict.unauthorizedAccount;
+    await gateway.deleteAccountOnline(
+      ownerId: account.ownerId,
+      storeId: account.storeId,
+    );
+    await _clearLocalAccountSettings();
+  }
+
+  Future<void> _clearLocalAccountSettings() async {
     await db.transaction(() async {
       for (final key in const [
         'acct_owner_id',
@@ -2683,6 +2709,17 @@ ORDER BY o.seq DESC
         'plan_paid_expires_at',
         'plan_clock_watermark',
         'plan_confirmed_expired_at',
+        'rec_last_success_at',
+        'rec_last_backup_seq',
+        'rec_last_version_id',
+        'rec_last_daily_key',
+        'rec_last_attempt_at',
+        'rec_last_failure_at',
+        'rec_last_failure_reason',
+        'lock_enabled',
+        'lock_biometric',
+        'lock_pin_salt',
+        'lock_pin_hash',
       ]) {
         await _putSetting(key, null);
       }
@@ -2770,6 +2807,22 @@ ORDER BY o.seq DESC
       );
     }
     return updated;
+  }
+
+  @override
+  Future<AccountBinding> updateUserProfile({
+    required String ownerName,
+    CloudGateway? gateway,
+  }) async {
+    final binding = await getAccountBinding();
+    if (binding == null) throw BackupConflict.notRegistered;
+    final cleanOwner = ownerName.trim();
+    if (cleanOwner.isEmpty) throw ArgumentError('Owner name cannot be empty');
+    return updateStoreProfile(
+      storeName: binding.storeName,
+      ownerName: cleanOwner,
+      gateway: gateway,
+    );
   }
 
   @override

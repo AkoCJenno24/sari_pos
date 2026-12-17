@@ -93,29 +93,32 @@ class _ExpensesPageState extends State<ExpensesPage> {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
+      title: t('Expenses', 'Mga gastos'),
       back: _saving ? null : () => Navigator.maybePop(context),
       child: ListView(
+        padding: const EdgeInsets.only(top: 4, bottom: 56),
         children: [
-          Text(t('Expenses', 'Mga gastos'), style: amount),
-          gap,
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.colors.surface,
               borderRadius: corners,
-              border: Border.all(color: const Color(0xffc6ddd5)),
+              border: Border.all(color: context.colors.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(t('Record expense', 'Magtala ng gastos'), style: strong),
+                Text(
+                  t('Record expense', 'Magtala ng gastos'),
+                  style: context.strongStyle,
+                ),
                 Text(
                   t(
                     'Date and time are recorded automatically. Notes are optional.',
                     'Awtomatikong naitatala ang petsa at oras. Opsyonal ang tala.',
                   ),
-                  style: const TextStyle(
-                    color: Color(0xff526b65),
+                  style: TextStyle(
+                    color: context.colors.textSecondary,
                     fontSize: 12,
                   ),
                 ),
@@ -187,8 +190,8 @@ class _ExpensesPageState extends State<ExpensesPage> {
                   gap,
                   Text(
                     _error!,
-                    style: const TextStyle(
-                      color: error,
+                    style: TextStyle(
+                      color: context.colors.danger,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -226,9 +229,9 @@ class _ExpensesPageState extends State<ExpensesPage> {
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: context.colors.surface,
                           borderRadius: corners,
-                          border: Border.all(color: const Color(0xffc6ddd5)),
+                          border: Border.all(color: context.colors.border),
                         ),
                         child: Row(
                           children: [
@@ -238,12 +241,12 @@ class _ExpensesPageState extends State<ExpensesPage> {
                                 children: [
                                   Text(
                                     '#${item.sequence} · ${item.category} (${item.method})',
-                                    style: strong,
+                                    style: context.strongStyle,
                                   ),
                                   Text(
                                     item.businessDate,
-                                    style: const TextStyle(
-                                      color: Color(0xff526b65),
+                                    style: TextStyle(
+                                      color: context.colors.textSecondary,
                                       fontSize: 12,
                                     ),
                                   ),
@@ -253,7 +256,9 @@ class _ExpensesPageState extends State<ExpensesPage> {
                             ),
                             MoneyText(
                               pesos(item.amount),
-                              style: strong.copyWith(color: error),
+                              style: context.strongStyle.copyWith(
+                                color: context.colors.danger,
+                              ),
                             ),
                           ],
                         ),

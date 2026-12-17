@@ -140,29 +140,30 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
     final t = Language.of(context);
     final isCount = _reason == StockAdjustmentReason.countCorrection;
     return DemoPage(
+      title: t('Adjust Stock', 'Ayusin ang stock'),
+      activeTab: AppTab.products,
+      showBottomNav: false,
       back: _saving ? null : () => Navigator.pop(context, _changed),
       child: ListView(
         children: [
-          Text(t('Adjust Stock', 'Ayusin ang stock'), style: amount),
-          gap,
           Text(
             '${_product.name} · ${t("On hand", "Stock")}: ${_product.available ?? 0} ${t("pcs", "piraso")}',
-            style: strong,
+            style: context.strongStyle,
           ),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.colors.surface,
               borderRadius: corners,
-              border: Border.all(color: const Color(0xffc6ddd5)),
+              border: Border.all(color: context.colors.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   t('Reason (required)', 'Dahilan (kailangan)'),
-                  style: strong,
+                  style: context.strongStyle,
                 ),
                 gap,
                 Wrap(
@@ -252,8 +253,8 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
                       child: Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
-                        decoration: const BoxDecoration(
-                          color: mint,
+                        decoration: BoxDecoration(
+                          color: context.colors.primarySoft,
                           borderRadius: corners,
                         ),
                         child: Column(
@@ -261,13 +262,13 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
                           children: [
                             Text(
                               '#${record.sequence} · ${_reasonLabel(t, record.reason)} (${record.piecesDelta > 0 ? '+${record.piecesDelta}' : '${record.piecesDelta}'} ${t("pcs", "piraso")})',
-                              style: strong,
+                              style: context.strongStyle,
                             ),
                             if (record.lossAmount > 0)
                               Text(
                                 '${t("Inventory loss", "Lugi sa stock")}: ${pesos(record.lossAmount)}',
-                                style: const TextStyle(
-                                  color: error,
+                                style: TextStyle(
+                                  color: context.colors.danger,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),

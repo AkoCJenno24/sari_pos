@@ -14,8 +14,9 @@ SaleStore openStore() => LocalSales(
     LazyDatabase(() async {
       final directory = await getApplicationSupportDirectory();
       return NativeDatabase.createInBackground(
-        File(path.join(directory.path, 'sari-demo.sqlite')),
+        File(path.join(directory.path, 'sari_pos.sqlite')),
       );
     }),
+    seedDemoData: false,
   ),
 );

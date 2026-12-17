@@ -363,6 +363,14 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
           ),
         };
       });
+    } on ArgumentError {
+      if (!mounted) return;
+      setState(() {
+        _error = t(
+          'Enter your password (at least 6 characters) to restore.',
+          'Ilagay ang iyong password (6+ letra) para mag-restore.',
+        );
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -373,27 +381,25 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
     final t = Language.of(context);
     final ent = _entitlement;
     return DemoPage(
+      title: t('Account & Cloud Backup', 'Account at Backup'),
+      activeTab: AppTab.settings,
+      showBottomNav: false,
       back: _busy ? null : () => Navigator.maybePop(context),
       child: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               children: [
-                Text(
-                  t('Account & Cloud Backup', 'Account at Backup'),
-                  style: amount,
-                ),
-                gap,
                 if (_error != null) ...[
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: Color(0xffffede7),
+                    decoration: BoxDecoration(
+                      color: context.colors.dangerSoft,
                       borderRadius: corners,
                     ),
                     child: Text(
                       _error!,
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -403,11 +409,11 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                 if (_statusMessage != null) ...[
                   Container(
                     padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: mint,
+                    decoration: BoxDecoration(
+                      color: context.colors.primarySoft,
                       borderRadius: corners,
                     ),
-                    child: Text(_statusMessage!, style: strong),
+                    child: Text(_statusMessage!, style: context.strongStyle),
                   ),
                   gap,
                 ],
@@ -415,8 +421,8 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                   Container(
                     key: const ValueKey('first-use-connectivity-notice'),
                     padding: const EdgeInsets.all(12),
-                    decoration: const BoxDecoration(
-                      color: mint,
+                    decoration: BoxDecoration(
+                      color: context.colors.infoSoft,
                       borderRadius: corners,
                     ),
                     child: Text(
@@ -483,28 +489,34 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                     key: const ValueKey('plan-status-card'),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.colors.surface,
                       borderRadius: corners,
-                      border: Border.all(color: const Color(0xffcfe0d8)),
+                      border: Border.all(color: context.colors.border),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_account!.storeName, style: strong),
+                        Text(_account!.storeName, style: context.strongStyle),
                         Text(
                           _account!.email,
-                          style: const TextStyle(color: ink, fontSize: 13),
+                          style: TextStyle(
+                            color: context.colors.textSecondary,
+                            fontSize: 13,
+                          ),
                         ),
                         if (ent != null) ...[
                           const SizedBox(height: 6),
                           Text(
                             '${t('Plan', 'Plano')}: ${_planLabel(ent, t.call)}',
-                            style: strong,
+                            style: context.strongStyle,
                           ),
                           if (ent.activeExpiresAt != null)
                             Text(
                               '${t('Valid until', 'Hanggang')}: ${_formatUtcMs(ent.activeExpiresAt!)}',
-                              style: const TextStyle(color: ink, fontSize: 13),
+                              style: TextStyle(
+                                color: context.colors.textSecondary,
+                                fontSize: 13,
+                              ),
                             ),
                         ],
                         const SizedBox(height: 8),
@@ -515,7 +527,7 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                                   'Last backup: None yet',
                                   'Huling backup: Wala pa',
                                 ),
-                          style: strong,
+                          style: context.strongStyle,
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -528,7 +540,10 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                                   'All changes backed up',
                                   'Lahat ng pagbabago ay naka-backup',
                                 ),
-                          style: const TextStyle(color: ink, fontSize: 13),
+                          style: TextStyle(
+                            color: context.colors.textSecondary,
+                            fontSize: 13,
+                          ),
                         ),
                       ],
                     ),
@@ -598,11 +613,14 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                             v.backupKind == BackupKind.dailyPoint
                                 ? '${t('Daily point', 'Arawang backup')} ${v.dayKey ?? ''}'
                                 : t('Latest backup', 'Pinakabagong backup'),
-                            style: strong,
+                            style: context.strongStyle,
                           ),
                           subtitle: Text(
                             '#${v.throughSeq} · ${_formatUtcMs(v.publishedAt)}',
-                            style: const TextStyle(color: ink, fontSize: 13),
+                            style: TextStyle(
+                              color: context.colors.textSecondary,
+                              fontSize: 13,
+                            ),
                           ),
                           trailing: TextButton(
                             onPressed: _busy

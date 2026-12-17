@@ -167,6 +167,8 @@ class _SelectionState extends State<Selection> {
             if (!didPop) _discard(context);
           },
           child: DemoPage(
+            title: t.newSale,
+            showBottomNav: false,
             back: () => Navigator.maybePop(context),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -190,8 +192,6 @@ class _SelectionState extends State<Selection> {
 
                       return ListView(
                         children: [
-                          Text(t.newSale, style: amount),
-                          gap,
                           Row(
                             children: [
                               Expanded(
@@ -245,13 +245,13 @@ class _SelectionState extends State<Selection> {
                             Container(
                               key: const ValueKey('scanner-notice'),
                               padding: const EdgeInsets.all(10),
-                              decoration: const BoxDecoration(
-                                color: Color(0xffffede7),
+                              decoration: BoxDecoration(
+                                color: context.colors.dangerSoft,
                                 borderRadius: corners,
                               ),
                               child: Text(
                                 _scannerNotice!,
-                                style: const TextStyle(color: error),
+                                style: TextStyle(color: context.colors.danger),
                               ),
                             ),
                           ],
@@ -466,12 +466,14 @@ class _Tile extends StatelessWidget {
                             unit.isBase
                                 ? '${unit.label} (1 pc)'
                                 : '${unit.label} (${unit.piecesPerUnit} pcs)',
-                            style: strong,
+                            style: context.strongStyle,
                           ),
                         ),
                         MoneyText(
                           pesos(unit.price),
-                          style: strong.copyWith(color: teal),
+                          style: context.strongStyle.copyWith(
+                            color: context.colors.primaryStrong,
+                          ),
                         ),
                       ],
                     ),
@@ -499,6 +501,7 @@ class _Tile extends StatelessWidget {
         .fold(0, (sum, e) => sum + e.value);
     final q = baseQty + packQty;
     final t = Language.of(context);
+    final c = context.colors;
     final visual = productVisual(product.imageKey);
     return Semantics(
       button: true,
@@ -506,13 +509,10 @@ class _Tile extends StatelessWidget {
       label:
           '${product.name}, ${pesos(product.price)}, $q ${t("selected", "napili")}',
       child: Material(
-        color: q > 0 ? mint : Colors.white,
+        color: q > 0 ? c.primarySoft : c.surface,
         shape: RoundedRectangleBorder(
           borderRadius: corners,
-          side: BorderSide(
-            color: q > 0 ? teal : const Color(0xffc6ddd5),
-            width: 2,
-          ),
+          side: BorderSide(color: q > 0 ? c.primary : c.border, width: 2),
         ),
         child: InkWell(
           borderRadius: corners,
@@ -532,11 +532,7 @@ class _Tile extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       if (product.favorite)
-                        const Icon(
-                          Icons.star,
-                          color: Color(0xffd49400),
-                          size: 18,
-                        )
+                        Icon(Icons.star, color: c.warning, size: 18)
                       else
                         const SizedBox(width: 18),
                       Container(
@@ -545,13 +541,13 @@ class _Tile extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: q > 0 ? teal : gold,
+                          color: q > 0 ? c.primary : c.badgeBg,
                           borderRadius: corners,
                         ),
                         child: Text(
                           q > 0 ? '× $q' : '+',
-                          style: strong.copyWith(
-                            color: q > 0 ? Colors.white : ink,
+                          style: context.strongStyle.copyWith(
+                            color: q > 0 ? c.onPrimary : c.badgeFg,
                           ),
                         ),
                       ),
@@ -563,18 +559,19 @@ class _Tile extends StatelessWidget {
                     child: Icon(visual.icon, size: 40, color: visual.fg),
                   ),
                   gap,
-                  Text(product.name, style: strong),
+                  Text(product.name, style: context.strongStyle),
                   Text(
                     pesos(product.price),
-                    style: const TextStyle(color: teal, fontSize: 18),
+                    style: TextStyle(
+                      color: c.primaryStrong,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   if (product.hasPackUnits)
                     Text(
                       t('+ pack units', '+ may pack'),
-                      style: const TextStyle(
-                        color: Color(0xff526b65),
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
                     ),
                 ],
               ),
