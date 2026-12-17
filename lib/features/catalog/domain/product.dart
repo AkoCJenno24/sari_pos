@@ -103,6 +103,11 @@ class StoreProduct {
       lowStockThreshold != null &&
       (available ?? 0) < lowStockThreshold!;
 
+  /// True when a tracked product is low on stock or at/below zero pieces and
+  /// needs the owner's attention in Inventory.
+  bool get needsInventoryAttention =>
+      tracked && (isLowStock || (available ?? 0) <= 0);
+
   Product toSaleProduct() => (name: name, price: price);
 
   UnitSaleLine toUnitSaleLine(ProductUnit unit) => UnitSaleLine(
@@ -209,6 +214,63 @@ int? parseWholeCount(String input) {
       tracked: tracked,
       unitCost: unitCost,
       openingStock: openingStock,
+      category: cleanCategory.isEmpty ? null : cleanCategory,
+      favorite: favorite,
+      imageKey: imageKey,
+      lowStockThreshold: threshold,
+      barcode: cleanBarcode.isEmpty ? null : cleanBarcode,
+    ),
+    error: null,
+  );
+}
+
+class UpdateProductInput {
+  const UpdateProductInput({
+    required this.name,
+    this.category,
+    this.favorite = false,
+    this.imageKey,
+    this.lowStockThreshold,
+    this.barcode,
+  });
+
+  final String name;
+  final String? category;
+  final bool favorite;
+  final String? imageKey;
+  final int? lowStockThreshold;
+  final String? barcode;
+}
+
+({UpdateProductInput? value, ProductValidationError? error})
+validateProductUpdateInput({
+  required String name,
+  required bool tracked,
+  String category = '',
+  bool favorite = false,
+  String? imageKey,
+  String lowStockThresholdText = '',
+  String barcode = '',
+}) {
+  final cleanName = name.trim();
+  if (cleanName.isEmpty) {
+    return (value: null, error: ProductValidationError.blankName);
+  }
+  int? threshold;
+  if (tracked) {
+    final trimmedThreshold = lowStockThresholdText.trim();
+    if (trimmedThreshold.isNotEmpty) {
+      threshold = parseWholeCount(trimmedThreshold);
+      if (threshold == null) {
+        return (value: null, error: ProductValidationError.invalidThreshold);
+      }
+    }
+  }
+  final cleanCategory = category.trim();
+  final cleanBarcode = barcode.trim();
+  return (
+    value: UpdateProductInput(
+      name: cleanName,
       category: cleanCategory.isEmpty ? null : cleanCategory,
       favorite: favorite,
       imageKey: imageKey,

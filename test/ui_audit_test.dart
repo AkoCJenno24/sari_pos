@@ -55,7 +55,7 @@ void main() {
       expect(find.byKey(const ValueKey('fab-new-sale')), findsOneWidget);
       expect(find.byKey(const ValueKey('add-product-button')), findsOneWidget);
       expect(
-        find.byKey(const ValueKey('receive-stock-button')),
+        find.byKey(const ValueKey('filter-favorite-products')),
         findsOneWidget,
       );
 
@@ -85,8 +85,10 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
       expect(find.byKey(const ValueKey('fab-new-sale')), findsOneWidget);
 
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const ValueKey('settings-dark-mode-toggle')),
+        150,
+        scrollable: find.byType(Scrollable).last,
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settings-dark-mode-toggle')));

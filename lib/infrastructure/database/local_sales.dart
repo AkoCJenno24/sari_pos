@@ -9,6 +9,7 @@ import '../../features/analytics/domain/analytics.dart';
 import '../../features/catalog/application/store_workspace.dart';
 import '../../features/catalog/domain/inventory_cost.dart';
 import '../../features/catalog/domain/product.dart';
+import '../../features/catalog/domain/product_category.dart';
 import '../../features/catalog/domain/stock_adjustment.dart';
 import '../../features/checkout/application/sale_store.dart';
 import '../../features/checkout/domain/sale.dart';
@@ -144,6 +145,84 @@ class LocalSales implements SaleStore, StoreWorkspace {
       );
     }
     return result;
+  }
+
+  @override
+  Future<StoreProduct> updateProduct(
+    String productId,
+    UpdateProductInput input,
+  ) async {
+    final name = input.name.trim();
+    if (name.isEmpty) {
+      throw ArgumentError('Product name is required');
+    }
+    if (input.lowStockThreshold != null && input.lowStockThreshold! < 0) {
+      throw ArgumentError('Invalid low stock threshold');
+    }
+
+    await db.transaction(() async {
+      await db.customStatement('UPDATE stores SET singleton=singleton WHERE 0');
+      final dupName = await db
+          .customSelect(
+            'SELECT id FROM products '
+            'WHERE lower(trim(name)) = ? AND id != ? '
+            'LIMIT 1',
+            variables: [
+              Variable.withString(name.toLowerCase()),
+              Variable.withString(productId),
+            ],
+          )
+          .getSingleOrNull();
+      if (dupName != null) {
+        throw ProductConflict.duplicateName;
+      }
+      if (input.barcode != null) {
+        final dupBarcode = await db
+            .customSelect(
+              'SELECT id FROM units '
+              'WHERE barcode = ? AND NOT (product_id = ? AND pieces_per_unit = 1) '
+              'LIMIT 1',
+              variables: [
+                Variable.withString(input.barcode!),
+                Variable.withString(productId),
+              ],
+            )
+            .getSingleOrNull();
+        if (dupBarcode != null) {
+          throw ProductConflict.duplicateBarcode;
+        }
+      }
+      final current = await db
+          .customSelect(
+            'SELECT tracked FROM products WHERE id = ?',
+            variables: [Variable.withString(productId)],
+          )
+          .getSingleOrNull();
+      if (current == null) {
+        throw ArgumentError('Unknown product $productId');
+      }
+      final isTracked = current.read<int>('tracked') == 1;
+      await db.customStatement(
+        'UPDATE products '
+        'SET name = ?, category = ?, favorite = ?, image_key = ?, low_stock_threshold = ? '
+        'WHERE id = ?',
+        [
+          name,
+          input.category,
+          input.favorite ? 1 : 0,
+          input.imageKey,
+          isTracked ? input.lowStockThreshold : null,
+          productId,
+        ],
+      );
+      await db.customStatement(
+        'UPDATE units SET barcode = ? WHERE product_id = ? AND pieces_per_unit = 1',
+        [input.barcode, productId],
+      );
+    });
+
+    final all = await listProducts(includeArchived: true);
+    return all.firstWhere((p) => p.id == productId);
   }
 
   @override
@@ -2887,6 +2966,188 @@ ORDER BY o.seq DESC
         [key, value],
       );
     }
+  }
+
+  static const _kProductCategoriesKey = 'product_categories_json';
+  static const _kProductCategoryColorsKey = 'product_category_colors_json';
+
+  Future<List<String>> _readSavedCategories() async {
+    final map = await _readSettings();
+    final raw = map[_kProductCategoriesKey];
+    if (raw == null) return List<String>.of(kDefaultProductCategories);
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return [
+          for (final item in decoded)
+            if (item is String && normalizeCategoryName(item).isNotEmpty)
+              normalizeCategoryName(item),
+        ];
+      }
+    } catch (_) {
+      // Fallback to starter defaults if corrupted.
+    }
+    return List<String>.of(kDefaultProductCategories);
+  }
+
+  Future<Map<String, String>> _readCategoryColors() async {
+    final map = await _readSettings();
+    final raw = map[_kProductCategoryColorsKey];
+    if (raw == null) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return {
+          for (final e in decoded.entries)
+            if (e.key is String &&
+                e.value is String &&
+                kCategoryColorKeys.contains(e.value))
+              normalizeCategoryName(e.key as String).toLowerCase():
+                  e.value as String,
+        };
+      }
+    } catch (_) {
+      // Fallback to defaults if corrupted.
+    }
+    return {};
+  }
+
+  @override
+  Future<List<ProductCategorySummary>> listProductCategories() async {
+    final saved = await _readSavedCategories();
+    final colors = await _readCategoryColors();
+    final rows = await db
+        .customSelect(
+          'SELECT category FROM products '
+          'WHERE archived_at IS NULL '
+          'AND category IS NOT NULL '
+          'AND length(trim(category)) > 0',
+        )
+        .get();
+    return buildCategorySummaries(
+      saved: saved,
+      productCategories: rows.map((r) => r.readNullable<String>('category')),
+      customColors: colors,
+    );
+  }
+
+  @override
+  Future<void> addProductCategory(String name, {String? colorKey}) async {
+    final existing = await listProductCategories();
+    final validation = validateCategoryName(name, existing.map((c) => c.name));
+    if (validation.error == CategoryValidationError.blankName) {
+      throw ArgumentError('Category name is required.');
+    }
+    if (validation.error == CategoryValidationError.duplicateName) {
+      throw CategoryConflict.duplicateName;
+    }
+    final clean = validation.value!;
+    final saved = await _readSavedCategories();
+    final updated = mergeCategoryNames([...saved, clean], const []);
+    await _putSetting(_kProductCategoriesKey, jsonEncode(updated));
+    if (colorKey != null && kCategoryColorKeys.contains(colorKey)) {
+      final colors = await _readCategoryColors();
+      colors[clean.toLowerCase()] = colorKey;
+      await _putSetting(_kProductCategoryColorsKey, jsonEncode(colors));
+    }
+  }
+
+  @override
+  Future<void> renameProductCategory(
+    String oldName,
+    String newName, {
+    String? colorKey,
+  }) async {
+    final cleanOld = normalizeCategoryName(oldName);
+    if (cleanOld.isEmpty) {
+      throw ArgumentError('Original category name is required.');
+    }
+    final existing = await listProductCategories();
+    final validation = validateCategoryName(
+      newName,
+      existing.map((c) => c.name),
+      ignoreName: cleanOld,
+    );
+    if (validation.error == CategoryValidationError.blankName) {
+      throw ArgumentError('Category name is required.');
+    }
+    if (validation.error == CategoryValidationError.duplicateName) {
+      throw CategoryConflict.duplicateName;
+    }
+    final cleanNew = validation.value!;
+    final oldLower = cleanOld.toLowerCase();
+    final newLower = cleanNew.toLowerCase();
+
+    await db.transaction(() async {
+      await db.customStatement(
+        'UPDATE products SET category = ? '
+        'WHERE category IS NOT NULL AND lower(trim(category)) = ?',
+        [cleanNew, oldLower],
+      );
+      final saved = await _readSavedCategories();
+      final replaced = <String>[
+        for (final item in saved)
+          if (normalizeCategoryName(item).toLowerCase() == oldLower)
+            cleanNew
+          else
+            item,
+      ];
+      if (!replaced.any((c) => c.toLowerCase() == newLower)) {
+        replaced.add(cleanNew);
+      }
+      final updated = mergeCategoryNames(replaced, const []);
+      await _putSetting(_kProductCategoriesKey, jsonEncode(updated));
+
+      final colors = await _readCategoryColors();
+      final prevColor = colors.remove(oldLower);
+      final nextColor =
+          (colorKey != null && kCategoryColorKeys.contains(colorKey))
+          ? colorKey
+          : prevColor;
+      if (nextColor != null) {
+        colors[newLower] = nextColor;
+      }
+      await _putSetting(_kProductCategoryColorsKey, jsonEncode(colors));
+    });
+  }
+
+  @override
+  Future<int> deleteProductCategory(String name) async {
+    final clean = normalizeCategoryName(name);
+    if (clean.isEmpty) return 0;
+    final targetLower = clean.toLowerCase();
+
+    return db.transaction(() async {
+      final countRow = await db
+          .customSelect(
+            'SELECT COUNT(*) AS c FROM products '
+            'WHERE archived_at IS NULL '
+            'AND category IS NOT NULL '
+            'AND lower(trim(category)) = ?',
+            variables: [Variable<String>(targetLower)],
+          )
+          .getSingle();
+      final affected = countRow.read<int>('c');
+
+      await db.customStatement(
+        'UPDATE products SET category = NULL '
+        'WHERE category IS NOT NULL AND lower(trim(category)) = ?',
+        [targetLower],
+      );
+      final saved = await _readSavedCategories();
+      final remaining = saved
+          .where(
+            (item) => normalizeCategoryName(item).toLowerCase() != targetLower,
+          )
+          .toList();
+      await _putSetting(_kProductCategoriesKey, jsonEncode(remaining));
+
+      final colors = await _readCategoryColors();
+      if (colors.remove(targetLower) != null) {
+        await _putSetting(_kProductCategoryColorsKey, jsonEncode(colors));
+      }
+      return affected;
+    });
   }
 
   @override

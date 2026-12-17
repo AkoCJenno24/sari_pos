@@ -12,11 +12,24 @@ import '../../reports/domain/reports.dart';
 import '../../security/domain/owner_lock.dart';
 import '../domain/inventory_cost.dart';
 import '../domain/product.dart';
+import '../domain/product_category.dart';
 import '../domain/stock_adjustment.dart';
 
 abstract interface class StoreWorkspace {
   Future<List<StoreProduct>> listProducts({bool includeArchived = false});
+  Future<List<ProductCategorySummary>> listProductCategories();
+  Future<void> addProductCategory(String name, {String? colorKey});
+  Future<void> renameProductCategory(
+    String oldName,
+    String newName, {
+    String? colorKey,
+  });
+  Future<int> deleteProductCategory(String name);
   Future<StoreProduct> addProduct(NewProductInput input);
+  Future<StoreProduct> updateProduct(
+    String productId,
+    UpdateProductInput input,
+  );
   Future<void> deleteProduct(String productId);
   Future<void> archiveProduct(String productId);
   Future<void> restoreProduct(String productId);

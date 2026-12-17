@@ -1,28 +1,31 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
 import '../../../l10n/language.dart';
+import '../../history/domain/phase3_extensions.dart';
 import '../application/barcode_scanner.dart';
 import '../application/product_photo_picker.dart';
 import '../application/store_workspace.dart';
 import '../domain/inventory_cost.dart';
 import '../domain/product.dart';
+import '../domain/product_category.dart';
+import 'categories_page.dart';
+import 'edit_product_page.dart';
 import 'product_icons.dart';
-import 'receive_stock_page.dart';
-import 'stock_adjustment_page.dart';
+import 'product_photo_crop_page.dart';
 
 class ProductsPage extends StatefulWidget {
   const ProductsPage(
     this.workspace, {
     super.key,
-    this.initialLowStockOnly = false,
     this.scanner = const OfflineBarcodeScanner(),
     this.photoPicker,
   });
 
   final StoreWorkspace workspace;
-  final bool initialLowStockOnly;
   final BarcodeScanner scanner;
   final ProductPhotoPicker? photoPicker;
 
@@ -31,13 +34,29 @@ class ProductsPage extends StatefulWidget {
 }
 
 class _ProductsPageState extends State<ProductsPage> {
-  late bool _lowStockOnly = widget.initialLowStockOnly;
+  bool _favoritesOnly = false;
   bool _gridView = false;
-  late Future<List<StoreProduct>> _products = widget.workspace.listProducts();
+  late Future<
+    ({List<StoreProduct> products, Map<String, String> categoryColors})
+  >
+  _dataFuture = _loadData();
+
+  Future<({List<StoreProduct> products, Map<String, String> categoryColors})>
+  _loadData() async {
+    final products = await widget.workspace.listProducts();
+    final categories = await widget.workspace.listProductCategories();
+    return (
+      products: products,
+      categoryColors: {
+        for (final cat in categories)
+          normalizeCategoryName(cat.name).toLowerCase(): cat.colorKey,
+      },
+    );
+  }
 
   void _reload() {
     setState(() {
-      _products = widget.workspace.listProducts();
+      _dataFuture = _loadData();
     });
   }
 
@@ -70,176 +89,185 @@ class _ProductsPageState extends State<ProductsPage> {
           size: 26,
         ),
       ),
-      child: FutureBuilder<List<StoreProduct>>(
-        future: _products,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  Text(
-                    t(
-                      'Cannot load products. Check device storage and retry.',
-                      'Hindi mabuksan ang mga paninda. Subukang muli.',
-                    ),
-                  ),
-                  gap,
-                  FilledButton(
-                    onPressed: _reload,
-                    child: Text(t('Retry', 'Subukang muli')),
-                  ),
-                ],
-              ),
-            );
-          }
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final all = snapshot.data ?? const [];
-          final lowCount = all.where((p) => p.isLowStock).length;
-          final visible = _lowStockOnly
-              ? all.where((p) => p.isLowStock).toList()
-              : all;
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: _ProductToolbarButton(
-                      key: const ValueKey('filter-all-products'),
-                      label: '${t("All", "Lahat")} (${all.length})',
-                      selected: !_lowStockOnly,
-                      onTap: () => setState(() => _lowStockOnly = false),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 4,
-                    child: _ProductToolbarButton(
-                      key: const ValueKey('filter-low-stock'),
-                      label: '${t("Low stock", "Mababa")} ($lowCount)',
-                      selected: _lowStockOnly,
-                      onTap: () => setState(() => _lowStockOnly = true),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 5,
-                    child: _ProductToolbarButton(
-                      key: const ValueKey('receive-stock-button'),
-                      icon: Icons.local_shipping_outlined,
-                      label: t('Receive Stock', 'Mag-restock'),
-                      selected: false,
-                      accent: true,
-                      onTap: () async {
-                        final saved = await Navigator.push<bool>(
-                          context,
-                          MaterialPageRoute<bool>(
-                            builder: (_) => ReceiveStockPage(widget.workspace),
-                          ),
-                        );
-                        if (saved == true && mounted) _reload();
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Text(
-                    t(
-                      '${visible.length} ${visible.length == 1 ? 'item' : 'items'}',
-                      '${visible.length} paninda',
-                    ),
-                    style: TextStyle(
-                      color: context.colors.textSecondary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const Spacer(),
-                  _ViewModeToggle(
-                    gridView: _gridView,
-                    onChanged: (grid) => setState(() => _gridView = grid),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: visible.isEmpty
-                    ? Center(
-                        child: Text(
-                          _lowStockOnly
-                              ? t(
-                                  'No low-stock products right now.',
-                                  'Walang panindang mababa ang stock ngayon.',
-                                )
-                              : t(
-                                  'No products yet. Tap + to add your first item.',
-                                  'Wala pang paninda. Pindutin ang + para magdagdag.',
-                                ),
-                          textAlign: TextAlign.center,
-                        ),
-                      )
-                    : _gridView
-                    ? GridView.builder(
-                        padding: const EdgeInsets.only(bottom: 72),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              mainAxisSpacing: 10,
-                              crossAxisSpacing: 10,
-                              mainAxisExtent: 186,
-                            ),
-                        itemCount: visible.length,
-                        itemBuilder: (context, index) => _ProductGridCard(
-                          visible[index],
-                          onTap: () async {
-                            final changed = await Navigator.push<bool>(
-                              context,
-                              MaterialPageRoute<bool>(
-                                builder: (_) => ProductUnitsPage(
-                                  widget.workspace,
-                                  visible[index],
-                                  scanner: widget.scanner,
-                                ),
-                              ),
-                            );
-                            if (changed == true && mounted) _reload();
-                          },
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.only(bottom: 72),
-                        itemCount: visible.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) => _ProductCard(
-                          visible[index],
-                          onTap: () async {
-                            final changed = await Navigator.push<bool>(
-                              context,
-                              MaterialPageRoute<bool>(
-                                builder: (_) => ProductUnitsPage(
-                                  widget.workspace,
-                                  visible[index],
-                                  scanner: widget.scanner,
-                                ),
-                              ),
-                            );
-                            if (changed == true && mounted) _reload();
-                          },
+      child:
+          FutureBuilder<
+            ({List<StoreProduct> products, Map<String, String> categoryColors})
+          >(
+            future: _dataFuture,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      Text(
+                        t(
+                          'Cannot load products. Check device storage and retry.',
+                          'Hindi mabuksan ang mga paninda. Subukang muli.',
                         ),
                       ),
-              ),
-            ],
-          );
-        },
-      ),
+                      gap,
+                      FilledButton(
+                        onPressed: _reload,
+                        child: Text(t('Retry', 'Subukang muli')),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final data = snapshot.data;
+              final all = data?.products ?? const [];
+              final categoryColors = data?.categoryColors ?? const {};
+              final favCount = all.where((p) => p.favorite).length;
+              final visible = _favoritesOnly
+                  ? all.where((p) => p.favorite).toList()
+                  : all;
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ProductToolbarButton(
+                          key: const ValueKey('filter-all-products'),
+                          label: '${t("All", "Lahat")} (${all.length})',
+                          selected: !_favoritesOnly,
+                          onTap: () => setState(() => _favoritesOnly = false),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _ProductToolbarButton(
+                          key: const ValueKey('filter-favorite-products'),
+                          icon: Icons.star_outline_rounded,
+                          label: '${t("Favorites", "Paborito")} ($favCount)',
+                          selected: _favoritesOnly,
+                          onTap: () => setState(() => _favoritesOnly = true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text(
+                        t(
+                          '${visible.length} ${visible.length == 1 ? 'item' : 'items'}',
+                          '${visible.length} paninda',
+                        ),
+                        style: TextStyle(
+                          color: context.colors.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      _ViewModeToggle(
+                        gridView: _gridView,
+                        onChanged: (grid) => setState(() => _gridView = grid),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? Center(
+                            child: Text(
+                              _favoritesOnly
+                                  ? t(
+                                      'No favorite products yet.',
+                                      'Wala pang paboritong paninda.',
+                                    )
+                                  : t(
+                                      'No products yet. Tap + to add your first item.',
+                                      'Wala pang paninda. Pindutin ang + para magdagdag.',
+                                    ),
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : _gridView
+                        ? GridView.builder(
+                            padding: const EdgeInsets.only(bottom: 72),
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 2,
+                                  mainAxisSpacing: 10,
+                                  crossAxisSpacing: 10,
+                                  mainAxisExtent: 176,
+                                ),
+                            itemCount: visible.length,
+                            itemBuilder: (context, index) {
+                              final prod = visible[index];
+                              final catColor = prod.category == null
+                                  ? null
+                                  : resolveCategoryColorKey(
+                                      prod.category!,
+                                      customColors: categoryColors,
+                                    );
+                              return _ProductGridCard(
+                                prod,
+                                categoryColorKey: catColor,
+                                onTap: () async {
+                                  final changed = await Navigator.push<bool>(
+                                    context,
+                                    MaterialPageRoute<bool>(
+                                      builder: (_) => ProductUnitsPage(
+                                        widget.workspace,
+                                        prod,
+                                        scanner: widget.scanner,
+                                        photoPicker: widget.photoPicker,
+                                        categoryColorKey: catColor,
+                                      ),
+                                    ),
+                                  );
+                                  if (changed == true && mounted) _reload();
+                                },
+                              );
+                            },
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.only(bottom: 72),
+                            itemCount: visible.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final prod = visible[index];
+                              final catColor = prod.category == null
+                                  ? null
+                                  : resolveCategoryColorKey(
+                                      prod.category!,
+                                      customColors: categoryColors,
+                                    );
+                              return _ProductCard(
+                                prod,
+                                categoryColorKey: catColor,
+                                onTap: () async {
+                                  final changed = await Navigator.push<bool>(
+                                    context,
+                                    MaterialPageRoute<bool>(
+                                      builder: (_) => ProductUnitsPage(
+                                        widget.workspace,
+                                        prod,
+                                        scanner: widget.scanner,
+                                        photoPicker: widget.photoPicker,
+                                        categoryColorKey: catColor,
+                                      ),
+                                    ),
+                                  );
+                                  if (changed == true && mounted) _reload();
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              );
+            },
+          ),
     );
   }
 }
@@ -251,25 +279,19 @@ class _ProductToolbarButton extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.icon,
-    this.accent = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final IconData? icon;
-  final bool accent;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final bg = selected ? c.primary : (accent ? c.primarySoft : c.surface);
-    final fg = selected
-        ? c.onPrimary
-        : (accent ? c.primaryStrong : c.textPrimary);
-    final borderColor = selected
-        ? c.primary
-        : (accent ? c.primary.withValues(alpha: 0.35) : c.border);
+    final bg = selected ? c.primary : c.surface;
+    final fg = selected ? c.onPrimary : c.textPrimary;
+    final borderColor = selected ? c.primary : c.border;
 
     return Material(
       color: bg,
@@ -392,13 +414,17 @@ class _ViewModeOption extends StatelessWidget {
 }
 
 class _ProductGridCard extends StatelessWidget {
-  const _ProductGridCard(this.product, {required this.onTap});
+  const _ProductGridCard(
+    this.product, {
+    required this.onTap,
+    this.categoryColorKey,
+  });
   final StoreProduct product;
   final VoidCallback onTap;
+  final String? categoryColorKey;
 
   @override
   Widget build(BuildContext context) {
-    final t = Language.of(context);
     final c = context.colors;
     return Material(
       color: c.surface,
@@ -411,10 +437,7 @@ class _ProductGridCard extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             borderRadius: corners,
-            border: Border.all(
-              color: product.isLowStock ? c.warning : c.border,
-              width: product.isLowStock ? 2 : 1,
-            ),
+            border: Border.all(color: c.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -444,7 +467,16 @@ class _ProductGridCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 4),
+              if (product.category != null) ...[
+                const SizedBox(height: 4),
+                CategoryBadge(
+                  name: product.category!,
+                  colorKey:
+                      categoryColorKey ??
+                      resolveCategoryColorKey(product.category!),
+                ),
+              ],
+              const SizedBox(height: 6),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
@@ -458,26 +490,6 @@ class _ProductGridCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: product.isLowStock ? c.warningSoft : c.elevatedSurface,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  product.tracked
-                      ? '${product.available ?? 0} ${t("pcs", "piraso")}'
-                      : t('Untracked', 'Hindi binibilang'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: product.isLowStock ? c.warning : c.textSecondary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
             ],
           ),
         ),
@@ -487,13 +499,17 @@ class _ProductGridCard extends StatelessWidget {
 }
 
 class _ProductCard extends StatelessWidget {
-  const _ProductCard(this.product, {required this.onTap});
+  const _ProductCard(
+    this.product, {
+    required this.onTap,
+    this.categoryColorKey,
+  });
   final StoreProduct product;
   final VoidCallback onTap;
+  final String? categoryColorKey;
 
   @override
   Widget build(BuildContext context) {
-    final t = Language.of(context);
     final c = context.colors;
     return Material(
       color: c.surface,
@@ -503,20 +519,17 @@ class _ProductCard extends StatelessWidget {
         borderRadius: corners,
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           decoration: BoxDecoration(
             borderRadius: corners,
-            border: Border.all(
-              color: product.isLowStock ? c.warning : c.border,
-              width: product.isLowStock ? 2 : 1,
-            ),
+            border: Border.all(color: c.border),
           ),
           child: Row(
             children: [
               ProductAvatar(
                 imageKey: product.imageKey,
-                radius: 24,
-                iconSize: 28,
+                radius: 22,
+                iconSize: 24,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -524,97 +537,47 @@ class _ProductCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(product.name, style: context.strongStyle),
-                        ),
-                        if (product.favorite)
-                          Icon(Icons.star, color: c.warning, size: 20),
-                      ],
-                    ),
-                    Text(
-                      pesos(product.price),
-                      style: TextStyle(
-                        color: c.primaryStrong,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        Text(
-                          product.tracked
-                              ? '${product.available ?? 0} ${t("pcs", "piraso")}'
-                              : t('Untracked', 'Hindi binibilang'),
-                          style: TextStyle(
-                            color: product.isLowStock
-                                ? c.warning
-                                : c.textPrimary,
-                            fontWeight: product.isLowStock
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                        ),
-                        if (product.movingAverageCost != null)
-                          Text(
-                            '· ${t("Avg", "Puhunan")} ${pesos(product.movingAverageCost!)}',
-                            style: TextStyle(color: c.textSecondary),
-                          ),
-                        if (product.category != null)
-                          Text(
-                            '· ${product.category!}',
-                            style: TextStyle(color: c.textSecondary),
-                          ),
-                        if (product.barcode != null)
-                          Text(
-                            '· ${product.barcode!}',
-                            style: TextStyle(color: c.textSecondary),
-                          ),
-                      ],
-                    ),
-                    if (product.hasPackUnits)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          product.packUnits
-                              .map(
-                                (u) =>
-                                    '${u.label} (${u.piecesPerUnit} pcs) ${pesos(u.price)}',
-                              )
-                              .join(' · '),
-                          style: TextStyle(
-                            color: c.textSecondary,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    if (product.isLowStock)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: c.warningSoft,
-                            borderRadius: corners,
-                          ),
+                        Flexible(
                           child: Text(
-                            '${t("Low stock", "Mababa ang stock")} (< ${product.lowStockThreshold})',
-                            style: TextStyle(
-                              color: c.warning,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            product.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.strongStyle.copyWith(fontSize: 15),
                           ),
                         ),
+                        if (product.favorite) ...[
+                          const SizedBox(width: 4),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Icon(Icons.star, color: c.warning, size: 17),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (product.category != null) ...[
+                      const SizedBox(height: 5),
+                      CategoryBadge(
+                        name: product.category!,
+                        colorKey:
+                            categoryColorKey ??
+                            resolveCategoryColorKey(product.category!),
                       ),
+                    ],
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: c.textSecondary),
+              const SizedBox(width: 10),
+              Text(
+                pesos(product.price),
+                style: TextStyle(
+                  color: c.primaryStrong,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ],
           ),
         ),
@@ -629,10 +592,14 @@ class ProductUnitsPage extends StatefulWidget {
     this.initialProduct, {
     super.key,
     this.scanner = const OfflineBarcodeScanner(),
+    this.photoPicker,
+    this.categoryColorKey,
   });
   final StoreWorkspace workspace;
   final StoreProduct initialProduct;
   final BarcodeScanner scanner;
+  final ProductPhotoPicker? photoPicker;
+  final String? categoryColorKey;
 
   @override
   State<ProductUnitsPage> createState() => _ProductUnitsPageState();
@@ -808,9 +775,96 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
     }
   }
 
+  Future<void> _editProduct() async {
+    final updated = await Navigator.push<StoreProduct>(
+      context,
+      MaterialPageRoute<StoreProduct>(
+        builder: (_) => EditProductPage(
+          widget.workspace,
+          _product,
+          scanner: widget.scanner,
+          photoPicker: widget.photoPicker,
+        ),
+      ),
+    );
+    if (updated != null && mounted) {
+      _changed = true;
+      setState(() => _product = updated);
+    }
+  }
+
+  Future<void> _deleteOrArchiveProduct() async {
+    final t = Language.of(context);
+    final c = context.colors;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          t('Delete "${_product.name}"?', 'Burahin ang "${_product.name}"?'),
+        ),
+        content: Text(
+          t(
+            'Unused products are deleted permanently. Products with sales or stock history can be archived once stock is cleared.',
+            'Tuluyang mabubura ang hindi pa nagamit na paninda. Maaaring i-archive ang may benta kapag 0 na ang stock.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(t('Cancel', 'Kanselahin')),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-delete-product'),
+            style: FilledButton.styleFrom(backgroundColor: c.danger),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(t('Continue', 'Ituloy')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await widget.workspace.deleteProduct(_product.id);
+      if (mounted) Navigator.pop(context, true);
+    } on ArchiveConflict catch (conflict) {
+      if (!mounted) return;
+      if (conflict == ArchiveConflict.inUseCannotDelete) {
+        try {
+          await widget.workspace.archiveProduct(_product.id);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                t(
+                  '"${_product.name}" was archived to preserve sales history.',
+                  'Na-archive ang "${_product.name}" para mapanatili ang kasaysayan.',
+                ),
+              ),
+            ),
+          );
+          Navigator.pop(context, true);
+        } on ArchiveConflict {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                t(
+                  'Clear remaining stock in Inventory before archiving this product.',
+                  'I-clear muna ang natitirang stock sa Inventory bago i-archive.',
+                ),
+              ),
+            ),
+          );
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
+    final c = context.colors;
     return DemoPage(
       title: _product.name,
       activeTab: AppTab.products,
@@ -818,37 +872,92 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
       back: () => Navigator.pop(context, _changed),
       child: ListView(
         children: [
-          Text(
-            _product.tracked
-                ? '${t("On hand", "Stock")}: ${_product.available ?? 0} ${t("pcs", "piraso")}'
-                      '${_product.movingAverageCost != null ? ' · ${t("Avg cost", "Average na puhunan")}: ${pesos(_product.movingAverageCost!)}/pc' : ''}'
-                : t('Untracked stock', 'Hindi binibilang ang stock'),
-            style: strong,
-          ),
-          if (_product.tracked) ...[
-            gap,
-            OutlinedButton.icon(
-              key: const ValueKey('adjust-stock-button'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: () async {
-                final adjusted = await Navigator.push<bool>(
-                  context,
-                  MaterialPageRoute<bool>(
-                    builder: (_) =>
-                        StockAdjustmentPage(widget.workspace, _product),
-                  ),
-                );
-                if (adjusted == true && mounted) {
-                  _changed = true;
-                  await _refreshProduct();
-                }
-              },
-              icon: const Icon(Icons.tune),
-              label: Text(
-                t('Adjust Stock / Record Loss', 'Ayusin ang stock / Lugi'),
-              ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: corners,
+              border: Border.all(color: c.border),
             ),
-          ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    ProductAvatar(
+                      imageKey: _product.imageKey,
+                      radius: 26,
+                      iconSize: 28,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_product.category != null) ...[
+                            CategoryBadge(
+                              name: _product.category!,
+                              colorKey:
+                                  widget.categoryColorKey ??
+                                  resolveCategoryColorKey(_product.category!),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                          Text(
+                            pesos(_product.price),
+                            style: context.amountStyle.copyWith(
+                              fontSize: 20,
+                              color: c.primaryStrong,
+                            ),
+                          ),
+                          Text(
+                            _product.tracked
+                                ? t(
+                                    'Stock managed in Inventory',
+                                    'Pinamamahalaan ang stock sa Inventory',
+                                  )
+                                : t(
+                                    'Untracked product',
+                                    'Hindi binibilang ang stock',
+                                  ),
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('edit-product-button'),
+                        onPressed: _editProduct,
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: Text(t('Edit Product', 'Ayusin')),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('delete-or-archive-product'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.danger,
+                        ),
+                        onPressed: _deleteOrArchiveProduct,
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: Text(t('Delete / Archive', 'Burahin')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 12),
           Text(
             t('Selling units & prices', 'Mga unit at presyo'),
@@ -1038,10 +1147,11 @@ class AddProductPage extends StatefulWidget {
 }
 
 class _AddProductPageState extends State<AddProductPage> {
+  static const _kAddCategorySentinel = '__sari_add_new_category__';
+
   final _name = TextEditingController();
   final _price = TextEditingController();
   final _unitCost = TextEditingController();
-  final _category = TextEditingController();
   final _barcode = TextEditingController();
   final _openingStock = TextEditingController();
   final _threshold = TextEditingController();
@@ -1049,23 +1159,94 @@ class _AddProductPageState extends State<AddProductPage> {
   late final ProductPhotoPicker _photoPicker =
       widget.photoPicker ?? createDefaultProductPhotoPicker();
 
+  List<String> _categories = List<String>.of(kDefaultProductCategories);
+  String? _selectedCategory;
   bool _favorite = false;
   bool _tracked = false;
   String? _imageKey;
+  Uint8List? _rawPhotoBytes;
   String? _error;
   bool _saving = false;
   bool _pickingPhoto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCategories();
+  }
+
+  Future<void> _loadCategories({String? selectAfterLoad}) async {
+    try {
+      final list = await widget.workspace.listProductCategories();
+      if (!mounted) return;
+      final names = list.map((c) => c.name).toList();
+      setState(() {
+        _categories = names;
+        if (selectAfterLoad != null && names.contains(selectAfterLoad)) {
+          _selectedCategory = selectAfterLoad;
+        } else if (_selectedCategory != null &&
+            !names.contains(_selectedCategory)) {
+          _selectedCategory = null;
+        }
+      });
+    } catch (_) {
+      // Keep current list if loading fails.
+    }
+  }
+
+  Future<void> _onCategorySelected(String? value) async {
+    if (value == _kAddCategorySentinel) {
+      // Wait one microtask/frame so the dropdown menu route finishes popping.
+      await Future<void>.delayed(Duration.zero);
+      if (!mounted) return;
+      final created = await showQuickAddCategoryDialog(
+        context,
+        widget.workspace,
+      );
+      if (created != null && mounted) {
+        await _loadCategories(selectAfterLoad: created);
+      }
+      return;
+    }
+    setState(() => _selectedCategory = value);
+  }
+
+  Future<void> _openCategoriesManager() async {
+    if (_saving) return;
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(builder: (_) => CategoriesPage(widget.workspace)),
+    );
+    if (mounted) await _loadCategories();
+  }
 
   @override
   void dispose() {
     _name.dispose();
     _price.dispose();
     _unitCost.dispose();
-    _category.dispose();
     _barcode.dispose();
     _openingStock.dispose();
     _threshold.dispose();
     super.dispose();
+  }
+
+  Future<void> _cropAndSaveRawBytes(Uint8List rawBytes) async {
+    final croppedBytes = await Navigator.push<Uint8List>(
+      context,
+      MaterialPageRoute<Uint8List>(
+        builder: (_) => ProductPhotoCropPage(imageBytes: rawBytes),
+      ),
+    );
+    if (!mounted || croppedBytes == null) return;
+    final savedKey = await _photoPicker.saveImageBytes(croppedBytes);
+    if (!mounted) return;
+    if (savedKey != null) {
+      setState(() {
+        _rawPhotoBytes = rawBytes;
+        _imageKey = savedKey;
+      });
+    }
   }
 
   Future<void> _pickPhoto(PhotoSource source) async {
@@ -1073,10 +1254,10 @@ class _AddProductPageState extends State<AddProductPage> {
     final t = Language.of(context);
     setState(() => _pickingPhoto = true);
     try {
-      final savedKey = await _photoPicker.pickAndSave(source);
+      final rawBytes = await _photoPicker.pickImageBytes(source);
       if (!mounted) return;
-      if (savedKey != null) {
-        setState(() => _imageKey = savedKey);
+      if (rawBytes != null) {
+        await _cropAndSaveRawBytes(rawBytes);
       }
     } catch (_) {
       if (!mounted) return;
@@ -1090,6 +1271,17 @@ class _AddProductPageState extends State<AddProductPage> {
           ),
         ),
       );
+    } finally {
+      if (mounted) setState(() => _pickingPhoto = false);
+    }
+  }
+
+  Future<void> _adjustPhoto() async {
+    final raw = _rawPhotoBytes;
+    if (_saving || _pickingPhoto || raw == null) return;
+    setState(() => _pickingPhoto = true);
+    try {
+      await _cropAndSaveRawBytes(raw);
     } finally {
       if (mounted) setState(() => _pickingPhoto = false);
     }
@@ -1126,7 +1318,7 @@ class _AddProductPageState extends State<AddProductPage> {
       unitCostText: _unitCost.text,
       tracked: _tracked,
       openingStockText: _openingStock.text,
-      category: _category.text,
+      category: _selectedCategory ?? '',
       favorite: _favorite,
       imageKey: _imageKey,
       lowStockThresholdText: _threshold.text,
@@ -1259,11 +1451,16 @@ class _AddProductPageState extends State<AddProductPage> {
                   ),
                   child: Row(
                     children: [
-                      ProductAvatar(
-                        key: const ValueKey('product-photo-preview'),
-                        imageKey: _imageKey,
-                        radius: 32,
-                        iconSize: 34,
+                      GestureDetector(
+                        onTap: hasPhoto && _rawPhotoBytes != null
+                            ? _adjustPhoto
+                            : null,
+                        child: ProductAvatar(
+                          key: const ValueKey('product-photo-preview'),
+                          imageKey: _imageKey,
+                          radius: 32,
+                          iconSize: 34,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -1318,6 +1515,22 @@ class _AddProductPageState extends State<AddProductPage> {
                                   ),
                                   label: Text(t('Gallery', 'Gallery')),
                                 ),
+                                if (hasPhoto && _rawPhotoBytes != null)
+                                  OutlinedButton.icon(
+                                    key: const ValueKey('product-photo-adjust'),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                    ),
+                                    onPressed: _saving || _pickingPhoto
+                                        ? null
+                                        : _adjustPhoto,
+                                    icon: const Icon(Icons.crop, size: 16),
+                                    label: Text(t('Adjust', 'Ayusin')),
+                                  ),
                                 if (hasPhoto)
                                   TextButton.icon(
                                     key: const ValueKey('product-photo-remove'),
@@ -1327,8 +1540,10 @@ class _AddProductPageState extends State<AddProductPage> {
                                     ),
                                     onPressed: _saving
                                         ? null
-                                        : () =>
-                                              setState(() => _imageKey = null),
+                                        : () => setState(() {
+                                            _imageKey = null;
+                                            _rawPhotoBytes = null;
+                                          }),
                                     icon: const Icon(
                                       Icons.delete_outline,
                                       size: 16,
@@ -1399,14 +1614,90 @@ class _AddProductPageState extends State<AddProductPage> {
                   ),
                 ),
                 gap,
-                TextField(
-                  key: const ValueKey('product-category'),
-                  controller: _category,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: t('Category (optional)', 'Kategorya (opsyonal)'),
-                    border: const OutlineInputBorder(),
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: InputDecorator(
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 14,
+                          ),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String?>(
+                            key: const ValueKey('product-category'),
+                            isExpanded: true,
+                            isDense: true,
+                            hint: Text(
+                              t('Choose Category', 'Pumili ng kategorya'),
+                              style: TextStyle(color: c.textSecondary),
+                            ),
+                            value: _categories.contains(_selectedCategory)
+                                ? _selectedCategory
+                                : null,
+                            items: [
+                              DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text(
+                                  t('Choose Category', 'Pumili ng kategorya'),
+                                  style: TextStyle(color: c.textSecondary),
+                                ),
+                              ),
+                              for (final cat in _categories)
+                                DropdownMenuItem<String?>(
+                                  value: cat,
+                                  child: Text(
+                                    cat,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              DropdownMenuItem<String?>(
+                                key: const ValueKey(
+                                  'dropdown-add-new-category',
+                                ),
+                                value: _kAddCategorySentinel,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.add_circle_outline,
+                                      size: 18,
+                                      color: c.primary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        t(
+                                          'Add new category...',
+                                          'Magdagdag ng kategorya...',
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: c.primaryStrong,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            onChanged: _saving ? null : _onCategorySelected,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      key: const ValueKey('manage-categories-button'),
+                      tooltip: t('Manage categories', 'Ayusin ang kategorya'),
+                      onPressed: _saving ? null : _openCategoriesManager,
+                      icon: Icon(Icons.tune, color: c.primary),
+                    ),
+                  ],
                 ),
                 gap,
                 TextField(

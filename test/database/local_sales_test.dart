@@ -3851,4 +3851,103 @@ void main() {
     expect(summary.knownProfit, 1000);
     expect(summary.unknownCostSales, 0);
   });
+
+  test('product category management supports starter defaults, add, rename (updates products), and delete (clears product category safely)', () async {
+    // 1. Starter defaults are available immediately.
+    var categories = await store.listProductCategories();
+    expect(categories.map((c) => c.name), contains('Drinks'));
+
+    // 2. Add a custom category with a custom color and assign a product to it.
+    await store.addProductCategory('Frozen', colorKey: 'sky');
+    final ice = await store.addProduct(
+      const NewProductInput(
+        name: 'Ice Candy',
+        price: 500,
+        tracked: false,
+        category: 'Frozen',
+      ),
+    );
+    categories = await store.listProductCategories();
+    final frozenCat = categories.firstWhere((c) => c.name == 'Frozen');
+    expect(frozenCat.productCount, 1);
+    expect(frozenCat.colorKey, 'sky');
+
+    // 3. Rename updates existing product's category and color atomically.
+    await store.renameProductCategory(
+      'Frozen',
+      'Cold Treats',
+      colorKey: 'violet',
+    );
+    final afterRename = (await store.listProducts()).firstWhere(
+      (p) => p.id == ice.id,
+    );
+    expect(afterRename.category, 'Cold Treats');
+    categories = await store.listProductCategories();
+    expect(
+      categories.firstWhere((c) => c.name == 'Cold Treats').colorKey,
+      'violet',
+    );
+
+    // 4. Delete clears category on affected products without deleting the product.
+    final affected = await store.deleteProductCategory('Cold Treats');
+    expect(affected, 1);
+    final afterDelete = (await store.listProducts()).firstWhere(
+      (p) => p.id == ice.id,
+    );
+    expect(afterDelete.category, isNull);
+    categories = await store.listProductCategories();
+    expect(categories.any((c) => c.name == 'Cold Treats'), isFalse);
+  });
+
+  test('updateProduct updates catalog attributes and enforces duplicate name/barcode conflicts', () async {
+    final prod = await store.addProduct(
+      const NewProductInput(
+        name: 'Sardines',
+        price: 2500,
+        tracked: true,
+        openingStock: 10,
+        category: 'Canned Goods',
+        barcode: '480111',
+      ),
+    );
+    await store.addProduct(
+      const NewProductInput(
+        name: 'Tuna',
+        price: 3500,
+        tracked: false,
+        barcode: '480222',
+      ),
+    );
+
+    final updated = await store.updateProduct(
+      prod.id,
+      const UpdateProductInput(
+        name: 'Mega Sardines',
+        category: 'Canned Goods',
+        favorite: true,
+        imageKey: 'canned',
+        lowStockThreshold: 4,
+        barcode: '480333',
+      ),
+    );
+    expect(updated.name, 'Mega Sardines');
+    expect(updated.favorite, isTrue);
+    expect(updated.imageKey, 'canned');
+    expect(updated.lowStockThreshold, 4);
+    expect(updated.barcode, '480333');
+    expect(updated.available, 10);
+
+    await expectLater(
+      () =>
+          store.updateProduct(prod.id, const UpdateProductInput(name: 'Tuna')),
+      throwsA(ProductConflict.duplicateName),
+    );
+    await expectLater(
+      () => store.updateProduct(
+        prod.id,
+        const UpdateProductInput(name: 'Mega Sardines', barcode: '480222'),
+      ),
+      throwsA(ProductConflict.duplicateBarcode),
+    );
+  });
 }

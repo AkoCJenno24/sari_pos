@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
 import '../../catalog/application/store_workspace.dart';
+import '../../catalog/presentation/categories_page.dart';
 import '../../cloud/application/cloud_gateway.dart';
 import '../../cloud/domain/backup_and_account.dart';
 import '../../cloud/domain/plan_entitlements.dart';
@@ -38,6 +39,7 @@ class _SettingsPageState extends State<SettingsPage> {
   AccountBinding? _account;
   PlanEntitlement? _entitlement;
   OwnerLockConfig _lockConfig = const OwnerLockConfig(enabled: false);
+  int _categoryCount = 0;
   bool _loading = true;
 
   @override
@@ -50,11 +52,13 @@ class _SettingsPageState extends State<SettingsPage> {
     final account = await widget.workspace.getAccountBinding();
     final entitlement = await widget.workspace.getPlanEntitlement();
     final lockConfig = await widget.workspace.getOwnerLockConfig();
+    final categories = await widget.workspace.listProductCategories();
     if (!mounted) return;
     setState(() {
       _account = account;
       _entitlement = entitlement;
       _lockConfig = lockConfig;
+      _categoryCount = categories.length;
       _loading = false;
     });
   }
@@ -273,6 +277,36 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       trailing: const Icon(Icons.edit_outlined),
                       onTap: _editStoreName,
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      key: const ValueKey('settings-product-categories'),
+                      leading: Icon(Icons.label_outline, color: c.primary),
+                      title: Text(
+                        t('Product Categories', 'Mga Kategorya'),
+                        style: context.strongStyle.copyWith(fontSize: 16),
+                      ),
+                      subtitle: Text(
+                        _categoryCount == 0
+                            ? t(
+                                'Add or organize product categories',
+                                'Magdagdag o ayusin ang mga kategorya',
+                              )
+                            : t(
+                                '$_categoryCount ${_categoryCount == 1 ? 'category' : 'categories'}',
+                                '$_categoryCount kategorya',
+                              ),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute<bool>(
+                            builder: (_) => CategoriesPage(widget.workspace),
+                          ),
+                        );
+                        if (mounted) _load();
+                      },
                     ),
                     const Divider(height: 1),
                     ListTile(

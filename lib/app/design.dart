@@ -491,57 +491,36 @@ class DemoPage extends StatelessWidget {
                         trailing != null)
                       SizedBox(
                         height: 48,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            if (drawer != null)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: IconButton(
-                                  key: const ValueKey('menu-button'),
-                                  onPressed: () =>
-                                      Scaffold.of(scaffoldContext).openDrawer(),
-                                  tooltip: t('Menu', 'Menu'),
-                                  icon: Icon(Icons.menu, color: c.textPrimary),
-                                ),
-                              )
-                            else if (back != null)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: IconButton(
-                                  onPressed: back,
-                                  tooltip: t('Back', 'Bumalik'),
-                                  icon: Icon(
-                                    Icons.arrow_back,
-                                    color: c.textPrimary,
-                                  ),
-                                ),
-                              ),
-                            if (title != null)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 48,
-                                ),
-                                child: Text(
-                                  title!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: context.strongStyle.copyWith(
-                                    fontSize: 20,
-                                  ),
-                                ),
-                              ),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: ValueListenableBuilder<int>(
-                                valueListenable: SyncActivity.instance,
-                                builder: (context, activeSyncs, _) {
-                                  final syncing = activeSyncs > 0;
-                                  if (!syncing && trailing == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return Row(
+                        child: ValueListenableBuilder<int>(
+                          valueListenable: SyncActivity.instance,
+                          builder: (context, activeSyncs, _) {
+                            final syncing = activeSyncs > 0;
+                            final Widget? leadingWidget = drawer != null
+                                ? IconButton(
+                                    key: const ValueKey('menu-button'),
+                                    onPressed: () =>
+                                        Scaffold.of(scaffoldContext)
+                                            .openDrawer(),
+                                    tooltip: t('Menu', 'Menu'),
+                                    icon: Icon(
+                                      Icons.menu,
+                                      color: c.textPrimary,
+                                    ),
+                                  )
+                                : back != null
+                                ? IconButton(
+                                    onPressed: back,
+                                    tooltip: t('Back', 'Bumalik'),
+                                    icon: Icon(
+                                      Icons.arrow_back,
+                                      color: c.textPrimary,
+                                    ),
+                                  )
+                                : null;
+                            final Widget? trailingWidget =
+                                (!syncing && trailing == null)
+                                ? null
+                                : Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       if (syncing)
@@ -563,10 +542,24 @@ class DemoPage extends StatelessWidget {
                                       ?trailing,
                                     ],
                                   );
-                                },
-                              ),
-                            ),
-                          ],
+                            return NavigationToolbar(
+                              centerMiddle: true,
+                              middleSpacing: 8,
+                              leading: leadingWidget,
+                              middle: title == null
+                                  ? null
+                                  : Text(
+                                      title!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
+                                      style: context.strongStyle.copyWith(
+                                        fontSize: 20,
+                                      ),
+                                    ),
+                              trailing: trailingWidget,
+                            );
+                          },
                         ),
                       ),
                     Expanded(child: child),

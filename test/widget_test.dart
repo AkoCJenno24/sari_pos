@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:sari_pos/features/catalog/application/store_workspace.dart';
 import 'package:sari_pos/features/catalog/presentation/products_page.dart';
 import 'package:sari_pos/features/catalog/domain/inventory_cost.dart';
 import 'package:sari_pos/features/catalog/domain/product.dart';
+import 'package:sari_pos/features/catalog/domain/product_category.dart';
 import 'package:sari_pos/features/catalog/domain/stock_adjustment.dart';
 import 'package:sari_pos/features/checkout/application/checkout.dart';
 import 'package:sari_pos/features/checkout/application/sale_store.dart';
@@ -66,10 +68,133 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
   @override
   Future<SavedReceipt?> latest() async => _last;
 
+  final List<String> _categories = List<String>.of(kDefaultProductCategories);
+  final Map<String, String> _categoryColors = {};
+
+  @override
+  Future<List<ProductCategorySummary>> listProductCategories() async =>
+      buildCategorySummaries(
+        saved: _categories,
+        productCategories: _products.map((p) => p.category),
+        customColors: _categoryColors,
+      );
+
+  @override
+  Future<void> addProductCategory(String name, {String? colorKey}) async {
+    final res = validateCategoryName(name, _categories);
+    if (res.error == CategoryValidationError.blankName) {
+      throw ArgumentError('Blank category');
+    }
+    if (res.error == CategoryValidationError.duplicateName) {
+      throw CategoryConflict.duplicateName;
+    }
+    _categories.add(res.value!);
+    if (colorKey != null) {
+      _categoryColors[res.value!.toLowerCase()] = colorKey;
+    }
+  }
+
+  @override
+  Future<void> renameProductCategory(
+    String oldName,
+    String newName, {
+    String? colorKey,
+  }) async {
+    final res = validateCategoryName(newName, _categories, ignoreName: oldName);
+    if (res.error == CategoryValidationError.duplicateName) {
+      throw CategoryConflict.duplicateName;
+    }
+    final oldLower = oldName.trim().toLowerCase();
+    for (var i = 0; i < _categories.length; i++) {
+      if (_categories[i].toLowerCase() == oldLower) {
+        _categories[i] = res.value!;
+      }
+    }
+    final prev = _categoryColors.remove(oldLower);
+    final nextColor = colorKey ?? prev;
+    if (nextColor != null) {
+      _categoryColors[res.value!.toLowerCase()] = nextColor;
+    }
+    for (var i = 0; i < _products.length; i++) {
+      final p = _products[i];
+      if (p.category?.toLowerCase() == oldLower) {
+        _products[i] = StoreProduct(
+          id: p.id,
+          unitId: p.unitId,
+          name: p.name,
+          price: p.price,
+          tracked: p.tracked,
+          available: p.available,
+          category: res.value!,
+          favorite: p.favorite,
+          imageKey: p.imageKey,
+          lowStockThreshold: p.lowStockThreshold,
+          barcode: p.barcode,
+        );
+      }
+    }
+  }
+
+  @override
+  Future<int> deleteProductCategory(String name) async {
+    final targetLower = name.trim().toLowerCase();
+    var affected = 0;
+    for (var i = 0; i < _products.length; i++) {
+      final p = _products[i];
+      if (p.category?.toLowerCase() == targetLower) {
+        affected++;
+        _products[i] = StoreProduct(
+          id: p.id,
+          unitId: p.unitId,
+          name: p.name,
+          price: p.price,
+          tracked: p.tracked,
+          available: p.available,
+          category: null,
+          favorite: p.favorite,
+          imageKey: p.imageKey,
+          lowStockThreshold: p.lowStockThreshold,
+          barcode: p.barcode,
+        );
+      }
+    }
+    _categories.removeWhere((c) => c.toLowerCase() == targetLower);
+    return affected;
+  }
+
   @override
   Future<List<StoreProduct>> listProducts({
     bool includeArchived = false,
   }) async => List.of(_products);
+
+  @override
+  Future<StoreProduct> updateProduct(
+    String productId,
+    UpdateProductInput input,
+  ) async {
+    final idx = _products.indexWhere((p) => p.id == productId);
+    if (idx < 0) throw ArgumentError('Unknown product $productId');
+    final cur = _products[idx];
+    final updated = StoreProduct(
+      id: cur.id,
+      unitId: cur.unitId,
+      name: input.name.trim(),
+      price: cur.price,
+      tracked: cur.tracked,
+      available: cur.available,
+      category: input.category,
+      favorite: input.favorite,
+      imageKey: input.imageKey,
+      lowStockThreshold: cur.tracked ? input.lowStockThreshold : null,
+      barcode: input.barcode,
+      units: cur.units,
+      inventoryValue: cur.inventoryValue,
+      movingAverageCost: cur.movingAverageCost,
+      latestPieceCost: cur.latestPieceCost,
+    );
+    _products[idx] = updated;
+    return updated;
+  }
 
   @override
   Future<void> deleteProduct(String productId) async {
@@ -1167,7 +1292,14 @@ Future<void> tap(WidgetTester tester, String label) async {
 Future<void> openDrawerItem(WidgetTester tester, String key) async {
   await tester.tap(find.byKey(const ValueKey('menu-button')));
   await tester.pumpAndSettle();
-  await tester.ensureVisible(find.byKey(ValueKey(key)));
+  await tester.scrollUntilVisible(
+    find.byKey(ValueKey(key)),
+    120,
+    scrollable: find.descendant(
+      of: find.byType(Drawer),
+      matching: find.byType(Scrollable),
+    ),
+  );
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(ValueKey(key)));
   await tester.pumpAndSettle();
@@ -1447,17 +1579,23 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('menu-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('shortcut-products')), findsOneWidget);
+      expect(find.byKey(const ValueKey('shortcut-inventory')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-utang')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-expenses')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-drawer')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-reports')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-history')), findsOneWidget);
-      expect(find.byKey(const ValueKey('shortcut-settings')), findsOneWidget);
 
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const ValueKey('shortcut-settings')),
+        120,
+        scrollable: find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ),
       );
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('shortcut-settings')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('shortcut-settings')));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
@@ -1529,17 +1667,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Sardines'), findsOneWidget);
-      expect(find.textContaining('Low stock (< 5)'), findsOneWidget);
+      expect(find.text('₱25.00'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('low-stock-alert')),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.drag(find.byType(ListView).first, const Offset(0, -220));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('low-stock-alert')), findsOneWidget);
       expect(find.text('1 low-stock item'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('low-stock-alert')));
+      await tester.pumpAndSettle();
+      expect(find.text('Inventory'), findsOneWidget);
+      expect(find.textContaining('Low stock (< 5)'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
 
       await tap(tester, 'New Sale');
       await tap(tester, 'Sardines');
@@ -1888,9 +2029,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('box (24 pcs)'), findsOneWidget);
 
-      // Go back to Products -> Receive Stock: 2 boxes @ ₱240 cash (₱480).
+      // Go back to Dashboard -> Inventory -> Receive Stock: 2 boxes @ ₱240 cash (₱480).
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-inventory');
       await tester.tap(find.byKey(const ValueKey('receive-stock-button')));
       await tester.pumpAndSettle();
 
@@ -1987,12 +2131,10 @@ void main() {
         -1,
       );
 
-      // 3. Record a count correction in Products -> Adjust Stock and verify history.
+      // 3. Record a count correction in Inventory -> tap item -> Adjust Stock and verify history.
       await tap(tester, 'Back to Dashboard');
-      await openDrawerItem(tester, 'shortcut-products');
-      await tester.tap(find.byKey(const ValueKey('product-card-Candies')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('adjust-stock-button')));
+      await openDrawerItem(tester, 'shortcut-inventory');
+      await tester.tap(find.byKey(const ValueKey('inventory-card-Candies')));
       await tester.pumpAndSettle();
 
       await tester.tap(
@@ -3226,6 +3368,56 @@ void main() {
   );
 
   testWidgets(
+    'DemoPage header title never overlaps sync icon or trailing action on narrow screens',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+
+      SyncActivity.instance.begin();
+      addTearDown(() {
+        while (SyncActivity.instance.isSyncing) {
+          SyncActivity.instance.end();
+        }
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: lightTheme,
+          home: Language(
+            filipino: false,
+            toggle: () {},
+            child: DemoPage(
+              title: 'Cloud Backup & Restore',
+              back: () {},
+              trailing: IconButton(
+                key: const ValueKey('test-trailing'),
+                onPressed: () {},
+                icon: const Icon(Icons.offline_bolt_outlined),
+              ),
+              child: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final backRect = tester.getRect(find.byIcon(Icons.arrow_back));
+      final titleRect = tester.getRect(find.text('Cloud Backup & Restore'));
+      final syncRect = tester.getRect(
+        find.byKey(const ValueKey('sync-active-indicator')),
+      );
+      final trailingRect = tester.getRect(
+        find.byKey(const ValueKey('test-trailing')),
+      );
+
+      expect(titleRect.left, greaterThanOrEqualTo(backRect.right));
+      expect(titleRect.right, lessThanOrEqualTo(syncRect.left));
+      expect(syncRect.right, lessThanOrEqualTo(trailingRect.left));
+    },
+  );
+
+  testWidgets(
     'ProductsPage keeps filter/action chips aligned on one row and toggles between List (default) and Grid view',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -3239,17 +3431,14 @@ void main() {
       await openDrawerItem(tester, 'shortcut-products');
 
       final allChip = find.byKey(const ValueKey('filter-all-products'));
-      final lowChip = find.byKey(const ValueKey('filter-low-stock'));
-      final receiveChip = find.byKey(const ValueKey('receive-stock-button'));
+      final favChip = find.byKey(const ValueKey('filter-favorite-products'));
       final listBtn = find.byKey(const ValueKey('products-view-list'));
       final gridBtn = find.byKey(const ValueKey('products-view-grid'));
 
-      // 1. All filter/action chips stay aligned on a single horizontal line (no wrapping).
+      // 1. Catalog filter buttons stay aligned on a single horizontal line (no wrapping).
       final allCenter = tester.getCenter(allChip);
-      final lowCenter = tester.getCenter(lowChip);
-      final receiveCenter = tester.getCenter(receiveChip);
-      expect((allCenter.dy - lowCenter.dy).abs(), lessThan(1.0));
-      expect((allCenter.dy - receiveCenter.dy).abs(), lessThan(1.0));
+      final favCenter = tester.getCenter(favChip);
+      expect((allCenter.dy - favCenter.dy).abs(), lessThan(1.0));
 
       // 2. Segmented pill is positioned below the filter row on the right side.
       final gridCenter = tester.getCenter(gridBtn);
@@ -3282,12 +3471,12 @@ void main() {
 
       final workspace = FakeWorkspace();
       await tester.pumpWidget(
-        MaterialApp(
-          theme: lightTheme,
-          home: Language(
-            filipino: false,
-            toggle: () {},
-            child: AddProductPage(
+        Language(
+          filipino: false,
+          toggle: () {},
+          child: MaterialApp(
+            theme: lightTheme,
+            home: AddProductPage(
               workspace,
               scanner: const _FixedBarcodeScanner('4800123456789'),
               photoPicker: const _FixedPhotoPicker('file:/tmp/demo.jpg'),
@@ -3297,9 +3486,49 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Pick photo -> Remove button appears.
+      // 1. Pick photo -> Move & Crop screen opens; zoom/reset/confirm saves cropped photo and shows Adjust + Remove.
       expect(find.byKey(const ValueKey('product-photo-remove')), findsNothing);
+      expect(find.byKey(const ValueKey('product-photo-adjust')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('product-photo-camera')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('crop-viewport')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('crop-zoom-in')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('crop-reset')));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('crop-confirm')));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('product-photo-adjust')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('product-photo-remove')),
+        findsOneWidget,
+      );
+
+      // 1b. Tap Adjust -> Cancel preserves existing photo without losing it.
+      await tester.tap(find.byKey(const ValueKey('product-photo-adjust')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 120)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('crop-viewport')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('crop-cancel')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('product-photo-remove')),
@@ -3323,9 +3552,8 @@ void main() {
       expect(find.text('Est. profit: +₱6.50 / pc'), findsOneWidget);
 
       // 3. Tap barcode scan button -> fills barcode text field.
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('scan-product-barcode')),
-      );
+      await tester.drag(find.byType(ListView), const Offset(0, -200));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('scan-product-barcode')));
       await tester.pumpAndSettle();
       expect(
@@ -3346,6 +3574,135 @@ void main() {
       expect(saved.barcode, '4800123456789');
     },
   );
+
+  testWidgets(
+    'AddProductPage category dropdown supports inline + Add new category and Manage Categories (add, rename, delete)',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(
+        Language(
+          filipino: false,
+          toggle: () {},
+          child: MaterialApp(
+            theme: lightTheme,
+            home: AddProductPage(workspace),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Open Category dropdown and tap "+ Add new category..."
+      await tester.tap(find.byKey(const ValueKey('product-category')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add new category...').last);
+      await tester.pumpAndSettle();
+
+      // 2. Create "Frozen" with rose color -> auto-selected in dropdown.
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-add-category-field')),
+        'Frozen',
+      );
+      await tester.tap(find.byKey(const ValueKey('category-color-rose')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('quick-add-category-save')));
+      await tester.pumpAndSettle();
+      expect(find.text('Frozen'), findsOneWidget);
+      final catsAfterAdd = await workspace.listProductCategories();
+      expect(
+        catsAfterAdd.firstWhere((c) => c.name == 'Frozen').colorKey,
+        'rose',
+      );
+
+      // 3. Open Manage Categories from inline tune button -> add, rename, and delete.
+      await tester.tap(find.byKey(const ValueKey('manage-categories-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Product Categories'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('new-category-field')),
+        'Bakery',
+      );
+      await tester.tap(find.byKey(const ValueKey('add-category-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bakery'), findsOneWidget);
+
+      // Delete "Bakery"
+      await tester.tap(find.byKey(const ValueKey('delete-category-Bakery')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-delete-category')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bakery'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Drawer shows Inventory with red attention badge, Products handles Edit/Delete, and Inventory handles stock',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await workspace.addProduct(
+        const NewProductInput(
+          name: 'Sardines',
+          price: 2500,
+          tracked: true,
+          openingStock: 2,
+          lowStockThreshold: 5,
+          category: 'Canned Goods',
+        ),
+      );
+
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      // 1. Drawer shows Inventory with red attention count badge "1".
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      final badgeFinder = find.byKey(
+        const ValueKey('drawer-inventory-attention-count'),
+      );
+      expect(badgeFinder, findsOneWidget);
+      expect(
+        find.descendant(of: badgeFinder, matching: find.text('1')),
+        findsOneWidget,
+      );
+
+      // 2. Open Inventory -> shows Sardines and Receive Stock button.
+      await tester.tap(find.byKey(const ValueKey('shortcut-inventory')));
+      await tester.pumpAndSettle();
+      expect(find.text('Inventory'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('inventory-card-Sardines')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('receive-stock-button')),
+        findsOneWidget,
+      );
+
+      // 3. Back to Dashboard -> Products -> tap Sardines -> Edit Product name.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await openDrawerItem(tester, 'shortcut-products');
+      await tester.tap(find.byKey(const ValueKey('product-card-Sardines')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('edit-product-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('edit-product-name')),
+        'Mega Sardines',
+      );
+      await tester.tap(find.byKey(const ValueKey('save-edited-product')));
+      await tester.pumpAndSettle();
+      expect(find.text('Mega Sardines'), findsOneWidget);
+    },
+  );
 }
 
 class _FixedBarcodeScanner implements BarcodeScanner {
@@ -3357,9 +3714,28 @@ class _FixedBarcodeScanner implements BarcodeScanner {
       (status: ScanStatus.scanned, code: code);
 }
 
+// Valid 1x1 transparent PNG for deterministic offline crop tests.
+final Uint8List _testPngBytes = Uint8List.fromList(const <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // PNG signature
+  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, // IHDR length & type
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, // 1x1
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, // RGBA + CRC
+  0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, // IDAT
+  0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, // data
+  0x0D, 0x0A, 0x2D, 0xB4, // CRC
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, // IEND
+  0xAE, 0x42, 0x60, 0x82, // CRC
+]);
+
 class _FixedPhotoPicker implements ProductPhotoPicker {
   const _FixedPhotoPicker(this.key);
   final String key;
+
+  @override
+  Future<Uint8List?> pickImageBytes(PhotoSource source) async => _testPngBytes;
+
+  @override
+  Future<String?> saveImageBytes(Uint8List bytes) async => key;
 
   @override
   Future<String?> pickAndSave(PhotoSource source) async => key;

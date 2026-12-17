@@ -11,6 +11,7 @@ import '../../l10n/language.dart';
 import '../analytics/presentation/analytics_page.dart';
 import '../catalog/application/barcode_scanner.dart';
 import '../catalog/application/store_workspace.dart';
+import '../catalog/presentation/inventory_page.dart';
 import '../catalog/presentation/products_page.dart';
 import '../checkout/application/checkout.dart';
 import '../checkout/presentation/selection.dart';
@@ -61,6 +62,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   AccountBinding? _account;
   PlanEntitlement? _entitlement;
   int? _productCount;
+  int? _inventoryAttentionCount;
   int? _customerCount;
   bool _locked = false;
   bool _isOnline = false;
@@ -208,6 +210,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       _account = account;
       _entitlement = entitlement;
       _productCount = products.length;
+      _inventoryAttentionCount = products
+          .where((p) => p.needsInventoryAttention)
+          .length;
       _customerCount = customers.length;
     });
   }
@@ -498,22 +503,29 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildCountBadge(BuildContext context, int count, {required Key key}) {
+  Widget _buildCountBadge(
+    BuildContext context,
+    int count, {
+    required Key key,
+    bool danger = false,
+  }) {
     final c = context.colors;
     return Container(
       key: key,
       constraints: const BoxConstraints(minWidth: 28),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: c.primarySoft,
+        color: danger ? c.danger : c.primarySoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: c.primary.withValues(alpha: 0.28)),
+        border: danger
+            ? null
+            : Border.all(color: c.primary.withValues(alpha: 0.28)),
       ),
       child: Text(
         '$count',
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: c.primaryStrong,
+          color: danger ? Colors.white : c.primaryStrong,
           fontSize: 12,
           fontWeight: FontWeight.w800,
           fontFeatures: const [FontFeature.tabularFigures()],
@@ -614,6 +626,24 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     : null,
                 onTap: () =>
                     openRoute(ProductsPage(workspace, scanner: widget.scanner)),
+              ),
+            if (workspace != null)
+              ListTile(
+                key: const ValueKey('shortcut-inventory'),
+                leading: Icon(Icons.warehouse_outlined, color: c.primary),
+                title: Text(
+                  t('Inventory', 'Imbentaryo'),
+                  style: context.strongStyle.copyWith(fontSize: 16),
+                ),
+                trailing: (_inventoryAttentionCount ?? 0) > 0
+                    ? _buildCountBadge(
+                        context,
+                        _inventoryAttentionCount!,
+                        key: const ValueKey('drawer-inventory-attention-count'),
+                        danger: true,
+                      )
+                    : null,
+                onTap: () => openRoute(InventoryPage(workspace)),
               ),
             ListTile(
               key: const ValueKey('shortcut-utang'),
@@ -1048,8 +1078,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   await Navigator.push(
                     context,
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          ProductsPage(workspace, initialLowStockOnly: true),
+                      builder: (_) => InventoryPage(
+                        workspace,
+                        initialFilter: InventoryFilter.attention,
+                      ),
                     ),
                   );
                   if (mounted) _refresh();
