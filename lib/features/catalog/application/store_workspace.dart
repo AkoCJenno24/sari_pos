@@ -1,3 +1,4 @@
+import '../../analytics/domain/analytics.dart';
 import '../../checkout/domain/sale.dart';
 import '../../cloud/application/cloud_gateway.dart';
 import '../../cloud/domain/backup_and_account.dart';
@@ -55,6 +56,10 @@ abstract interface class StoreWorkspace {
   );
   Future<List<OwnerMoveRecord>> listOwnerMoves();
   Future<StoreReport> buildReport(
+    ReportDateRange range, {
+    bool isPremium = false,
+  });
+  Future<StoreAnalytics> buildAnalytics(
     ReportDateRange range, {
     bool isPremium = false,
   });

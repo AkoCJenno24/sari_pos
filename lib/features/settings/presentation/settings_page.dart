@@ -460,7 +460,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       trailing: Text(
-                        'v1.0.0',
+                        kAppVersion,
                         style: TextStyle(
                           color: c.textSecondary,
                           fontWeight: FontWeight.bold,

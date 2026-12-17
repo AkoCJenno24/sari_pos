@@ -88,6 +88,29 @@ void main() {
       expect(tracked.value!.category, 'Canned');
       expect(tracked.value!.barcode, '4800012345678');
       expect(tracked.value!.favorite, isTrue);
+      expect(tracked.value!.unitCost, isNull);
+
+      final withCost = validateProductInput(
+        name: 'Sardines',
+        priceText: '25',
+        unitCostText: '19.50',
+        tracked: true,
+        openingStockText: '10',
+      );
+      expect(withCost.error, isNull);
+      expect(withCost.value!.unitCost, 1950);
+
+      for (final bad in ['0', '-5', 'abc', '12.345']) {
+        expect(
+          validateProductInput(
+            name: 'Sardines',
+            priceText: '25',
+            unitCostText: bad,
+            tracked: false,
+          ).error,
+          ProductValidationError.invalidUnitCost,
+        );
+      }
     },
   );
 

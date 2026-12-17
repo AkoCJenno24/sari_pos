@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/sync_activity.dart';
 import '../l10n/language.dart';
+
+const String kAppVersion = 'v1.0.0';
 
 // Fresh Emerald & Crisp Slate ("Modern Tindahan") — Light Mode defaults.
 const teal = Color(0xff059669); // Emerald 600 (Primary Brand)
@@ -529,11 +532,40 @@ class DemoPage extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                            if (trailing != null)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: trailing!,
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: ValueListenableBuilder<int>(
+                                valueListenable: SyncActivity.instance,
+                                builder: (context, activeSyncs, _) {
+                                  final syncing = activeSyncs > 0;
+                                  if (!syncing && trailing == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (syncing)
+                                        Padding(
+                                          key: const ValueKey(
+                                            'sync-active-indicator',
+                                          ),
+                                          padding: EdgeInsets.only(
+                                            right: trailing != null ? 2 : 8,
+                                          ),
+                                          child: _SpinningSyncIcon(
+                                            color: c.primary,
+                                            tooltip: t(
+                                              'Syncing...',
+                                              'Nagsi-sync...',
+                                            ),
+                                          ),
+                                        ),
+                                      ?trailing,
+                                    ],
+                                  );
+                                },
                               ),
+                            ),
                           ],
                         ),
                       ),
@@ -679,4 +711,102 @@ class _GlobalNavShortcut extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SpinningSyncIcon extends StatefulWidget {
+  const _SpinningSyncIcon({required this.color, required this.tooltip});
+
+  final Color color;
+  final String tooltip;
+
+  @override
+  State<_SpinningSyncIcon> createState() => _SpinningSyncIconState();
+}
+
+class _SpinningSyncIconState extends State<_SpinningSyncIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: widget.tooltip,
+    child: RotationTransition(
+      turns: _controller,
+      child: Icon(Icons.sync, color: widget.color, size: 22),
+    ),
+  );
+}
+
+/// Shared local storefront illustration used on the Dashboard and Login hero cards.
+class SariStorefrontArtwork extends StatelessWidget {
+  const SariStorefrontArtwork({super.key});
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: 2.6,
+    child: CustomPaint(painter: _SariStorefrontPainter(context.colors)),
+  );
+}
+
+class _SariStorefrontPainter extends CustomPainter {
+  const _SariStorefrontPainter(this.colors);
+  final SariColors colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 320);
+    final p = Paint();
+    void box(double x, double y, double w, double h, Color color) =>
+        canvas.drawRect(Rect.fromLTWH(x, y, w, h), p..color = color);
+    const sun = Color(0xfffde68a);
+    const leaf = Color(0xff34d399);
+    const wall = Color(0xffecfdf5);
+    const frame = Color(0xff0f172a);
+    canvas.drawCircle(const Offset(242, 50), 35, p..color = sun);
+    for (final x in [30.0, 290.0]) {
+      canvas.drawCircle(Offset(x, 145), 34, p..color = leaf);
+      canvas.drawCircle(Offset(x, 158), 20, p..color = wall);
+    }
+    box(64, 58, 192, 102, wall);
+    box(80, 78, 100, 64, frame);
+    box(192, 78, 48, 82, frame);
+    box(198, 86, 36, 40, colors.primary);
+    box(74, 138, 112, 8, sun);
+    for (var i = 0; i < 6; i++) {
+      box(
+        87 + i * 15.0,
+        110 - i % 3 * 5,
+        10,
+        28 + i % 3 * 5,
+        i.isEven ? sun : wall,
+      );
+    }
+    for (var i = 0; i < 9; i++) {
+      final color = i.isEven ? sun : Colors.white;
+      final x = 52 + i * 24.0;
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, 53)
+          ..lineTo(70 + i * 20, 18)
+          ..lineTo(90 + i * 20, 18)
+          ..lineTo(x + 24, 53)
+          ..close(),
+        p..color = color,
+      );
+      canvas.drawCircle(Offset(x + 12, 53), 12, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SariStorefrontPainter oldDelegate) =>
+      oldDelegate.colors != colors;
 }

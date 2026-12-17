@@ -1,5 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'product_photo_image_native.dart'
+    if (dart.library.html) 'product_photo_image_web.dart';
+
+const String kProductPhotoPrefix = 'file:';
+
+bool isProductPhotoKey(String? key) =>
+    key != null &&
+    key.startsWith(kProductPhotoPrefix) &&
+    key.length > kProductPhotoPrefix.length;
+
+String? productPhotoPath(String? key) =>
+    isProductPhotoKey(key) ? key!.substring(kProductPhotoPrefix.length) : null;
+
 ({IconData icon, Color fg, Color bg}) productVisual(String? key) =>
     switch (key) {
       'coffee' => (
@@ -33,3 +46,37 @@ import 'package:material_ui/material_ui.dart';
         bg: const Color(0xffdcfce7),
       ),
     };
+
+/// Renders a product's local photo when available, or gracefully falls back to
+/// its colored category icon (including on Web or after cross-device restore).
+class ProductAvatar extends StatelessWidget {
+  const ProductAvatar({
+    super.key,
+    required this.imageKey,
+    this.radius = 24,
+    this.iconSize,
+  });
+
+  final String? imageKey;
+  final double radius;
+  final double? iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = productPhotoPath(imageKey);
+    if (path != null) {
+      final img = buildLocalProductPhoto(path, size: radius * 2);
+      if (img != null) {
+        return ClipOval(
+          child: SizedBox(width: radius * 2, height: radius * 2, child: img),
+        );
+      }
+    }
+    final visual = productVisual(imageKey);
+    return CircleAvatar(
+      backgroundColor: visual.bg,
+      radius: radius,
+      child: Icon(visual.icon, color: visual.fg, size: iconSize ?? radius + 4),
+    );
+  }
+}

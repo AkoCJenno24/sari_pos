@@ -35,6 +35,7 @@ class ProductUnit {
 enum ProductValidationError {
   blankName,
   invalidPrice,
+  invalidUnitCost,
   missingOpeningStock,
   invalidOpeningStock,
   invalidThreshold,
@@ -119,6 +120,7 @@ class NewProductInput {
     required this.name,
     required this.price,
     required this.tracked,
+    this.unitCost,
     this.openingStock,
     this.category,
     this.favorite = false,
@@ -130,6 +132,7 @@ class NewProductInput {
   final String name;
   final int price;
   final bool tracked;
+  final int? unitCost;
   final int? openingStock;
   final String? category;
   final bool favorite;
@@ -151,6 +154,7 @@ int? parseWholeCount(String input) {
   required String name,
   required String priceText,
   required bool tracked,
+  String unitCostText = '',
   String openingStockText = '',
   String category = '',
   bool favorite = false,
@@ -165,6 +169,15 @@ int? parseWholeCount(String input) {
   final price = parseCash(priceText.trim());
   if (price == null || price <= 0) {
     return (value: null, error: ProductValidationError.invalidPrice);
+  }
+
+  int? unitCost;
+  final trimmedCost = unitCostText.trim();
+  if (trimmedCost.isNotEmpty) {
+    unitCost = parseCash(trimmedCost);
+    if (unitCost == null || unitCost <= 0) {
+      return (value: null, error: ProductValidationError.invalidUnitCost);
+    }
   }
 
   int? openingStock;
@@ -194,6 +207,7 @@ int? parseWholeCount(String input) {
       name: cleanName,
       price: price,
       tracked: tracked,
+      unitCost: unitCost,
       openingStock: openingStock,
       category: cleanCategory.isEmpty ? null : cleanCategory,
       favorite: favorite,

@@ -605,6 +605,14 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
         free: t('2 months', '2 buwan'),
         premium: t('All-time', 'Lahat ng petsa'),
       ),
+      (
+        feature: t(
+          'Sales & product analytics',
+          'Analytics ng benta at paninda',
+        ),
+        free: '—',
+        premium: t('Included', 'Kasama'),
+      ),
     ];
 
     return Container(

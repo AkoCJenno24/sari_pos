@@ -4,6 +4,8 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../../core/money.dart';
+import '../../core/sync_activity.dart';
+import '../../features/analytics/domain/analytics.dart';
 import '../../features/catalog/application/store_workspace.dart';
 import '../../features/catalog/domain/inventory_cost.dart';
 import '../../features/catalog/domain/product.dart';
@@ -248,10 +250,16 @@ FROM products p WHERE p.id = ?
         [baseUnitId, productId, input.price, input.barcode],
       );
 
+      int? openingValue;
       if (input.tracked) {
         final now = clock().toUtc();
         final opId = ids.v4();
         final seq = await _nextSeq();
+        openingValue = input.openingStock == 0
+            ? 0
+            : (input.unitCost != null
+                  ? input.openingStock! * input.unitCost!
+                  : null);
         await db.customStatement(
           "INSERT INTO operations (id, store_id, seq, kind, recorded_at, business_date, request_digest) SELECT ?,id,?,'opening',?,?,? FROM stores",
           [
@@ -263,8 +271,8 @@ FROM products p WHERE p.id = ?
           ],
         );
         await db.customStatement(
-          'INSERT INTO stock_moves (id, operation_id, product_id, sale_line_id, purchase_line_id, pieces_delta, value_delta, shortage_override, adjustment_kind) VALUES (?,?,?,NULL,NULL,?,NULL,0,NULL)',
-          [ids.v4(), opId, productId, input.openingStock!],
+          'INSERT INTO stock_moves (id, operation_id, product_id, sale_line_id, purchase_line_id, pieces_delta, value_delta, shortage_override, adjustment_kind) VALUES (?,?,?,NULL,NULL,?,?,0,NULL)',
+          [ids.v4(), opId, productId, input.openingStock!, openingValue],
         );
       }
 
@@ -289,7 +297,12 @@ FROM products p WHERE p.id = ?
         lowStockThreshold: input.tracked ? input.lowStockThreshold : null,
         barcode: input.barcode,
         units: [baseUnit],
-        inventoryValue: input.tracked && input.openingStock == 0 ? 0 : null,
+        inventoryValue: openingValue,
+        movingAverageCost:
+            input.tracked && input.openingStock! > 0 && input.unitCost != null
+            ? input.unitCost
+            : null,
+        latestPieceCost: input.unitCost,
       );
     });
   }
@@ -1954,6 +1967,371 @@ ORDER BY revenue DESC, l.name_snapshot ASC
     );
   }
 
+  Future<
+    ({
+      int saleCount,
+      int salesTotal,
+      int cashSales,
+      int gcashSales,
+      int mayaSales,
+      int utangSales,
+      int knownProfit,
+      int unknownCostSales,
+    })
+  >
+  _analyticsPeriodTotals(String startDate, String endDate) async {
+    final vars = [Variable.withString(startDate), Variable.withString(endDate)];
+    final salesRow = await db.customSelect('''
+SELECT
+ COUNT(s.id) AS sale_count,
+ COALESCE(SUM(s.total), 0) AS sales_total,
+ COALESCE(SUM(CASE WHEN p.method='cash' THEN p.applied ELSE 0 END), 0) AS cash_sales,
+ COALESCE(SUM(CASE WHEN p.method='gcash' THEN p.applied ELSE 0 END), 0) AS gcash_sales,
+ COALESCE(SUM(CASE WHEN p.method='maya' THEN p.applied ELSE 0 END), 0) AS maya_sales
+FROM operations o
+JOIN sales s ON s.id=o.id
+LEFT JOIN payments p ON p.id=o.id
+WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
+ AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
+''', variables: vars).getSingle();
+
+    final returnsRow = await db.customSelect('''
+SELECT
+ COALESCE(SUM(r.total), 0) AS returns_total,
+ COALESCE(SUM(r.cash_refunded), 0) AS cash_refunded
+FROM operations o
+JOIN returns r ON r.id=o.id
+WHERE o.kind='sale_return' AND o.business_date >= ? AND o.business_date <= ?
+''', variables: vars).getSingle();
+
+    final utangRow = await db.customSelect('''
+SELECT COALESCE(SUM(d.amount_delta), 0) AS new_utang
+FROM operations o
+JOIN debt_entries d ON d.operation_id=o.id
+WHERE o.kind='sale' AND d.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
+ AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
+''', variables: vars).getSingle();
+
+    final costRow = await db.customSelect('''
+SELECT
+ COALESCE(SUM(
+  CASE
+   WHEN EXISTS (SELECT 1 FROM cost_revisions cr WHERE cr.part_id=c.id)
+    THEN (SELECT cr.revised_profit FROM cost_revisions cr JOIN operations ro ON ro.id=cr.operation_id WHERE cr.part_id=c.id ORDER BY ro.seq DESC LIMIT 1)
+   WHEN c.status='known' THEN c.revenue - c.cost_total
+   ELSE 0
+  END
+ ), 0) AS known_profit,
+ COALESCE(SUM(
+  CASE
+   WHEN EXISTS (SELECT 1 FROM cost_revisions cr WHERE cr.part_id=c.id) THEN 0
+   WHEN c.status!='known' THEN c.revenue
+   ELSE 0
+  END
+ ), 0) AS unknown_cost_sales
+FROM operations o
+JOIN sale_lines l ON l.sale_id=o.id
+JOIN cost_parts c ON c.line_id=l.id
+WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
+ AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
+''', variables: vars).getSingle();
+
+    final returnsTotal = returnsRow.read<int>('returns_total');
+    final cashRefunded = returnsRow.read<int>('cash_refunded');
+    final netSales = (salesRow.read<int>('sales_total') - returnsTotal).clamp(
+      0,
+      1 << 62,
+    );
+    final netCash = (salesRow.read<int>('cash_sales') - cashRefunded).clamp(
+      0,
+      1 << 62,
+    );
+
+    return (
+      saleCount: salesRow.read<int>('sale_count'),
+      salesTotal: netSales,
+      cashSales: netCash,
+      gcashSales: salesRow.read<int>('gcash_sales'),
+      mayaSales: salesRow.read<int>('maya_sales'),
+      utangSales: utangRow.read<int>('new_utang'),
+      knownProfit: costRow.read<int>('known_profit'),
+      unknownCostSales: costRow.read<int>('unknown_cost_sales'),
+    );
+  }
+
+  @override
+  Future<StoreAnalytics> buildAnalytics(
+    ReportDateRange range, {
+    bool isPremium = false,
+  }) async {
+    final todayStr = manilaDay(clock().toUtc());
+    final effective = clampRangeForPlan(
+      range,
+      today: parseIsoDate(todayStr),
+      isPremium: isPremium,
+    );
+    final activeProducts = await listProducts();
+    final productById = {for (final p in activeProducts) p.id: p};
+
+    if (effective.emptyBeforeCutoff) {
+      return StoreAnalytics(
+        range: effective,
+        saleCount: 0,
+        salesTotal: 0,
+        knownProfit: 0,
+        unknownCostSales: 0,
+        previousSaleCount: 0,
+        previousSalesTotal: 0,
+        previousKnownProfit: 0,
+        dailyTrend: const [],
+        hourlyBuckets: const [],
+        paymentMix: const [],
+        productPerformance: const [],
+        categoryBreakdown: const [],
+        slowMovers: [
+          for (final p in activeProducts)
+            SlowMoverRow(
+              productId: p.id,
+              productName: p.name,
+              category: p.category,
+              availableStock: p.tracked ? p.available : null,
+            ),
+        ],
+        restockPriority: const [],
+      );
+    }
+
+    final currentTotals = await _analyticsPeriodTotals(
+      effective.effectiveStart,
+      effective.effectiveEnd,
+    );
+    final prevRange = previousPeriodRange(effective);
+    final previousTotals = await _analyticsPeriodTotals(
+      prevRange.startDate,
+      prevRange.endDate,
+    );
+
+    final vars = [
+      Variable.withString(effective.effectiveStart),
+      Variable.withString(effective.effectiveEnd),
+    ];
+
+    final dailySalesRows = await db.customSelect('''
+SELECT
+ o.business_date,
+ COUNT(s.id) AS sale_count,
+ COALESCE(SUM(s.total), 0) AS sales_total
+FROM operations o
+JOIN sales s ON s.id=o.id
+WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
+ AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
+GROUP BY o.business_date
+ORDER BY o.business_date ASC
+''', variables: vars).get();
+
+    final dailyReturnRows = await db.customSelect('''
+SELECT
+ o.business_date,
+ COALESCE(SUM(r.total), 0) AS returns_total
+FROM operations o
+JOIN returns r ON r.id=o.id
+WHERE o.kind='sale_return' AND o.business_date >= ? AND o.business_date <= ?
+GROUP BY o.business_date
+''', variables: vars).get();
+    final returnsByDate = {
+      for (final r in dailyReturnRows)
+        r.read<String>('business_date'): r.read<int>('returns_total'),
+    };
+
+    final dailyProfitRows = await db.customSelect('''
+SELECT
+ o.business_date,
+ COALESCE(SUM(
+  CASE
+   WHEN EXISTS (SELECT 1 FROM cost_revisions cr WHERE cr.part_id=c.id)
+    THEN (SELECT cr.revised_profit FROM cost_revisions cr JOIN operations ro ON ro.id=cr.operation_id WHERE cr.part_id=c.id ORDER BY ro.seq DESC LIMIT 1)
+   WHEN c.status='known' THEN c.revenue - c.cost_total
+   ELSE 0
+  END
+ ), 0) AS known_profit
+FROM operations o
+JOIN sale_lines l ON l.sale_id=o.id
+JOIN cost_parts c ON c.line_id=l.id
+WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
+ AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
+GROUP BY o.business_date
+''', variables: vars).get();
+    final profitByDate = {
+      for (final r in dailyProfitRows)
+        r.read<String>('business_date'): r.read<int>('known_profit'),
+    };
+
+    final byDate =
+        <String, ({int salesTotal, int knownProfit, int saleCount})>{};
+    for (final r in dailySalesRows) {
+      final date = r.read<String>('business_date');
+      final netSales = (r.read<int>('sales_total') - (returnsByDate[date] ?? 0))
+          .clamp(0, 1 << 62);
+      byDate[date] = (
+        salesTotal: netSales,
+        knownProfit: profitByDate[date] ?? 0,
+        saleCount: r.read<int>('sale_count'),
+      );
+    }
+
+    final dailyTrend = buildContinuousDailyTrend(
+      startIso: effective.effectiveStart,
+      endIso: effective.effectiveEnd,
+      byDate: byDate,
+    );
+
+    final hourlyRows = await db.customSelect('''
+SELECT
+ ((CAST(o.recorded_at / 1000 AS INTEGER) + 28800) % 86400) / 3600 AS pht_hour,
+ COUNT(s.id) AS sale_count,
+ COALESCE(SUM(s.total), 0) AS sales_total
+FROM operations o
+JOIN sales s ON s.id=o.id
+WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
+ AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
+GROUP BY pht_hour
+ORDER BY pht_hour ASC
+''', variables: vars).get();
+    final hourlyBuckets = [
+      for (final r in hourlyRows)
+        HourlySalesBucket(
+          hour: r.read<int>('pht_hour'),
+          salesTotal: r.read<int>('sales_total'),
+          saleCount: r.read<int>('sale_count'),
+        ),
+    ];
+
+    final productRows = await db.customSelect('''
+SELECT
+ COALESCE(l.product_id, 'quick:' || l.name_snapshot) AS product_key,
+ l.product_id,
+ MAX(l.name_snapshot) AS product_name,
+ MAX(p.category) AS category,
+ COALESCE(SUM(c.pieces), 0) AS pieces_sold,
+ COALESCE(SUM(c.revenue), 0) AS revenue,
+ COALESCE(SUM(
+  CASE
+   WHEN EXISTS (SELECT 1 FROM cost_revisions cr WHERE cr.part_id=c.id)
+    THEN (SELECT cr.revised_cost FROM cost_revisions cr JOIN operations ro ON ro.id=cr.operation_id WHERE cr.part_id=c.id ORDER BY ro.seq DESC LIMIT 1)
+   WHEN c.status='known' THEN c.cost_total
+   ELSE 0
+  END
+ ), 0) AS known_cogs,
+ COALESCE(SUM(
+  CASE
+   WHEN EXISTS (SELECT 1 FROM cost_revisions cr WHERE cr.part_id=c.id)
+    THEN (SELECT cr.revised_profit FROM cost_revisions cr JOIN operations ro ON ro.id=cr.operation_id WHERE cr.part_id=c.id ORDER BY ro.seq DESC LIMIT 1)
+   WHEN c.status='known' THEN c.revenue - c.cost_total
+   ELSE 0
+  END
+ ), 0) AS known_profit,
+ COALESCE(SUM(
+  CASE
+   WHEN EXISTS (SELECT 1 FROM cost_revisions cr WHERE cr.part_id=c.id) THEN 0
+   WHEN c.status!='known' THEN c.revenue
+   ELSE 0
+  END
+ ), 0) AS unknown_cost_revenue
+FROM operations o
+JOIN sale_lines l ON l.sale_id=o.id
+JOIN cost_parts c ON c.line_id=l.id
+LEFT JOIN products p ON p.id=l.product_id
+WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
+ AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
+GROUP BY product_key, l.product_id
+ORDER BY revenue DESC, product_name ASC
+''', variables: vars).get();
+
+    final soldProductIds = <String>{};
+    final soldByProductId = <String, ProductAnalyticsRow>{};
+    final productPerformance = <ProductAnalyticsRow>[];
+    for (final r in productRows) {
+      final pid = r.readNullable<String>('product_id');
+      final active = pid != null ? productById[pid] : null;
+      if (pid != null) soldProductIds.add(pid);
+      final row = ProductAnalyticsRow(
+        productKey: r.read<String>('product_key'),
+        productId: pid,
+        productName: active?.name ?? r.read<String>('product_name'),
+        category: active?.category ?? r.readNullable<String>('category'),
+        piecesSold: r.read<int>('pieces_sold'),
+        revenue: r.read<int>('revenue'),
+        knownCogs: r.read<int>('known_cogs'),
+        knownProfit: r.read<int>('known_profit'),
+        unknownCostRevenue: r.read<int>('unknown_cost_revenue'),
+        availableStock: active != null && active.tracked
+            ? active.available
+            : null,
+        lowStockThreshold: active?.lowStockThreshold,
+      );
+      productPerformance.add(row);
+      if (pid != null) soldByProductId[pid] = row;
+    }
+
+    final slowMovers = [
+      for (final p in activeProducts)
+        if (!soldProductIds.contains(p.id))
+          SlowMoverRow(
+            productId: p.id,
+            productName: p.name,
+            category: p.category,
+            availableStock: p.tracked ? p.available : null,
+          ),
+    ];
+
+    final restockPriority =
+        <ProductAnalyticsRow>[
+          for (final p in activeProducts)
+            if (p.tracked && p.isLowStock)
+              soldByProductId[p.id] ??
+                  ProductAnalyticsRow(
+                    productKey: p.id,
+                    productId: p.id,
+                    productName: p.name,
+                    category: p.category,
+                    piecesSold: 0,
+                    revenue: 0,
+                    knownCogs: 0,
+                    knownProfit: 0,
+                    unknownCostRevenue: 0,
+                    availableStock: p.available ?? 0,
+                    lowStockThreshold: p.lowStockThreshold,
+                  ),
+        ]..sort((a, b) {
+          final bySold = b.piecesSold.compareTo(a.piecesSold);
+          if (bySold != 0) return bySold;
+          return (a.availableStock ?? 0).compareTo(b.availableStock ?? 0);
+        });
+
+    return StoreAnalytics(
+      range: effective,
+      saleCount: currentTotals.saleCount,
+      salesTotal: currentTotals.salesTotal,
+      knownProfit: currentTotals.knownProfit,
+      unknownCostSales: currentTotals.unknownCostSales,
+      previousSaleCount: previousTotals.saleCount,
+      previousSalesTotal: previousTotals.salesTotal,
+      previousKnownProfit: previousTotals.knownProfit,
+      dailyTrend: dailyTrend,
+      hourlyBuckets: hourlyBuckets,
+      paymentMix: buildPaymentMix(
+        cash: currentTotals.cashSales,
+        gcash: currentTotals.gcashSales,
+        maya: currentTotals.mayaSales,
+        utang: currentTotals.utangSales,
+      ),
+      productPerformance: productPerformance,
+      categoryBreakdown: buildCategoryBreakdown(productPerformance),
+      slowMovers: slowMovers,
+      restockPriority: restockPriority,
+    );
+  }
+
   @override
   Future<OwnerLockConfig> getOwnerLockConfig() async {
     final rows = await db
@@ -2845,58 +3223,59 @@ ORDER BY o.seq DESC
   }
 
   @override
-  Future<PlanEntitlement> syncPlanWithCloud(CloudGateway gateway) async {
-    final binding = await getAccountBinding();
-    if (binding == null) throw BackupConflict.notRegistered;
-    final now = clock().toUtc();
-    final nowMs = now.millisecondsSinceEpoch;
-    final local = await _readPlanRecord();
-    final remote = await gateway.fetchPlanRecord(
-      ownerId: binding.ownerId,
-      storeId: binding.storeId,
-    );
+  Future<PlanEntitlement> syncPlanWithCloud(CloudGateway gateway) =>
+      SyncActivity.instance.track(() async {
+        final binding = await getAccountBinding();
+        if (binding == null) throw BackupConflict.notRegistered;
+        final now = clock().toUtc();
+        final nowMs = now.millisecondsSinceEpoch;
+        final local = await _readPlanRecord();
+        final remote = await gateway.fetchPlanRecord(
+          ownerId: binding.ownerId,
+          storeId: binding.storeId,
+        );
 
-    // Merge remote renewal/setup state while strictly preserving immutable
-    // trial start/end timestamps.
-    var merged = PlanRecord(
-      setupCompletedAt: local.setupCompletedAt ?? remote?.setupCompletedAt,
-      trialStartsAt: local.trialStartsAt ?? remote?.trialStartsAt,
-      trialEndsAt: local.trialEndsAt ?? remote?.trialEndsAt,
-      paidExpiresAt: _laterMs(local.paidExpiresAt, remote?.paidExpiresAt),
-      offlineClockWatermark: _laterMs(local.offlineClockWatermark, nowMs),
-      confirmedOnlineExpiredAt: local.confirmedOnlineExpiredAt,
-    );
+        // Merge remote renewal/setup state while strictly preserving immutable
+        // trial start/end timestamps.
+        var merged = PlanRecord(
+          setupCompletedAt: local.setupCompletedAt ?? remote?.setupCompletedAt,
+          trialStartsAt: local.trialStartsAt ?? remote?.trialStartsAt,
+          trialEndsAt: local.trialEndsAt ?? remote?.trialEndsAt,
+          paidExpiresAt: _laterMs(local.paidExpiresAt, remote?.paidExpiresAt),
+          offlineClockWatermark: _laterMs(local.offlineClockWatermark, nowMs),
+          confirmedOnlineExpiredAt: local.confirmedOnlineExpiredAt,
+        );
 
-    final onlineEval = evaluatePlanEntitlement(
-      record: merged,
-      now: now,
-      isOnline: true,
-    );
-    if (!onlineEval.isPremium &&
-        (onlineEval.status == PlanStatus.trialExpired ||
-            onlineEval.status == PlanStatus.paidExpired)) {
-      merged = merged.copyWith(confirmedOnlineExpiredAt: nowMs);
-    } else if (onlineEval.isPremium) {
-      merged = merged.copyWith(clearConfirmedExpired: true);
-    }
+        final onlineEval = evaluatePlanEntitlement(
+          record: merged,
+          now: now,
+          isOnline: true,
+        );
+        if (!onlineEval.isPremium &&
+            (onlineEval.status == PlanStatus.trialExpired ||
+                onlineEval.status == PlanStatus.paidExpired)) {
+          merged = merged.copyWith(confirmedOnlineExpiredAt: nowMs);
+        } else if (onlineEval.isPremium) {
+          merged = merged.copyWith(clearConfirmedExpired: true);
+        }
 
-    await db.transaction(() => _savePlanRecord(merged));
-    final finalEval = evaluatePlanEntitlement(
-      record: merged,
-      now: now,
-      isOnline: true,
-    );
-    // If paid expiry is past its 30-day recovery version transition, prune
-    // older cloud backups while leaving local history intact.
-    if (finalEval.status == PlanStatus.paidExpired &&
-        !finalEval.canRestoreOlderBackups) {
-      await gateway.pruneExpiredPaidBackups(
-        ownerId: binding.ownerId,
-        storeId: binding.storeId,
-      );
-    }
-    return finalEval;
-  }
+        await db.transaction(() => _savePlanRecord(merged));
+        final finalEval = evaluatePlanEntitlement(
+          record: merged,
+          now: now,
+          isOnline: true,
+        );
+        // If paid expiry is past its 30-day recovery version transition, prune
+        // older cloud backups while leaving local history intact.
+        if (finalEval.status == PlanStatus.paidExpired &&
+            !finalEval.canRestoreOlderBackups) {
+          await gateway.pruneExpiredPaidBackups(
+            ownerId: binding.ownerId,
+            storeId: binding.storeId,
+          );
+        }
+        return finalEval;
+      });
 
   @override
   Future<PlanEntitlement> applyPaidSubscription({
@@ -2982,34 +3361,35 @@ ORDER BY o.seq DESC
   });
 
   @override
-  Future<CloudBackupMeta> backupNow(CloudGateway gateway) async {
-    final binding = await getAccountBinding();
-    if (binding == null) throw BackupConflict.notRegistered;
-    final entitlement = await getPlanEntitlement(isOnline: true);
-    final snapshot = await _exportSnapshot(binding);
-    final meta = entitlement.isPremium
-        ? await gateway.uploadPremiumBackup(
-            ownerId: binding.ownerId,
-            storeId: binding.storeId,
-            snapshot: snapshot,
-            recordDailyPoint: true,
-            dayKey: utcDayKey(clock()),
-          )
-        : await gateway.uploadFreeBackup(
-            ownerId: binding.ownerId,
-            storeId: binding.storeId,
-            snapshot: snapshot,
-          );
-    // Acknowledge locally only after cloud publication succeeds.
-    await _ackBackup(meta);
-    return meta;
-  }
+  Future<CloudBackupMeta> backupNow(CloudGateway gateway) =>
+      SyncActivity.instance.track(() async {
+        final binding = await getAccountBinding();
+        if (binding == null) throw BackupConflict.notRegistered;
+        final entitlement = await getPlanEntitlement(isOnline: true);
+        final snapshot = await _exportSnapshot(binding);
+        final meta = entitlement.isPremium
+            ? await gateway.uploadPremiumBackup(
+                ownerId: binding.ownerId,
+                storeId: binding.storeId,
+                snapshot: snapshot,
+                recordDailyPoint: true,
+                dayKey: utcDayKey(clock()),
+              )
+            : await gateway.uploadFreeBackup(
+                ownerId: binding.ownerId,
+                storeId: binding.storeId,
+                snapshot: snapshot,
+              );
+        // Acknowledge locally only after cloud publication succeeds.
+        await _ackBackup(meta);
+        return meta;
+      });
 
   @override
   Future<CloudBackupMeta?> autoSyncIfEligible(
     CloudGateway gateway, {
     bool recordDailyPoint = false,
-  }) async {
+  }) => SyncActivity.instance.track(() async {
     final binding = await getAccountBinding();
     if (binding == null) return null;
     final entitlement = await getPlanEntitlement(isOnline: true);
@@ -3026,7 +3406,7 @@ ORDER BY o.seq DESC
     );
     await _ackBackup(meta);
     return meta;
-  }
+  });
 
   @override
   Future<List<CloudBackupMeta>> listCloudBackups(CloudGateway gateway) async {
@@ -3098,7 +3478,7 @@ ORDER BY o.seq DESC
     required String email,
     String? password,
     String? versionId,
-  }) async {
+  }) => SyncActivity.instance.track(() async {
     final binding = await gateway.signInOnline(
       email: email,
       password: password,
@@ -3144,7 +3524,7 @@ ORDER BY o.seq DESC
         await _savePlanRecord(remotePlan);
       }
     });
-  }
+  });
 
   static int? _laterMs(int? a, int? b) {
     if (a == null) return b;

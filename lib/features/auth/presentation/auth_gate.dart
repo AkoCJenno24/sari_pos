@@ -9,6 +9,7 @@ import '../../cloud/application/cloud_gateway.dart';
 import '../../cloud/domain/backup_and_account.dart';
 import '../../dashboard/dashboard.dart';
 import '../../security/domain/owner_lock.dart';
+import '../domain/password_policy.dart';
 
 /// Root authentication & onboarding gate:
 /// - Logged in & setup complete -> Dashboard directly (works offline)
@@ -125,17 +126,113 @@ class _LoginPageState extends State<LoginPage> {
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
 
+  final _emailFocus = FocusNode();
+  final _passwordFocus = FocusNode();
+  final _confirmFocus = FocusNode();
+
   bool _isRegister = false;
   bool _busy = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirm = true;
+  String? _emailError;
+  String? _passwordError;
+  String? _confirmError;
   String? _error;
   String? _notice;
 
   @override
+  void initState() {
+    super.initState();
+    _emailFocus.addListener(_onEmailFocusChange);
+    _passwordFocus.addListener(_onPasswordFocusChange);
+    _confirmFocus.addListener(_onConfirmFocusChange);
+  }
+
+  @override
   void dispose() {
+    _emailFocus.removeListener(_onEmailFocusChange);
+    _passwordFocus.removeListener(_onPasswordFocusChange);
+    _confirmFocus.removeListener(_onConfirmFocusChange);
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
+    _confirmFocus.dispose();
     _email.dispose();
     _password.dispose();
     _confirmPassword.dispose();
     super.dispose();
+  }
+
+  String? _validateEmail(Language t, String raw) {
+    final email = raw.trim();
+    if (!isValidEmail(email)) {
+      return t('Please enter a valid email.', 'Maglagay ng tamang email.');
+    }
+    return null;
+  }
+
+  String? _validatePassword(Language t, String raw) {
+    if (_isRegister) {
+      final eval = evaluatePassword(raw);
+      if (eval.isTooLong) {
+        return t(
+          'Password must be at most $kMaxPasswordLength characters.',
+          'Hanggang $kMaxPasswordLength letra lang ang password.',
+        );
+      }
+      if (!eval.isAcceptableForRegistration) {
+        return t(
+          'Use at least 8 characters with a letter and a number.',
+          'Gumamit ng 8+ letra na may titik at numero.',
+        );
+      }
+      return null;
+    }
+    if (raw.isEmpty) {
+      return t('Please enter your password.', 'Ilagay ang iyong password.');
+    }
+    if (raw.length < 6) {
+      return t(
+        'Password must be at least 6 characters.',
+        'Ang password ay dapat hindi bababa sa 6 na letra.',
+      );
+    }
+    return null;
+  }
+
+  String? _validateConfirm(Language t, String confirm) {
+    if (!_isRegister) return null;
+    if (confirm.isEmpty || confirm != _password.text) {
+      return t('Passwords do not match.', 'Hindi magkatugma ang password.');
+    }
+    return null;
+  }
+
+  void _onEmailFocusChange() {
+    if (!_emailFocus.hasFocus && mounted) {
+      final t = Language.of(context);
+      setState(() => _emailError = _validateEmail(t, _email.text));
+    }
+  }
+
+  void _onPasswordFocusChange() {
+    if (!_passwordFocus.hasFocus && mounted) {
+      final t = Language.of(context);
+      setState(() {
+        _passwordError = _validatePassword(t, _password.text);
+        if (_isRegister && _confirmPassword.text.isNotEmpty) {
+          _confirmError = _validateConfirm(t, _confirmPassword.text);
+        }
+      });
+    }
+  }
+
+  void _onConfirmFocusChange() {
+    if (!_confirmFocus.hasFocus && mounted && _isRegister) {
+      final t = Language.of(context);
+      setState(
+        () => _confirmError = _validateConfirm(t, _confirmPassword.text),
+      );
+    }
   }
 
   Future<void> _submit() async {
@@ -143,26 +240,15 @@ class _LoginPageState extends State<LoginPage> {
     final t = Language.of(context);
     final email = _email.text.trim();
     final password = _password.text;
-    if (!isValidEmail(email)) {
+    final emailErr = _validateEmail(t, email);
+    final passErr = _validatePassword(t, password);
+    final confirmErr = _validateConfirm(t, _confirmPassword.text);
+    if (emailErr != null || passErr != null || confirmErr != null) {
       setState(() {
-        _error = t('Enter a valid email address.', 'Maglagay ng tamang email.');
-        _notice = null;
-      });
-      return;
-    }
-    if (password.length < 6) {
-      setState(() {
-        _error = t(
-          'Password must be at least 6 characters.',
-          'Ang password ay dapat hindi bababa sa 6 na letra.',
-        );
-        _notice = null;
-      });
-      return;
-    }
-    if (_isRegister && password != _confirmPassword.text) {
-      setState(() {
-        _error = t('Passwords do not match.', 'Hindi magkatugma ang password.');
+        _emailError = emailErr;
+        _passwordError = passErr;
+        _confirmError = confirmErr;
+        _error = null;
         _notice = null;
       });
       return;
@@ -170,6 +256,9 @@ class _LoginPageState extends State<LoginPage> {
 
     setState(() {
       _busy = true;
+      _emailError = null;
+      _passwordError = null;
+      _confirmError = null;
       _error = null;
       _notice = null;
     });
@@ -187,7 +276,6 @@ class _LoginPageState extends State<LoginPage> {
         if (!mounted) return;
         widget.onAuthenticated(binding);
       } else {
-        final messenger = ScaffoldMessenger.of(context);
         final res = await widget.workspace.signInOnlineAccount(
           gateway: widget.gateway,
           email: email,
@@ -195,18 +283,6 @@ class _LoginPageState extends State<LoginPage> {
           autoRestoreLatest: true,
         );
         if (!mounted) return;
-        if (res.restoredBackup) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                t(
-                  'Welcome back! Latest cloud backup restored.',
-                  'Maligayang pagbabalik! Naibalik ang huling cloud backup.',
-                ),
-              ),
-            ),
-          );
-        }
         widget.onAuthenticated(res.binding);
       }
     } on BackupConflict catch (c) {
@@ -230,7 +306,8 @@ class _LoginPageState extends State<LoginPage> {
               'Kailangan ng internet para mag-log in o magrehistro. Offline na ang benta pagkatapos.',
             );
           case BackupConflict.unauthorizedAccount:
-            _error = t(
+            _error = null;
+            _passwordError = t(
               'Invalid email or password. Please try again.',
               'Maling email o password. Subukang muli.',
             );
@@ -342,212 +419,433 @@ class _LoginPageState extends State<LoginPage> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
-              shrinkWrap: true,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: context.colors.primary,
-                    borderRadius: corners,
-                  ),
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: context.colors.badgeBg,
-                          borderRadius: corners,
-                        ),
-                        child: Icon(
-                          Icons.storefront,
-                          color: context.colors.badgeFg,
-                          size: 36,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Sari POS',
-                        style: TextStyle(
-                          color: context.colors.onPrimary,
-                          fontSize: 26,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _isRegister
-                            ? t(
-                                'Create your store account',
-                                'Gumawa ng account ng tindahan',
-                              )
-                            : t(
-                                'Log in to your store',
-                                'Mag-log in sa iyong tindahan',
-                              ),
-                        style: TextStyle(
-                          color: context.colors.onPrimary.withValues(
-                            alpha: 0.85,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    key: const ValueKey('auth-hero-card'),
+                    decoration: BoxDecoration(
+                      color: context.colors.primary,
+                      borderRadius: corners,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 18),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            t(
+                              'Welcome to SariPOS',
+                              'Maligayang pagdating sa SariPOS',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: context.colors.onPrimary,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
-                          fontSize: 15,
+                        ),
+                        const SizedBox(height: 4),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            _isRegister
+                                ? t(
+                                    'Create your store account',
+                                    'Gumawa ng account ng tindahan',
+                                  )
+                                : t(
+                                    'Log in to your store',
+                                    'Mag-log in sa iyong tindahan',
+                                  ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: context.colors.onPrimary.withValues(
+                                alpha: 0.88,
+                              ),
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const SariStorefrontArtwork(),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_error != null) ...[
+                    Container(
+                      key: const ValueKey('auth-error'),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: context.colors.dangerSoft,
+                        borderRadius: corners,
+                      ),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: context.colors.danger,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (_error != null) ...[
-                  Container(
-                    key: const ValueKey('auth-error'),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: context.colors.dangerSoft,
-                      borderRadius: corners,
                     ),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: context.colors.danger,
-                        fontWeight: FontWeight.bold,
+                    const SizedBox(height: 12),
+                  ],
+                  if (_notice != null) ...[
+                    Container(
+                      key: const ValueKey('auth-notice'),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: context.colors.primarySoft,
+                        borderRadius: corners,
+                      ),
+                      child: Text(
+                        _notice!,
+                        style: context.strongStyle.copyWith(fontSize: 15),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                if (_notice != null) ...[
-                  Container(
-                    key: const ValueKey('auth-notice'),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: context.colors.primarySoft,
-                      borderRadius: corners,
-                    ),
-                    child: Text(
-                      _notice!,
-                      style: context.strongStyle.copyWith(fontSize: 15),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                TextField(
-                  key: const ValueKey('auth-email'),
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: t('Email address', 'Email'),
-                    border: const OutlineInputBorder(),
-                    filled: true,
-                    fillColor: context.colors.surface,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('auth-password'),
-                  controller: _password,
-                  obscureText: true,
-                  textInputAction: _isRegister
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  onSubmitted: _isRegister ? null : (_) => _submit(),
-                  decoration: InputDecoration(
-                    labelText: t('Password', 'Password'),
-                    border: const OutlineInputBorder(),
-                    filled: true,
-                    fillColor: context.colors.surface,
-                  ),
-                ),
-                if (_isRegister) ...[
-                  const SizedBox(height: 12),
+                    const SizedBox(height: 12),
+                  ],
                   TextField(
-                    key: const ValueKey('auth-confirm-password'),
-                    controller: _confirmPassword,
-                    obscureText: true,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => _submit(),
+                    key: const ValueKey('auth-email'),
+                    controller: _email,
+                    focusNode: _emailFocus,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (v) {
+                      if (_emailError != null) {
+                        setState(() => _emailError = _validateEmail(t, v));
+                      }
+                    },
                     decoration: InputDecoration(
-                      labelText: t(
-                        'Confirm password',
-                        'Kumpirmahin ang password',
-                      ),
+                      labelText: t('Email address', 'Email'),
+                      errorText: _emailError,
                       border: const OutlineInputBorder(),
                       filled: true,
                       fillColor: context.colors.surface,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    t(
-                      'By registering, you agree to the Sari POS Privacy Policy and Terms of Service.',
-                      'Sa pagrehistro, sumasang-ayon ka sa Privacy Policy at Terms of Service ng Sari POS.',
-                    ),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: context.colors.textSecondary,
-                      fontSize: 12,
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('auth-password'),
+                    controller: _password,
+                    focusNode: _passwordFocus,
+                    obscureText: _obscurePassword,
+                    textInputAction: _isRegister
+                        ? TextInputAction.next
+                        : TextInputAction.done,
+                    onChanged: (v) {
+                      setState(() {
+                        if (v.isEmpty) _obscurePassword = true;
+                        if (_passwordError != null) {
+                          _passwordError = _validatePassword(t, v);
+                        }
+                        if (_isRegister &&
+                            (_confirmError != null ||
+                                _confirmPassword.text.isNotEmpty)) {
+                          _confirmError = _validateConfirm(
+                            t,
+                            _confirmPassword.text,
+                          );
+                        }
+                      });
+                    },
+                    onSubmitted: _isRegister ? null : (_) => _submit(),
+                    decoration: InputDecoration(
+                      labelText: t('Password', 'Password'),
+                      errorText: _passwordError,
+                      border: const OutlineInputBorder(),
+                      filled: true,
+                      fillColor: context.colors.surface,
+                      suffixIcon: _password.text.isEmpty
+                          ? null
+                          : IconButton(
+                              key: const ValueKey(
+                                'auth-toggle-password-visibility',
+                              ),
+                              tooltip: _obscurePassword
+                                  ? t('Show password', 'Ipakita ang password')
+                                  : t('Hide password', 'Itago ang password'),
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              ),
+                            ),
                     ),
                   ),
-                ] else ...[
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      key: const ValueKey('auth-forgot-password'),
-                      onPressed: _busy ? null : _forgotPassword,
-                      child: Text(
-                        t('Forgot password?', 'Nakalimutan ang password?'),
+                  if (_isRegister) ...[
+                    const SizedBox(height: 8),
+                    _PasswordStrengthIndicator(
+                      key: const ValueKey('auth-password-strength'),
+                      evaluation: evaluatePassword(_password.text),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const ValueKey('auth-confirm-password'),
+                      controller: _confirmPassword,
+                      focusNode: _confirmFocus,
+                      obscureText: _obscureConfirm,
+                      textInputAction: TextInputAction.done,
+                      onChanged: (v) {
+                        setState(() {
+                          if (v.isEmpty) _obscureConfirm = true;
+                          if (_confirmError != null) {
+                            _confirmError = _validateConfirm(t, v);
+                          }
+                        });
+                      },
+                      onSubmitted: (_) => _submit(),
+                      decoration: InputDecoration(
+                        labelText: t(
+                          'Confirm password',
+                          'Kumpirmahin ang password',
+                        ),
+                        errorText: _confirmError,
+                        border: const OutlineInputBorder(),
+                        filled: true,
+                        fillColor: context.colors.surface,
+                        suffixIcon: _confirmPassword.text.isEmpty
+                            ? null
+                            : IconButton(
+                                key: const ValueKey(
+                                  'auth-toggle-confirm-visibility',
+                                ),
+                                tooltip: _obscureConfirm
+                                    ? t('Show password', 'Ipakita ang password')
+                                    : t('Hide password', 'Itago ang password'),
+                                icon: Icon(
+                                  _obscureConfirm
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                                onPressed: () => setState(
+                                  () => _obscureConfirm = !_obscureConfirm,
+                                ),
+                              ),
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      t(
+                        'By registering, you agree to the Sari POS Privacy Policy and Terms of Service.',
+                        'Sa pagrehistro, sumasang-ayon ka sa Privacy Policy at Terms of Service ng Sari POS.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: context.colors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ] else ...[
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        key: const ValueKey('auth-forgot-password'),
+                        onPressed: _busy ? null : _forgotPassword,
+                        child: Text(
+                          t('Forgot password?', 'Nakalimutan ang password?'),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    key: ValueKey(
+                      _isRegister
+                          ? 'auth-register-button'
+                          : 'auth-login-button',
+                    ),
+                    onPressed: _busy ? null : _submit,
+                    child: _busy
+                        ? SizedBox(
+                            height: 22,
+                            width: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: context.colors.onPrimary,
+                            ),
+                          )
+                        : Text(
+                            _isRegister
+                                ? t('Register', 'Magrehistro')
+                                : t('Log In', 'Mag-log In'),
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    key: const ValueKey('auth-toggle-mode'),
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            _isRegister = !_isRegister;
+                            _emailError = null;
+                            _passwordError = null;
+                            _confirmError = null;
+                            _obscurePassword = true;
+                            _obscureConfirm = true;
+                            _error = null;
+                            _notice = null;
+                          }),
+                    child: Text(
+                      _isRegister
+                          ? t(
+                              'Already have an account? Log in.',
+                              'May account ka na? Mag-log in.',
+                            )
+                          : t(
+                              "Don't have an account? Register here.",
+                              'Wala pang account? Magrehistro dito.',
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Column(
+                    key: const ValueKey('auth-footer'),
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'Develop by JhenX with ',
+                            style: TextStyle(
+                              color: context.colors.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          Icon(
+                            Icons.favorite,
+                            size: 14,
+                            color: context.colors.danger,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        kAppVersion,
+                        style: TextStyle(
+                          color: context.colors.textMuted,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: ValueKey(
-                    _isRegister ? 'auth-register-button' : 'auth-login-button',
-                  ),
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? SizedBox(
-                          height: 22,
-                          width: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: context.colors.onPrimary,
-                          ),
-                        )
-                      : Text(
-                          _isRegister
-                              ? t('Register', 'Magrehistro')
-                              : t('Log In', 'Mag-log In'),
-                        ),
-                ),
-                const SizedBox(height: 12),
-                TextButton(
-                  key: const ValueKey('auth-toggle-mode'),
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() {
-                          _isRegister = !_isRegister;
-                          _error = null;
-                          _notice = null;
-                        }),
-                  child: Text(
-                    _isRegister
-                        ? t(
-                            'Already have an account? Log in.',
-                            'May account ka na? Mag-log in.',
-                          )
-                        : t(
-                            "Don't have an account? Register here.",
-                            'Wala pang account? Magrehistro dito.',
-                          ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PasswordStrengthIndicator extends StatelessWidget {
+  const _PasswordStrengthIndicator({super.key, required this.evaluation});
+
+  final PasswordEvaluation evaluation;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Language.of(context);
+    final c = context.colors;
+    final empty = evaluation.isEmpty;
+    final (String label, Color color) = switch (evaluation.strength) {
+      PasswordStrength.weak => (t('Weak', 'Mahina'), c.danger),
+      PasswordStrength.fair => (t('Fair', 'Katamtaman'), c.warning),
+      PasswordStrength.good => (t('Good', 'Maganda'), c.info),
+      PasswordStrength.strong => (t('Strong', 'Malakas'), c.success),
+    };
+    final filled = empty ? 0 : evaluation.filledSegments;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            for (var i = 0; i < 4; i++) ...[
+              if (i > 0) const SizedBox(width: 4),
+              Expanded(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: i < filled ? color : c.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: 8),
+            Text(
+              empty ? t('Password strength', 'Lakas ng password') : label,
+              style: TextStyle(
+                color: empty ? c.textSecondary : color,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            _RuleCheck(
+              met: evaluation.hasMinLength && !evaluation.isTooLong,
+              label: t('8+ characters', '8+ na letra'),
+            ),
+            _RuleCheck(
+              met: evaluation.hasLetter && evaluation.hasDigit,
+              label: t('Letter & number', 'Titik at numero'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _RuleCheck extends StatelessWidget {
+  const _RuleCheck({required this.met, required this.label});
+
+  final bool met;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final color = met ? c.success : c.textSecondary;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          met ? Icons.check_circle : Icons.radio_button_unchecked,
+          size: 13,
+          color: color,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontSize: 11.5,
+            fontWeight: met ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -635,104 +933,106 @@ class _OnboardingPageState extends State<OnboardingPage> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
-              shrinkWrap: true,
-              children: [
-                Text(
-                  t('Welcome to Sari POS!', 'Maligayang pagdating!'),
-                  style: context.amountStyle,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  t(
-                    'Tell us a little about you and your store to get started.',
-                    'Ilagay ang iyong pangalan at pangalan ng tindahan para makapagsimula.',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    t('Welcome to Sari POS!', 'Maligayang pagdating!'),
+                    style: context.amountStyle,
                   ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  key: const ValueKey('onboarding-settings-notice'),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: context.colors.primarySoft,
-                    borderRadius: corners,
+                  const SizedBox(height: 6),
+                  Text(
+                    t(
+                      'Tell us a little about you and your store to get started.',
+                      'Ilagay ang iyong pangalan at pangalan ng tindahan para makapagsimula.',
+                    ),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.info_outline, color: context.colors.primary),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          t(
-                            'You can change your name and store name anytime later in Settings.',
-                            'Maaari mong palitan ang iyong pangalan at pangalan ng tindahan anumang oras sa Settings.',
-                          ),
-                          style: context.strongStyle.copyWith(fontSize: 14),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (_error != null) ...[
+                  const SizedBox(height: 14),
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    key: const ValueKey('onboarding-settings-notice'),
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: context.colors.dangerSoft,
+                      color: context.colors.primarySoft,
                       borderRadius: corners,
                     ),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: context.colors.danger,
-                        fontWeight: FontWeight.bold,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline, color: context.colors.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            t(
+                              'You can change your name and store name anytime later in Settings.',
+                              'Maaari mong palitan ang iyong pangalan at pangalan ng tindahan anumang oras sa Settings.',
+                            ),
+                            style: context.strongStyle.copyWith(fontSize: 14),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_error != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: context.colors.dangerSoft,
+                        borderRadius: corners,
                       ),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: context.colors.danger,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(
+                    key: const ValueKey('onboarding-owner-name'),
+                    controller: _ownerName,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: t('Your Name', 'Iyong Pangalan'),
+                      border: const OutlineInputBorder(),
+                      filled: true,
+                      fillColor: context.colors.surface,
                     ),
                   ),
                   const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('onboarding-store-name'),
+                    controller: _storeName,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _done(),
+                    decoration: InputDecoration(
+                      labelText: t('Store Name', 'Pangalan ng Tindahan'),
+                      border: const OutlineInputBorder(),
+                      filled: true,
+                      fillColor: context.colors.surface,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    key: const ValueKey('onboarding-done-button'),
+                    onPressed: _busy ? null : _done,
+                    child: _busy
+                        ? SizedBox(
+                            height: 22,
+                            width: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: context.colors.onPrimary,
+                            ),
+                          )
+                        : Text(t('Done', 'Tapos')),
+                  ),
                 ],
-                TextField(
-                  key: const ValueKey('onboarding-owner-name'),
-                  controller: _ownerName,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: t('Your Name', 'Iyong Pangalan'),
-                    border: const OutlineInputBorder(),
-                    filled: true,
-                    fillColor: context.colors.surface,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('onboarding-store-name'),
-                  controller: _storeName,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _done(),
-                  decoration: InputDecoration(
-                    labelText: t('Store Name', 'Pangalan ng Tindahan'),
-                    border: const OutlineInputBorder(),
-                    filled: true,
-                    fillColor: context.colors.surface,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                FilledButton(
-                  key: const ValueKey('onboarding-done-button'),
-                  onPressed: _busy ? null : _done,
-                  child: _busy
-                      ? SizedBox(
-                          height: 22,
-                          width: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: context.colors.onPrimary,
-                          ),
-                        )
-                      : Text(t('Done', 'Tapos')),
-                ),
-              ],
+              ),
             ),
           ),
         ),

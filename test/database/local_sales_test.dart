@@ -3730,4 +3730,125 @@ void main() {
       throwsA(BackupConflict.unauthorizedAccount),
     );
   });
+
+  test('buildAnalytics aggregates sales trend, peak hours, period delta, top sellers, slow movers, and excludes voided sales', () async {
+    var now = DateTime.utc(2026, 12, 15, 0, 30); // 2026-12-15 08:30 PHT
+    final analyticsDb = StoreDatabase(NativeDatabase.memory());
+    final analyticsStore = LocalSales(analyticsDb, clock: () => now);
+    addTearDown(analyticsStore.close);
+
+    final coffee = (await analyticsStore.listProducts()).firstWhere(
+      (p) => p.name == 'Coffee',
+    );
+    final soap = (await analyticsStore.listProducts()).firstWhere(
+      (p) => p.name == 'Soap',
+    );
+    final sugar = await analyticsStore.addProduct(
+      const NewProductInput(
+        name: 'Sugar',
+        price: 5000,
+        tracked: true,
+        openingStock: 2,
+        lowStockThreshold: 5,
+        category: 'Pantry',
+      ),
+    );
+
+    // Previous day (2026-12-15, 08:30 PHT): 1 Coffee (₱13)
+    await analyticsStore.save(
+      ids.v4(),
+      Sale.empty().adjust(catalog.first).exactAmount(),
+    );
+
+    // Current day (2026-12-16, 09:15 PHT): 2 Coffee (₱26) + 1 Soap (₱19) = ₱45 cash
+    now = DateTime.utc(2026, 12, 16, 1, 15);
+    await analyticsStore.save(
+      ids.v4(),
+      Sale.empty()
+          .adjust(catalog.first)
+          .adjust(catalog.first)
+          .adjust(catalog[1])
+          .exactAmount(),
+    );
+
+    // Voided sale on 2026-12-16 must be excluded from analytics.
+    final voidSaleId = ids.v4();
+    await analyticsStore.save(
+      voidSaleId,
+      Sale.empty().adjust(catalog[1]).exactAmount(),
+    );
+    await analyticsStore.voidSale(
+      VoidSaleInput(
+        saleOperationId: voidSaleId,
+        reason: VoidSaleReason.customerCancelled,
+      ),
+    );
+
+    final analytics = await analyticsStore.buildAnalytics(
+      const ReportDateRange(
+        startDate: '2026-12-16',
+        endDate: '2026-12-16',
+        preset: ReportPreset.today,
+      ),
+      isPremium: true,
+    );
+
+    expect(analytics.saleCount, 1);
+    expect(analytics.salesTotal, 4500);
+    expect(analytics.previousSalesTotal, 1300);
+    expect(analytics.previousSaleCount, 1);
+    expect(analytics.salesDeltaPercent, greaterThan(200));
+    expect(analytics.dailyTrend.length, 1);
+    expect(analytics.dailyTrend.single.salesTotal, 4500);
+    expect(analytics.peakHour?.hour, 9);
+    expect(analytics.paymentMix.single.method, 'cash');
+    expect(analytics.productPerformance.first.productId, coffee.id);
+    expect(analytics.productPerformance.first.piecesSold, 2);
+    expect(analytics.productPerformance[1].productId, soap.id);
+    expect(analytics.slowMovers.any((s) => s.productId == sugar.id), isTrue);
+    expect(
+      analytics.restockPriority.any((r) => r.productId == sugar.id),
+      isTrue,
+    );
+  });
+
+  test('addProduct with optional unitCost initializes opening inventory value and gross profit without inventing zero cost when blank', () async {
+    final priced = await store.addProduct(
+      const NewProductInput(
+        name: 'Milk',
+        price: 1500,
+        unitCost: 1000,
+        tracked: true,
+        openingStock: 10,
+        imageKey: 'file:/tmp/milk.jpg',
+      ),
+    );
+    expect(priced.inventoryValue, 10000);
+    expect(priced.movingAverageCost, 1000);
+    expect(priced.imageKey, 'file:/tmp/milk.jpg');
+
+    final noCost = await store.addProduct(
+      const NewProductInput(
+        name: 'Salt',
+        price: 1000,
+        tracked: true,
+        openingStock: 5,
+      ),
+    );
+    expect(noCost.inventoryValue, isNull);
+    expect(noCost.movingAverageCost, isNull);
+
+    // Selling 2 Milk @ ₱15 (cost ₱10 each) immediately records ₱10 gross profit.
+    await store.save(
+      ids.v4(),
+      Sale.empty()
+          .adjust(priced.toSaleProduct())
+          .adjust(priced.toSaleProduct())
+          .exactAmount(),
+    );
+    final summary = await store.dailySummary();
+    expect(summary.salesTotal, 3000);
+    expect(summary.knownProfit, 1000);
+    expect(summary.unknownCostSales, 0);
+  });
 }

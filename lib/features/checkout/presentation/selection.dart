@@ -502,7 +502,6 @@ class _Tile extends StatelessWidget {
     final q = baseQty + packQty;
     final t = Language.of(context);
     final c = context.colors;
-    final visual = productVisual(product.imageKey);
     return Semantics(
       button: true,
       liveRegion: q > 0,
@@ -553,10 +552,10 @@ class _Tile extends StatelessWidget {
                       ),
                     ],
                   ),
-                  CircleAvatar(
-                    backgroundColor: visual.bg,
+                  ProductAvatar(
+                    imageKey: product.imageKey,
                     radius: 32,
-                    child: Icon(visual.icon, size: 40, color: visual.fg),
+                    iconSize: 40,
                   ),
                   gap,
                   Text(product.name, style: context.strongStyle),

@@ -2,23 +2,31 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sari_pos/app/design.dart';
+import 'package:sari_pos/core/sync_activity.dart';
+import 'package:sari_pos/features/analytics/domain/analytics.dart';
 import 'package:sari_pos/features/catalog/application/barcode_scanner.dart';
+import 'package:sari_pos/features/catalog/application/product_photo_picker.dart';
 import 'package:sari_pos/features/catalog/application/store_workspace.dart';
+import 'package:sari_pos/features/catalog/presentation/products_page.dart';
 import 'package:sari_pos/features/catalog/domain/inventory_cost.dart';
 import 'package:sari_pos/features/catalog/domain/product.dart';
 import 'package:sari_pos/features/catalog/domain/stock_adjustment.dart';
+import 'package:sari_pos/features/checkout/application/checkout.dart';
 import 'package:sari_pos/features/checkout/application/sale_store.dart';
 import 'package:sari_pos/features/checkout/domain/sale.dart';
 import 'package:sari_pos/features/cloud/application/cloud_gateway.dart';
 import 'package:sari_pos/features/cloud/domain/backup_and_account.dart';
 import 'package:sari_pos/features/cloud/domain/plan_entitlements.dart';
 import 'package:sari_pos/features/customers/domain/customer.dart';
+import 'package:sari_pos/features/dashboard/dashboard.dart';
 import 'package:sari_pos/features/dashboard/domain/daily_summary.dart';
 import 'package:sari_pos/features/history/domain/corrections_and_history.dart';
 import 'package:sari_pos/features/history/domain/phase3_extensions.dart';
 import 'package:sari_pos/features/money/domain/cash_and_expenses.dart';
 import 'package:sari_pos/features/reports/domain/reports.dart';
 import 'package:sari_pos/features/security/domain/owner_lock.dart';
+import 'package:sari_pos/l10n/language.dart';
 import 'package:sari_pos/main.dart';
 
 class FakeWorkspace implements SaleStore, StoreWorkspace {
@@ -434,8 +442,11 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     );
   }
 
+  PlanEntitlement? entitlementOverride;
+
   @override
   Future<PlanEntitlement> getPlanEntitlement({bool isOnline = false}) async =>
+      entitlementOverride ??
       evaluatePlanEntitlement(
         record: _plan,
         now: DateTime.utc(2026, 12, 15, 16),
@@ -482,11 +493,18 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     );
   }
 
+  Completer<void>? autoSyncBlocker;
+
   @override
   Future<CloudBackupMeta?> autoSyncIfEligible(
     CloudGateway gateway, {
     bool recordDailyPoint = false,
-  }) => backupNow(gateway);
+  }) async {
+    if (autoSyncBlocker != null) {
+      await autoSyncBlocker!.future;
+    }
+    return backupNow(gateway);
+  }
 
   @override
   Future<List<CloudBackupMeta>> listCloudBackups(CloudGateway gateway) async =>
@@ -670,6 +688,79 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
               lowStockThreshold: p.lowStockThreshold,
             ),
       ],
+    );
+  }
+
+  @override
+  Future<StoreAnalytics> buildAnalytics(
+    ReportDateRange range, {
+    bool isPremium = false,
+  }) async {
+    final effective = clampRangeForPlan(
+      range,
+      today: DateTime(2026, 12, 16),
+      isPremium: isPremium,
+    );
+    final perf = [
+      const ProductAnalyticsRow(
+        productKey: 'p-coffee',
+        productId: 'p-coffee',
+        productName: 'Coffee',
+        category: 'Drinks',
+        piecesSold: 12,
+        revenue: 15600,
+        knownCogs: 10800,
+        knownProfit: 4800,
+        unknownCostRevenue: 0,
+        availableStock: 88,
+      ),
+      const ProductAnalyticsRow(
+        productKey: 'p-soap',
+        productId: 'p-soap',
+        productName: 'Soap',
+        category: 'Toiletries',
+        piecesSold: 4,
+        revenue: 7600,
+        knownCogs: 5200,
+        knownProfit: 2400,
+        unknownCostRevenue: 0,
+        availableStock: 96,
+      ),
+    ];
+    return StoreAnalytics(
+      range: effective,
+      saleCount: _saleCount > 0 ? _saleCount : 6,
+      salesTotal: _salesTotal > 0 ? _salesTotal : 23200,
+      knownProfit: _knownProfit > 0 ? _knownProfit : 7200,
+      unknownCostSales: _unknownCostSales,
+      previousSaleCount: 5,
+      previousSalesTotal: 19000,
+      previousKnownProfit: 6000,
+      dailyTrend: buildContinuousDailyTrend(
+        startIso: effective.effectiveStart,
+        endIso: effective.effectiveEnd,
+        byDate: {
+          effective.effectiveEnd: (
+            salesTotal: _salesTotal > 0 ? _salesTotal : 23200,
+            knownProfit: _knownProfit > 0 ? _knownProfit : 7200,
+            saleCount: _saleCount > 0 ? _saleCount : 6,
+          ),
+        },
+      ),
+      hourlyBuckets: const [
+        HourlySalesBucket(hour: 8, salesTotal: 14000, saleCount: 4),
+        HourlySalesBucket(hour: 15, salesTotal: 9200, saleCount: 2),
+      ],
+      paymentMix: buildPaymentMix(
+        cash: 18000,
+        gcash: 3200,
+        maya: 0,
+        utang: 2000,
+      ),
+      productPerformance: perf,
+      categoryBreakdown: buildCategoryBreakdown(perf),
+      slowMovers: const [],
+      restockPriority: const [],
     );
   }
 
@@ -2305,11 +2396,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Unauthenticated launch opens Login Page with exact prompt text.
+      // 1. Unauthenticated launch opens Login Page with storefront hero card, exact prompt, and footer.
+      expect(find.byKey(const ValueKey('auth-hero-card')), findsOneWidget);
+      expect(find.text('Welcome to SariPOS'), findsOneWidget);
+      expect(find.text('Log in to your store'), findsOneWidget);
       expect(
         find.text("Don't have an account? Register here."),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('auth-footer')), findsOneWidget);
+      expect(find.text('Develop by JhenX with '), findsOneWidget);
+      expect(find.byIcon(Icons.favorite), findsOneWidget);
+      expect(find.text('v1.0.0'), findsOneWidget);
 
       // 2. Switch to Register -> try registering an already-registered email -> rejected.
       await tester.tap(find.byKey(const ValueKey('auth-toggle-mode')));
@@ -2337,6 +2435,9 @@ void main() {
       await tester.enterText(
         find.byKey(const ValueKey('auth-email')),
         'newowner@tindahan.ph',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('auth-register-button')),
       );
       await tester.tap(find.byKey(const ValueKey('auth-register-button')));
       await tester.pumpAndSettle();
@@ -2600,6 +2701,668 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'Drawer subscription badge shows Free Trial, Premium, grace countdown, Free, and opens SubscriptionPlanPage on tap',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      final gateway = SimulatedCloudGateway();
+      await workspace.registerOnlineAccount(
+        gateway: gateway,
+        email: 'badge@saripos.ph',
+        storeName: 'Badge Store',
+        ownerName: 'Aling Rosa',
+      );
+
+      // 1. Active Free Trial
+      await tester.pumpWidget(
+        SariPos(store: workspace, cloudGateway: gateway, requireAuth: true),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('drawer-subscription-badge')),
+        findsOneWidget,
+      );
+      expect(find.text('Premium - Free Trial'), findsOneWidget);
+
+      // Tap badge to open Subscription & Plan
+      await tester.tap(find.byKey(const ValueKey('drawer-subscription-badge')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('subscription-current-plan-card')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      // 2. Paid Premium
+      await workspace.applyPaidSubscription(
+        paidExpiresAt: DateTime.utc(2027, 6, 1),
+        gateway: gateway,
+      );
+      await tester.pumpWidget(
+        SariPos(
+          key: UniqueKey(),
+          store: workspace,
+          cloudGateway: gateway,
+          requireAuth: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Premium'), findsOneWidget);
+
+      // 3. Offline Grace Period (7 Days left)
+      final now = DateTime.now().toUtc();
+      workspace.entitlementOverride = PlanEntitlement(
+        record: const PlanRecord(),
+        effectiveTier: PlanTier.premium,
+        status: PlanStatus.trialGrace,
+        inOfflineGrace: true,
+        canAutoBackup: true,
+        canRestoreOlderBackups: true,
+        graceEndsAt: now
+            .add(const Duration(days: 6, hours: 23))
+            .millisecondsSinceEpoch,
+      );
+      await tester.pumpWidget(
+        SariPos(
+          key: UniqueKey(),
+          store: workspace,
+          cloudGateway: gateway,
+          requireAuth: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Premium - 7 Days left'), findsOneWidget);
+
+      // 4. Free (expired)
+      workspace.entitlementOverride = const PlanEntitlement(
+        record: PlanRecord(),
+        effectiveTier: PlanTier.free,
+        status: PlanStatus.trialExpired,
+        inOfflineGrace: false,
+        canAutoBackup: false,
+        canRestoreOlderBackups: false,
+      );
+      await tester.pumpWidget(
+        SariPos(
+          key: UniqueKey(),
+          store: workspace,
+          cloudGateway: gateway,
+          requireAuth: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Free'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Drawer live count badges show active product/customer counts, hide when 0, and refresh on return',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      final gateway = SimulatedCloudGateway();
+
+      await tester.pumpWidget(SariPos(store: workspace, cloudGateway: gateway));
+      await tester.pumpAndSettle();
+
+      // Initially: 2 products (Coffee, Soap), 0 customers -> customers badge hidden.
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('drawer-products-count')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('drawer-customers-count')),
+        findsNothing,
+      );
+
+      // Navigate to Products, add a product, return -> badge updates live to 3.
+      await tester.tap(find.byKey(const ValueKey('shortcut-products')));
+      await tester.pumpAndSettle();
+      await workspace.addProduct(
+        const NewProductInput(name: 'Vinegar', price: 2500, tracked: false),
+      );
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('drawer-products-count')),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
+
+      // Navigate to Customers, add a customer, return -> badge appears with 1.
+      await tester.tap(find.byKey(const ValueKey('shortcut-utang')));
+      await tester.pumpAndSettle();
+      await workspace.addCustomer(const NewCustomerInput(nickname: 'Ate Ana'));
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('drawer-customers-count')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Analytics: Free tier shows Premium badge in drawer & upgrade gate; Free Trial unlocks Sales bar charts, filters, and Products tab',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      final gateway = SimulatedCloudGateway();
+      await workspace.registerOnlineAccount(
+        gateway: gateway,
+        email: 'analytics@saripos.ph',
+        storeName: 'Analytics Store',
+        ownerName: 'Aling Rosa',
+      );
+
+      // 1. Free tier (expired trial) -> Premium badge on drawer Analytics item + gate screen
+      workspace.entitlementOverride = const PlanEntitlement(
+        record: PlanRecord(),
+        effectiveTier: PlanTier.free,
+        status: PlanStatus.trialExpired,
+        inOfflineGrace: false,
+        canAutoBackup: false,
+        canRestoreOlderBackups: false,
+      );
+      await tester.pumpWidget(
+        SariPos(store: workspace, cloudGateway: gateway, requireAuth: true),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('drawer-analytics-premium-badge')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('shortcut-analytics')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('analytics-premium-gate')),
+        findsOneWidget,
+      );
+      await tester.drag(find.byType(ListView).first, const Offset(0, -160));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('analytics-upgrade-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('subscription-current-plan-card')),
+        findsOneWidget,
+      );
+
+      // 2. Active Free Trial -> no Premium lock badge, full Sales & Products Analytics
+      workspace.entitlementOverride = null;
+      await tester.pumpWidget(
+        SariPos(
+          key: UniqueKey(),
+          store: workspace,
+          cloudGateway: gateway,
+          requireAuth: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('drawer-analytics-premium-badge')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('shortcut-analytics')));
+      await tester.pumpAndSettle();
+
+      // Filter chips: Today, Yesterday, This week, This month
+      expect(
+        find.byKey(const ValueKey('analytics-preset-today')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('analytics-preset-yesterday')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('analytics-preset-thisWeek')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('analytics-preset-thisMonth')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('analytics-sales-bar-card')),
+        findsOneWidget,
+      );
+
+      // Switch to Today filter
+      await tester.tap(find.byKey(const ValueKey('analytics-preset-today')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('analytics-kpi-sales')), findsOneWidget);
+
+      // Switch to Products tab & toggle sort chips
+      await tester.tap(find.byKey(const ValueKey('analytics-tab-products')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('analytics-top-sellers-card')),
+        findsOneWidget,
+      );
+      expect(find.text('Coffee'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sort-quantity')));
+      await tester.pumpAndSettle();
+      expect(find.text('12 pcs'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Login/Register UX: on-blur email validation, password eye icon, inline wrong-login error below password, and Register-only strength indicator',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final gateway = SimulatedCloudGateway(online: true);
+      await gateway.registerOnline(
+        email: 'rosa@saripos.ph',
+        storeName: 'Rosa Store',
+        ownerName: 'Rosa',
+        localStoreId: 'rosa-store',
+        password: 'password123',
+      );
+      final workspace = FakeWorkspace();
+
+      await tester.pumpWidget(
+        SariPos(store: workspace, cloudGateway: gateway, requireAuth: true),
+      );
+      await tester.pumpAndSettle();
+
+      // Strength indicator is hidden on Login mode.
+      expect(
+        find.byKey(const ValueKey('auth-password-strength')),
+        findsNothing,
+      );
+
+      // 1. Enter invalid email, then jump focus to password -> on-blur error appears immediately.
+      await tester.enterText(find.byKey(const ValueKey('auth-email')), 'bad@');
+      await tester.tap(find.byKey(const ValueKey('auth-password')));
+      await tester.pumpAndSettle();
+      expect(find.text('Please enter a valid email.'), findsOneWidget);
+
+      // Fixing email clears the error live.
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-email')),
+        'rosa@saripos.ph',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Please enter a valid email.'), findsNothing);
+
+      // 2. Eye icon is hidden while password is empty, appears once text is entered, and toggles visibility.
+      expect(
+        find.byKey(const ValueKey('auth-toggle-password-visibility')),
+        findsNothing,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        'wrongpass1',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('auth-toggle-password-visibility')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('auth-password')))
+            .obscureText,
+        isTrue,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('auth-toggle-password-visibility')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('auth-password')))
+            .obscureText,
+        isFalse,
+      );
+      await tester.enterText(find.byKey(const ValueKey('auth-password')), '');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('auth-toggle-password-visibility')),
+        findsNothing,
+      );
+
+      // 3. Wrong login credentials -> inline error directly under Password textbox (not top banner).
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-email')),
+        'unknown@saripos.ph',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        'wrongpass1',
+      );
+      await tester.tap(find.byKey(const ValueKey('auth-login-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('auth-error')), findsNothing);
+      final passField = tester.widget<TextField>(
+        find.byKey(const ValueKey('auth-password')),
+      );
+      expect(
+        passField.decoration?.errorText,
+        'Invalid email or password. Please try again.',
+      );
+
+      // 4. Switch to Register -> strength indicator appears & updates Weak -> Fair -> Good -> Strong.
+      await tester.tap(find.byKey(const ValueKey('auth-toggle-mode')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('auth-password-strength')),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        '123456',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Weak'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        'sari1234',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Fair'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        'Sari1234',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Good'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        'SariStore#2026',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Strong'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Login shows no welcome-back SnackBar, keeps Dashboard greeting, and shows spinning sync icon only while syncing',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final gateway = SimulatedCloudGateway(online: true);
+      await gateway.registerOnline(
+        email: 'sync@saripos.ph',
+        storeName: 'Sync Store',
+        ownerName: 'Aling Rosa',
+        localStoreId: 'sync-store',
+        password: 'password123',
+      );
+      final workspace = FakeWorkspace();
+
+      // 1. Login completes with no "Welcome back!" SnackBar and keeps Dashboard greeting.
+      await tester.pumpWidget(
+        SariPos(store: workspace, cloudGateway: gateway, requireAuth: true),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-email')),
+        'sync@saripos.ph',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        'password123',
+      );
+      await tester.tap(find.byKey(const ValueKey('auth-login-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Welcome back! Latest cloud backup restored.'),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('dashboard-greeting')), findsOneWidget);
+
+      // 2. Dashboard sync icon appears on the left of connectivity indicator while syncing and hides when done.
+      final syncBlocker = Completer<void>();
+      workspace.autoSyncBlocker = syncBlocker;
+      final checkout = Checkout(workspace);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: lightTheme,
+          home: Language(
+            filipino: false,
+            toggle: () {},
+            child: Dashboard(
+              checkout,
+              cloudGateway: gateway,
+              connectivityChecker: () async => true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final syncFinder = find.byKey(const ValueKey('sync-active-indicator'));
+      final connFinder = find.byKey(const ValueKey('connectivity-indicator'));
+      expect(syncFinder, findsOneWidget);
+      expect(connFinder, findsOneWidget);
+      expect(
+        tester.getCenter(syncFinder).dx,
+        lessThan(tester.getCenter(connFinder).dx),
+      );
+
+      // Complete sync -> icon disappears.
+      syncBlocker.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(syncFinder, findsNothing);
+
+      // 3. Background sync also shows the sync icon in any DemoPage header (e.g., Products).
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: lightTheme,
+          home: Language(
+            filipino: false,
+            toggle: () {},
+            child: const DemoPage(title: 'Products', child: SizedBox.shrink()),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(syncFinder, findsNothing);
+
+      SyncActivity.instance.begin();
+      await tester.pump();
+      expect(syncFinder, findsOneWidget);
+
+      SyncActivity.instance.end();
+      await tester.pump();
+      expect(syncFinder, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'ProductsPage keeps filter/action chips aligned on one row and toggles between List (default) and Grid view',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpAndSettle();
+
+      await openDrawerItem(tester, 'shortcut-products');
+
+      final allChip = find.byKey(const ValueKey('filter-all-products'));
+      final lowChip = find.byKey(const ValueKey('filter-low-stock'));
+      final receiveChip = find.byKey(const ValueKey('receive-stock-button'));
+      final listBtn = find.byKey(const ValueKey('products-view-list'));
+      final gridBtn = find.byKey(const ValueKey('products-view-grid'));
+
+      // 1. All filter/action chips stay aligned on a single horizontal line (no wrapping).
+      final allCenter = tester.getCenter(allChip);
+      final lowCenter = tester.getCenter(lowChip);
+      final receiveCenter = tester.getCenter(receiveChip);
+      expect((allCenter.dy - lowCenter.dy).abs(), lessThan(1.0));
+      expect((allCenter.dy - receiveCenter.dy).abs(), lessThan(1.0));
+
+      // 2. Segmented pill is positioned below the filter row on the right side.
+      final gridCenter = tester.getCenter(gridBtn);
+      expect(gridCenter.dy, greaterThan(allCenter.dy));
+      expect(gridCenter.dx, greaterThan(180));
+
+      // 3. Starts in ListView, switches to GridView, and switches back to ListView.
+      expect(find.byType(ListView), findsOneWidget);
+      expect(find.byType(GridView), findsNothing);
+
+      await tester.tap(gridBtn);
+      await tester.pumpAndSettle();
+      expect(find.byType(GridView), findsOneWidget);
+      expect(find.byKey(const ValueKey('product-card-Coffee')), findsOneWidget);
+      expect(find.byKey(const ValueKey('product-card-Soap')), findsOneWidget);
+
+      await tester.tap(listBtn);
+      await tester.pumpAndSettle();
+      expect(find.byType(ListView), findsOneWidget);
+      expect(find.byType(GridView), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'AddProductPage supports photo picker, optional unit cost profit preview, and barcode scan button',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+
+      final workspace = FakeWorkspace();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: lightTheme,
+          home: Language(
+            filipino: false,
+            toggle: () {},
+            child: AddProductPage(
+              workspace,
+              scanner: const _FixedBarcodeScanner('4800123456789'),
+              photoPicker: const _FixedPhotoPicker('file:/tmp/demo.jpg'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Pick photo -> Remove button appears.
+      expect(find.byKey(const ValueKey('product-photo-remove')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('product-photo-camera')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('product-photo-remove')),
+        findsOneWidget,
+      );
+
+      // 2. Enter name, selling price, and unit cost -> live profit preview updates.
+      await tester.enterText(
+        find.byKey(const ValueKey('product-name')),
+        'Canned Tuna',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('product-price')),
+        '35.00',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('product-unit-cost')),
+        '28.50',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Est. profit: +₱6.50 / pc'), findsOneWidget);
+
+      // 3. Tap barcode scan button -> fills barcode text field.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('scan-product-barcode')),
+      );
+      await tester.tap(find.byKey(const ValueKey('scan-product-barcode')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('product-barcode')))
+            .controller
+            ?.text,
+        '4800123456789',
+      );
+
+      // 4. Save product and confirm photo key + barcode persisted.
+      await tester.tap(find.byKey(const ValueKey('save-product')));
+      await tester.pumpAndSettle();
+      final saved = (await workspace.listProducts()).firstWhere(
+        (p) => p.name == 'Canned Tuna',
+      );
+      expect(saved.imageKey, 'file:/tmp/demo.jpg');
+      expect(saved.barcode, '4800123456789');
+    },
+  );
+}
+
+class _FixedBarcodeScanner implements BarcodeScanner {
+  const _FixedBarcodeScanner(this.code);
+  final String code;
+
+  @override
+  Future<ScanResult> scan(BuildContext context) async =>
+      (status: ScanStatus.scanned, code: code);
+}
+
+class _FixedPhotoPicker implements ProductPhotoPicker {
+  const _FixedPhotoPicker(this.key);
+  final String key;
+
+  @override
+  Future<String?> pickAndSave(PhotoSource source) async => key;
 }
 
 class _DeniedCameraScanner implements BarcodeScanner {

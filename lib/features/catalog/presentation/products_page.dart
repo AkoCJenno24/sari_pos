@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/design.dart';
 import '../../../core/money.dart';
 import '../../../l10n/language.dart';
+import '../application/barcode_scanner.dart';
+import '../application/product_photo_picker.dart';
 import '../application/store_workspace.dart';
 import '../domain/inventory_cost.dart';
 import '../domain/product.dart';
@@ -15,10 +17,14 @@ class ProductsPage extends StatefulWidget {
     this.workspace, {
     super.key,
     this.initialLowStockOnly = false,
+    this.scanner = const OfflineBarcodeScanner(),
+    this.photoPicker,
   });
 
   final StoreWorkspace workspace;
   final bool initialLowStockOnly;
+  final BarcodeScanner scanner;
+  final ProductPhotoPicker? photoPicker;
 
   @override
   State<ProductsPage> createState() => _ProductsPageState();
@@ -26,6 +32,7 @@ class ProductsPage extends StatefulWidget {
 
 class _ProductsPageState extends State<ProductsPage> {
   late bool _lowStockOnly = widget.initialLowStockOnly;
+  bool _gridView = false;
   late Future<List<StoreProduct>> _products = widget.workspace.listProducts();
 
   void _reload() {
@@ -48,7 +55,11 @@ class _ProductsPageState extends State<ProductsPage> {
           final added = await Navigator.push<bool>(
             context,
             MaterialPageRoute<bool>(
-              builder: (_) => AddProductPage(widget.workspace),
+              builder: (_) => AddProductPage(
+                widget.workspace,
+                scanner: widget.scanner,
+                photoPicker: widget.photoPicker,
+              ),
             ),
           );
           if (added == true && mounted) _reload();
@@ -94,42 +105,71 @@ class _ProductsPageState extends State<ProductsPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
                 children: [
-                  ChoiceChip(
-                    label: Text('${t("All", "Lahat")} (${all.length})'),
-                    selected: !_lowStockOnly,
-                    onSelected: (_) => setState(() => _lowStockOnly = false),
-                  ),
-                  ChoiceChip(
-                    label: Text('${t("Low stock", "Mababa")} ($lowCount)'),
-                    selected: _lowStockOnly,
-                    onSelected: (_) => setState(() => _lowStockOnly = true),
-                  ),
-                  ActionChip(
-                    key: const ValueKey('receive-stock-button'),
-                    avatar: Icon(
-                      Icons.local_shipping_outlined,
-                      size: 18,
-                      color: context.colors.primaryStrong,
+                  Expanded(
+                    flex: 3,
+                    child: _ProductToolbarButton(
+                      key: const ValueKey('filter-all-products'),
+                      label: '${t("All", "Lahat")} (${all.length})',
+                      selected: !_lowStockOnly,
+                      onTap: () => setState(() => _lowStockOnly = false),
                     ),
-                    label: Text(t('Receive Stock', 'Mag-restock')),
-                    onPressed: () async {
-                      final saved = await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute<bool>(
-                          builder: (_) => ReceiveStockPage(widget.workspace),
-                        ),
-                      );
-                      if (saved == true && mounted) _reload();
-                    },
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 4,
+                    child: _ProductToolbarButton(
+                      key: const ValueKey('filter-low-stock'),
+                      label: '${t("Low stock", "Mababa")} ($lowCount)',
+                      selected: _lowStockOnly,
+                      onTap: () => setState(() => _lowStockOnly = true),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 5,
+                    child: _ProductToolbarButton(
+                      key: const ValueKey('receive-stock-button'),
+                      icon: Icons.local_shipping_outlined,
+                      label: t('Receive Stock', 'Mag-restock'),
+                      selected: false,
+                      accent: true,
+                      onTap: () async {
+                        final saved = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute<bool>(
+                            builder: (_) => ReceiveStockPage(widget.workspace),
+                          ),
+                        );
+                        if (saved == true && mounted) _reload();
+                      },
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Text(
+                    t(
+                      '${visible.length} ${visible.length == 1 ? 'item' : 'items'}',
+                      '${visible.length} paninda',
+                    ),
+                    style: TextStyle(
+                      color: context.colors.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  _ViewModeToggle(
+                    gridView: _gridView,
+                    onChanged: (grid) => setState(() => _gridView = grid),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               Expanded(
                 child: visible.isEmpty
                     ? Center(
@@ -146,8 +186,36 @@ class _ProductsPageState extends State<ProductsPage> {
                           textAlign: TextAlign.center,
                         ),
                       )
+                    : _gridView
+                    ? GridView.builder(
+                        padding: const EdgeInsets.only(bottom: 72),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 10,
+                              mainAxisExtent: 186,
+                            ),
+                        itemCount: visible.length,
+                        itemBuilder: (context, index) => _ProductGridCard(
+                          visible[index],
+                          onTap: () async {
+                            final changed = await Navigator.push<bool>(
+                              context,
+                              MaterialPageRoute<bool>(
+                                builder: (_) => ProductUnitsPage(
+                                  widget.workspace,
+                                  visible[index],
+                                  scanner: widget.scanner,
+                                ),
+                              ),
+                            );
+                            if (changed == true && mounted) _reload();
+                          },
+                        ),
+                      )
                     : ListView.separated(
-                        padding: const EdgeInsets.only(bottom: 56),
+                        padding: const EdgeInsets.only(bottom: 72),
                         itemCount: visible.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) => _ProductCard(
@@ -159,6 +227,7 @@ class _ProductsPageState extends State<ProductsPage> {
                                 builder: (_) => ProductUnitsPage(
                                   widget.workspace,
                                   visible[index],
+                                  scanner: widget.scanner,
                                 ),
                               ),
                             );
@@ -175,6 +244,248 @@ class _ProductsPageState extends State<ProductsPage> {
   }
 }
 
+class _ProductToolbarButton extends StatelessWidget {
+  const _ProductToolbarButton({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+    this.accent = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+  final bool accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final bg = selected ? c.primary : (accent ? c.primarySoft : c.surface);
+    final fg = selected
+        ? c.onPrimary
+        : (accent ? c.primaryStrong : c.textPrimary);
+    final borderColor = selected
+        ? c.primary
+        : (accent ? c.primary.withValues(alpha: 0.35) : c.border);
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: borderColor),
+          ),
+          alignment: Alignment.center,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 15, color: fg),
+                  const SizedBox(width: 4),
+                ],
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ViewModeToggle extends StatelessWidget {
+  const _ViewModeToggle({required this.gridView, required this.onChanged});
+
+  final bool gridView;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Language.of(context);
+    final c = context.colors;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      padding: const EdgeInsets.all(2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ViewModeOption(
+            key: const ValueKey('products-view-list'),
+            icon: Icons.view_list_rounded,
+            tooltip: t('List view', 'Listahan'),
+            selected: !gridView,
+            onTap: () => onChanged(false),
+          ),
+          _ViewModeOption(
+            key: const ValueKey('products-view-grid'),
+            icon: Icons.grid_view_rounded,
+            tooltip: t('Grid view', 'Grid'),
+            selected: gridView,
+            onTap: () => onChanged(true),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ViewModeOption extends StatelessWidget {
+  const _ViewModeOption({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: selected ? c.primarySoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            child: Icon(
+              icon,
+              size: 18,
+              color: selected ? c.primary : c.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProductGridCard extends StatelessWidget {
+  const _ProductGridCard(this.product, {required this.onTap});
+  final StoreProduct product;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Language.of(context);
+    final c = context.colors;
+    return Material(
+      color: c.surface,
+      borderRadius: corners,
+      child: InkWell(
+        key: ValueKey('product-card-${product.name}'),
+        borderRadius: corners,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: corners,
+            border: Border.all(
+              color: product.isLowStock ? c.warning : c.border,
+              width: product.isLowStock ? 2 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ProductAvatar(
+                    imageKey: product.imageKey,
+                    radius: 22,
+                    iconSize: 24,
+                  ),
+                  const Spacer(),
+                  if (product.favorite)
+                    Icon(Icons.star, color: c.warning, size: 18),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: Text(
+                    product.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.strongStyle.copyWith(fontSize: 14.5),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  pesos(product.price),
+                  style: TextStyle(
+                    color: c.primaryStrong,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: product.isLowStock ? c.warningSoft : c.elevatedSurface,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  product.tracked
+                      ? '${product.available ?? 0} ${t("pcs", "piraso")}'
+                      : t('Untracked', 'Hindi binibilang'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: product.isLowStock ? c.warning : c.textSecondary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ProductCard extends StatelessWidget {
   const _ProductCard(this.product, {required this.onTap});
   final StoreProduct product;
@@ -184,7 +495,6 @@ class _ProductCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     final c = context.colors;
-    final visual = productVisual(product.imageKey);
     return Material(
       color: c.surface,
       borderRadius: corners,
@@ -203,10 +513,10 @@ class _ProductCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                backgroundColor: visual.bg,
+              ProductAvatar(
+                imageKey: product.imageKey,
                 radius: 24,
-                child: Icon(visual.icon, color: visual.fg, size: 28),
+                iconSize: 28,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -314,9 +624,15 @@ class _ProductCard extends StatelessWidget {
 }
 
 class ProductUnitsPage extends StatefulWidget {
-  const ProductUnitsPage(this.workspace, this.initialProduct, {super.key});
+  const ProductUnitsPage(
+    this.workspace,
+    this.initialProduct, {
+    super.key,
+    this.scanner = const OfflineBarcodeScanner(),
+  });
   final StoreWorkspace workspace;
   final StoreProduct initialProduct;
+  final BarcodeScanner scanner;
 
   @override
   State<ProductUnitsPage> createState() => _ProductUnitsPageState();
@@ -659,6 +975,36 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                     isDense: true,
                     labelText: t('Barcode (optional)', 'Barcode (opsyonal)'),
                     border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      key: const ValueKey('scan-pack-barcode'),
+                      tooltip: t('Scan barcode', 'I-scan ang barcode'),
+                      icon: const Icon(Icons.qr_code_scanner),
+                      onPressed: _saving
+                          ? null
+                          : () async {
+                              final messenger = ScaffoldMessenger.of(context);
+                              final scan = await widget.scanner.scan(context);
+                              if (!mounted) return;
+                              if (scan.status == ScanStatus.scanned &&
+                                  (scan.code?.trim().isNotEmpty ?? false)) {
+                                setState(
+                                  () => _barcode.text = scan.code!.trim(),
+                                );
+                              } else if (scan.status ==
+                                  ScanStatus.permissionDenied) {
+                                messenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      t(
+                                        'Camera permission denied. Type the barcode manually.',
+                                        'Walang pahintulot sa camera. I-type na lang ang barcode.',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                    ),
                   ),
                 ),
                 gap,
@@ -677,8 +1023,15 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
 }
 
 class AddProductPage extends StatefulWidget {
-  const AddProductPage(this.workspace, {super.key});
+  const AddProductPage(
+    this.workspace, {
+    super.key,
+    this.scanner = const OfflineBarcodeScanner(),
+    this.photoPicker,
+  });
   final StoreWorkspace workspace;
+  final BarcodeScanner scanner;
+  final ProductPhotoPicker? photoPicker;
 
   @override
   State<AddProductPage> createState() => _AddProductPageState();
@@ -687,26 +1040,81 @@ class AddProductPage extends StatefulWidget {
 class _AddProductPageState extends State<AddProductPage> {
   final _name = TextEditingController();
   final _price = TextEditingController();
+  final _unitCost = TextEditingController();
   final _category = TextEditingController();
   final _barcode = TextEditingController();
   final _openingStock = TextEditingController();
   final _threshold = TextEditingController();
+
+  late final ProductPhotoPicker _photoPicker =
+      widget.photoPicker ?? createDefaultProductPhotoPicker();
 
   bool _favorite = false;
   bool _tracked = false;
   String? _imageKey;
   String? _error;
   bool _saving = false;
+  bool _pickingPhoto = false;
 
   @override
   void dispose() {
     _name.dispose();
     _price.dispose();
+    _unitCost.dispose();
     _category.dispose();
     _barcode.dispose();
     _openingStock.dispose();
     _threshold.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickPhoto(PhotoSource source) async {
+    if (_saving || _pickingPhoto) return;
+    final t = Language.of(context);
+    setState(() => _pickingPhoto = true);
+    try {
+      final savedKey = await _photoPicker.pickAndSave(source);
+      if (!mounted) return;
+      if (savedKey != null) {
+        setState(() => _imageKey = savedKey);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              'Could not load product photo. Check camera/gallery permissions.',
+              'Hindi makuha ang larawan. Tingnan ang pahintulot sa camera/gallery.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _pickingPhoto = false);
+    }
+  }
+
+  Future<void> _scanBarcode() async {
+    if (_saving) return;
+    final t = Language.of(context);
+    final scan = await widget.scanner.scan(context);
+    if (!mounted) return;
+    if (scan.status == ScanStatus.scanned &&
+        (scan.code?.trim().isNotEmpty ?? false)) {
+      setState(() => _barcode.text = scan.code!.trim());
+    } else if (scan.status == ScanStatus.permissionDenied) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              'Camera permission denied. Type the barcode manually.',
+              'Walang pahintulot sa camera. I-type na lang ang barcode.',
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _save() async {
@@ -715,6 +1123,7 @@ class _AddProductPageState extends State<AddProductPage> {
     final result = validateProductInput(
       name: _name.text,
       priceText: _price.text,
+      unitCostText: _unitCost.text,
       tracked: _tracked,
       openingStockText: _openingStock.text,
       category: _category.text,
@@ -771,6 +1180,10 @@ class _AddProductPageState extends State<AddProductPage> {
           'Enter a valid selling price above ₱0.00.',
           'Maglagay ng tamang presyo na mas mataas sa ₱0.00.',
         ),
+        ProductValidationError.invalidUnitCost => t(
+          'Enter a valid unit cost above ₱0.00, or leave blank.',
+          'Maglagay ng tamang puhunan na mas mataas sa ₱0.00, o iwang blangko.',
+        ),
         ProductValidationError.missingOpeningStock => t(
           'Opening stock is required when stock tracking is on.',
           'Kailangan ang panimulang stock kapag binibilang ang stock.',
@@ -788,6 +1201,18 @@ class _AddProductPageState extends State<AddProductPage> {
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
+    final c = context.colors;
+    final parsedPrice = parseCash(_price.text.trim());
+    final parsedCost = parseCash(_unitCost.text.trim());
+    final int? estProfit =
+        (parsedPrice != null &&
+            parsedPrice > 0 &&
+            parsedCost != null &&
+            parsedCost > 0)
+        ? parsedPrice - parsedCost
+        : null;
+    final hasPhoto = isProductPhotoKey(_imageKey);
+
     return DemoPage(
       title: t('Add Product', 'Magdagdag ng paninda'),
       activeTab: AppTab.products,
@@ -801,28 +1226,124 @@ class _AddProductPageState extends State<AddProductPage> {
               children: [
                 Text(
                   t(
-                    'Only name and selling price are required. Cost is optional and added later.',
-                    'Pangalan at presyo lang ang kailangan. Opsyonal ang puhunan.',
+                    'Only name and selling price are required. Photo, cost, and barcode are optional.',
+                    'Pangalan at presyo lang ang kailangan. Opsyonal ang larawan, puhunan, at barcode.',
                   ),
+                  style: TextStyle(color: c.textSecondary, fontSize: 13),
                 ),
                 const SizedBox(height: 12),
                 if (_error != null) ...[
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: context.colors.dangerSoft,
+                      color: c.dangerSoft,
                       borderRadius: corners,
                     ),
                     child: Text(
                       _error!,
                       style: TextStyle(
-                        color: context.colors.danger,
+                        color: c.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
                   gap,
                 ],
+                // Product Photo Card
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    borderRadius: corners,
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    children: [
+                      ProductAvatar(
+                        key: const ValueKey('product-photo-preview'),
+                        imageKey: _imageKey,
+                        radius: 32,
+                        iconSize: 34,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              t(
+                                'Product photo (optional)',
+                                'Larawan ng paninda (opsyonal)',
+                              ),
+                              style: context.strongStyle.copyWith(fontSize: 14),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton.icon(
+                                  key: const ValueKey('product-photo-camera'),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                  ),
+                                  onPressed: _saving || _pickingPhoto
+                                      ? null
+                                      : () => _pickPhoto(PhotoSource.camera),
+                                  icon: const Icon(
+                                    Icons.camera_alt_outlined,
+                                    size: 16,
+                                  ),
+                                  label: Text(t('Camera', 'Camera')),
+                                ),
+                                OutlinedButton.icon(
+                                  key: const ValueKey('product-photo-gallery'),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                  ),
+                                  onPressed: _saving || _pickingPhoto
+                                      ? null
+                                      : () => _pickPhoto(PhotoSource.gallery),
+                                  icon: const Icon(
+                                    Icons.photo_library_outlined,
+                                    size: 16,
+                                  ),
+                                  label: Text(t('Gallery', 'Gallery')),
+                                ),
+                                if (hasPhoto)
+                                  TextButton.icon(
+                                    key: const ValueKey('product-photo-remove'),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      foregroundColor: c.danger,
+                                    ),
+                                    onPressed: _saving
+                                        ? null
+                                        : () =>
+                                              setState(() => _imageKey = null),
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 16,
+                                    ),
+                                    label: Text(t('Remove', 'Alisin')),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
                 TextField(
                   key: const ValueKey('product-name'),
                   controller: _name,
@@ -840,9 +1361,40 @@ class _AddProductPageState extends State<AddProductPage> {
                     decimal: true,
                   ),
                   textInputAction: TextInputAction.next,
+                  onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
                     hintText: '15.00',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                gap,
+                TextField(
+                  key: const ValueKey('product-unit-cost'),
+                  controller: _unitCost,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  textInputAction: TextInputAction.next,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: t(
+                      'Unit cost (₱, optional)',
+                      'Puhunan bawat piraso (₱, opsyonal)',
+                    ),
+                    hintText: '12.00',
+                    helperText: estProfit != null
+                        ? t(
+                            'Est. profit: ${signedPesos(estProfit)} / pc',
+                            'Tantyang tubo: ${signedPesos(estProfit)} / piraso',
+                          )
+                        : null,
+                    helperStyle: TextStyle(
+                      color: estProfit != null && estProfit >= 0
+                          ? c.success
+                          : c.danger,
+                      fontWeight: FontWeight.w700,
+                    ),
                     border: const OutlineInputBorder(),
                   ),
                 ),
@@ -864,6 +1416,12 @@ class _AddProductPageState extends State<AddProductPage> {
                   decoration: InputDecoration(
                     labelText: t('Barcode (optional)', 'Barcode (opsyonal)'),
                     border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      key: const ValueKey('scan-product-barcode'),
+                      tooltip: t('Scan barcode', 'I-scan ang barcode'),
+                      icon: Icon(Icons.qr_code_scanner, color: c.primary),
+                      onPressed: _saving ? null : _scanBarcode,
+                    ),
                   ),
                 ),
                 gap,

@@ -6,7 +6,9 @@ import '../../app/design.dart';
 import '../../core/connectivity_native.dart'
     if (dart.library.html) '../../core/connectivity_web.dart';
 import '../../core/money.dart';
+import '../../core/sync_activity.dart';
 import '../../l10n/language.dart';
+import '../analytics/presentation/analytics_page.dart';
 import '../catalog/application/barcode_scanner.dart';
 import '../catalog/application/store_workspace.dart';
 import '../catalog/presentation/products_page.dart';
@@ -14,6 +16,8 @@ import '../checkout/application/checkout.dart';
 import '../checkout/presentation/selection.dart';
 import '../cloud/application/cloud_gateway.dart';
 import '../cloud/domain/backup_and_account.dart';
+import '../cloud/domain/plan_entitlements.dart';
+import '../cloud/presentation/subscription_plan_page.dart';
 import '../customers/presentation/customers_page.dart';
 import '../history/presentation/history_page.dart';
 import '../money/presentation/cash_drawer_page.dart';
@@ -32,12 +36,14 @@ class Dashboard extends StatefulWidget {
     this.biometric = const UnavailableBiometricAuthenticator(),
     this.cloudGateway,
     this.onSignedOut,
+    this.connectivityChecker,
   });
   final Checkout checkout;
   final BarcodeScanner scanner;
   final BiometricAuthenticator biometric;
   final CloudGateway? cloudGateway;
   final VoidCallback? onSignedOut;
+  final Future<bool> Function()? connectivityChecker;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -53,6 +59,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   late Future<DailySummary>? _summaryFuture = _loadSummary();
   OwnerLockConfig _lockConfig = const OwnerLockConfig(enabled: false);
   AccountBinding? _account;
+  PlanEntitlement? _entitlement;
+  int? _productCount;
+  int? _customerCount;
   bool _locked = false;
   bool _isOnline = false;
   bool _autoSyncInFlight = false;
@@ -116,7 +125,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       }
       final nav = Navigator.of(navContext);
       nav.popUntil((r) => r.isFirst);
-      await nav.push(_instantTabRoute<void>(ProductsPage(ws)));
+      await nav.push(
+        _instantTabRoute<void>(ProductsPage(ws, scanner: widget.scanner)),
+      );
       if (mounted) _refresh();
     },
     onNewSale: (navContext) async {
@@ -184,9 +195,21 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> _loadAccount() async {
     final ws = _workspace;
     if (ws == null) return;
-    final account = await ws.getAccountBinding();
+    final accountFuture = ws.getAccountBinding();
+    final entitlementFuture = ws.getPlanEntitlement(isOnline: _isOnline);
+    final productsFuture = ws.listProducts();
+    final customersFuture = ws.listCustomers();
+    final account = await accountFuture;
+    final entitlement = await entitlementFuture;
+    final products = await productsFuture;
+    final customers = await customersFuture;
     if (!mounted) return;
-    setState(() => _account = account);
+    setState(() {
+      _account = account;
+      _entitlement = entitlement;
+      _productCount = products.length;
+      _customerCount = customers.length;
+    });
   }
 
   String _greeting(Language t) {
@@ -214,11 +237,14 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   Future<void> _checkConnectivity() async {
-    final online = await checkOnlineConnectivity();
+    final online =
+        await (widget.connectivityChecker ?? checkOnlineConnectivity)();
     if (!mounted) return;
+    final changed = online != _isOnline;
     final becameOnline = online && !_isOnline;
-    if (online != _isOnline) {
+    if (changed) {
       setState(() => _isOnline = online);
+      unawaited(_loadAccount());
     }
     if (becameOnline) {
       unawaited(_triggerAutoSyncIfOnline());
@@ -237,7 +263,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     _autoSyncInFlight = true;
     _lastAutoSyncAttempt = now;
     try {
-      await ws.autoSyncIfEligible(_gateway, recordDailyPoint: true);
+      await SyncActivity.instance.track(
+        () => ws.autoSyncIfEligible(_gateway, recordDailyPoint: true),
+      );
     } catch (_) {
       // Non-blocking: offline or transient cloud failures never interrupt POS.
     } finally {
@@ -380,6 +408,120 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     ),
   );
 
+  Widget _buildSubscriptionBadge(
+    BuildContext context,
+    PlanEntitlement ent, {
+    required VoidCallback onTap,
+  }) {
+    final t = Language.of(context);
+    final c = context.colors;
+    final graceDays = ent.graceRemainingDays(DateTime.now());
+    final (
+      String label,
+      Color bg,
+      Color fg,
+      Color? borderColor,
+      IconData icon,
+    ) = switch (ent.status) {
+      PlanStatus.trialActive => (
+        t('Premium - Free Trial', 'Premium - Libreng Trial'),
+        c.badgeBg,
+        c.badgeFg,
+        null,
+        Icons.workspace_premium_outlined,
+      ),
+      PlanStatus.paidActive => (
+        t('Premium', 'Premium'),
+        c.primarySoft,
+        c.primaryStrong,
+        c.primary.withValues(alpha: 0.35),
+        Icons.verified_outlined,
+      ),
+      PlanStatus.trialGrace || PlanStatus.paidGrace => (
+        graceDays == 1
+            ? t('Premium - 1 Day left', 'Premium - 1 Araw na lang')
+            : t(
+                'Premium - $graceDays Days left',
+                'Premium - $graceDays Araw na lang',
+              ),
+        c.warningSoft,
+        c.warning,
+        c.warning.withValues(alpha: 0.35),
+        Icons.schedule_outlined,
+      ),
+      PlanStatus.trialExpired ||
+      PlanStatus.paidExpired ||
+      PlanStatus.setupIncomplete => (
+        t('Free', 'Free'),
+        c.elevatedSurface,
+        c.textSecondary,
+        c.border,
+        Icons.person_outline,
+      ),
+    };
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        key: const ValueKey('drawer-subscription-badge'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: borderColor != null ? Border.all(color: borderColor) : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: fg),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCountBadge(BuildContext context, int count, {required Key key}) {
+    final c = context.colors;
+    return Container(
+      key: key,
+      constraints: const BoxConstraints(minWidth: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: c.primarySoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.primary.withValues(alpha: 0.28)),
+      ),
+      child: Text(
+        '$count',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: c.primaryStrong,
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+
   Widget _buildDrawer(BuildContext context, StoreWorkspace? workspace) {
     final t = Language.of(context);
     final c = context.colors;
@@ -400,6 +542,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
                     padding: const EdgeInsets.all(10),
@@ -433,6 +576,19 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             fontSize: 11.5,
                           ),
                         ),
+                        if (workspace != null && _entitlement != null) ...[
+                          const SizedBox(height: 6),
+                          _buildSubscriptionBadge(
+                            context,
+                            _entitlement!,
+                            onTap: () => openRoute(
+                              SubscriptionPlanPage(
+                                workspace,
+                                gateway: _gateway,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -449,7 +605,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   t('Products', 'Paninda'),
                   style: context.strongStyle.copyWith(fontSize: 16),
                 ),
-                onTap: () => openRoute(ProductsPage(workspace)),
+                trailing: (_productCount ?? 0) > 0
+                    ? _buildCountBadge(
+                        context,
+                        _productCount!,
+                        key: const ValueKey('drawer-products-count'),
+                      )
+                    : null,
+                onTap: () =>
+                    openRoute(ProductsPage(workspace, scanner: widget.scanner)),
               ),
             ListTile(
               key: const ValueKey('shortcut-utang'),
@@ -458,6 +622,13 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 t('Customers', 'Mga Suki'),
                 style: context.strongStyle.copyWith(fontSize: 16),
               ),
+              trailing: workspace != null && (_customerCount ?? 0) > 0
+                  ? _buildCountBadge(
+                      context,
+                      _customerCount!,
+                      key: const ValueKey('drawer-customers-count'),
+                    )
+                  : null,
               onTap: workspace == null
                   ? () {
                       Navigator.pop(context);
@@ -508,6 +679,49 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               ),
             const Divider(height: 16),
             _drawerSection(context, t('RECORDS', 'MGA ULAT')),
+            if (workspace != null)
+              ListTile(
+                key: const ValueKey('shortcut-analytics'),
+                leading: Icon(Icons.insights_outlined, color: c.primary),
+                title: Text(
+                  t('Analytics', 'Analytics'),
+                  style: context.strongStyle.copyWith(fontSize: 16),
+                ),
+                trailing: (_entitlement != null && !_entitlement!.isPremium)
+                    ? Container(
+                        key: const ValueKey('drawer-analytics-premium-badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.badgeBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.lock_outline,
+                              size: 11,
+                              color: c.badgeFg,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              t('Premium', 'Premium'),
+                              style: TextStyle(
+                                color: c.badgeFg,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : null,
+                onTap: () =>
+                    openRoute(AnalyticsPage(workspace, gateway: _gateway)),
+              ),
             if (workspace != null)
               ListTile(
                 key: const ValueKey('shortcut-reports'),
@@ -596,43 +810,56 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               style: context.strongStyle.copyWith(fontSize: 20),
             ),
           ),
-          Container(
-            decoration: BoxDecoration(color: c.primary, borderRadius: corners),
+          Material(
+            key: const ValueKey('dashboard-sales-hero'),
+            color: c.primary,
+            borderRadius: corners,
             clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                const SizedBox(height: 16),
-                Text(
-                  t("Today's sales", 'Benta ngayong araw'),
-                  style: TextStyle(
-                    color: c.onPrimary.withValues(alpha: 0.85),
-                    fontSize: 16,
+            child: InkWell(
+              onTap: workspace == null
+                  ? null
+                  : () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              AnalyticsPage(workspace, gateway: _gateway),
+                        ),
+                      );
+                      if (mounted) _refresh();
+                    },
+              child: Column(
+                children: [
+                  const SizedBox(height: 16),
+                  Text(
+                    t("Today's sales", 'Benta ngayong araw'),
+                    style: TextStyle(
+                      color: c.onPrimary.withValues(alpha: 0.85),
+                      fontSize: 16,
+                    ),
                   ),
-                ),
-                MoneyText(
-                  pesos(summary.salesTotal),
-                  style: context.amountStyle.copyWith(
-                    color: c.onPrimary,
-                    fontSize: 34,
+                  MoneyText(
+                    pesos(summary.salesTotal),
+                    style: context.amountStyle.copyWith(
+                      color: c.onPrimary,
+                      fontSize: 34,
+                    ),
                   ),
-                ),
-                Text(
-                  t(
-                    '${summary.saleCount} ${summary.saleCount == 1 ? 'sale' : 'sales'}',
-                    '${summary.saleCount} benta',
+                  Text(
+                    t(
+                      '${summary.saleCount} ${summary.saleCount == 1 ? 'sale' : 'sales'}',
+                      '${summary.saleCount} benta',
+                    ),
+                    style: TextStyle(
+                      color: c.onPrimary.withValues(alpha: 0.9),
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  style: TextStyle(
-                    color: c.onPrimary.withValues(alpha: 0.9),
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                AspectRatio(
-                  aspectRatio: 2.6,
-                  child: CustomPaint(painter: _Shop(c)),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  const SariStorefrontArtwork(),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -939,57 +1166,4 @@ class _MetricCard extends StatelessWidget {
       ),
     );
   }
-}
-
-// A small storefront drawn locally so the demo needs no downloaded artwork.
-class _Shop extends CustomPainter {
-  const _Shop(this.colors);
-  final SariColors colors;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 320);
-    final p = Paint();
-    void box(double x, double y, double w, double h, Color color) =>
-        canvas.drawRect(Rect.fromLTWH(x, y, w, h), p..color = color);
-    const sun = Color(0xfffde68a);
-    const leaf = Color(0xff34d399);
-    const wall = Color(0xffecfdf5);
-    const frame = Color(0xff0f172a);
-    canvas.drawCircle(const Offset(242, 50), 35, p..color = sun);
-    for (final x in [30.0, 290.0]) {
-      canvas.drawCircle(Offset(x, 145), 34, p..color = leaf);
-      canvas.drawCircle(Offset(x, 158), 20, p..color = wall);
-    }
-    box(64, 58, 192, 102, wall);
-    box(80, 78, 100, 64, frame);
-    box(192, 78, 48, 82, frame);
-    box(198, 86, 36, 40, colors.primary);
-    box(74, 138, 112, 8, sun);
-    for (var i = 0; i < 6; i++) {
-      box(
-        87 + i * 15.0,
-        110 - i % 3 * 5,
-        10,
-        28 + i % 3 * 5,
-        i.isEven ? sun : wall,
-      );
-    }
-    for (var i = 0; i < 9; i++) {
-      final color = i.isEven ? sun : Colors.white;
-      final x = 52 + i * 24.0;
-      canvas.drawPath(
-        Path()
-          ..moveTo(x, 53)
-          ..lineTo(70 + i * 20, 18)
-          ..lineTo(90 + i * 20, 18)
-          ..lineTo(x + 24, 53)
-          ..close(),
-        p..color = color,
-      );
-      canvas.drawCircle(Offset(x + 12, 53), 12, p);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Shop oldDelegate) => oldDelegate.colors != colors;
 }
