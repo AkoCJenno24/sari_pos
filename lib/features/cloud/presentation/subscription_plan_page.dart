@@ -1,9 +1,12 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
 import '../../../l10n/language.dart';
 import '../../catalog/application/store_workspace.dart';
+import '../application/billing_service.dart';
 import '../application/cloud_gateway.dart';
 import '../domain/backup_and_account.dart';
 import '../domain/plan_entitlements.dart';
@@ -17,11 +20,13 @@ class SubscriptionPlanPage extends StatefulWidget {
     this.workspace, {
     super.key,
     required this.gateway,
+    this.billingService,
     this.clock,
   });
 
   final StoreWorkspace workspace;
   final CloudGateway gateway;
+  final BillingService? billingService;
   final DateTime Function()? clock;
 
   @override
@@ -29,8 +34,11 @@ class SubscriptionPlanPage extends StatefulWidget {
 }
 
 class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
+  BillingService get _billing => widget.billingService ?? appBillingService;
   AccountBinding? _account;
   PlanEntitlement? _entitlement;
+  BillingProductInfo? _storeProduct;
+  StreamSubscription<BillingPurchaseEvent>? _purchaseSub;
   bool _loading = true;
   bool _busy = false;
   String? _statusMessage;
@@ -41,18 +49,182 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
   @override
   void initState() {
     super.initState();
+    _purchaseSub = _billing.purchaseEvents.listen(_onPurchaseEvent);
     _load();
   }
 
+  @override
+  void dispose() {
+    _purchaseSub?.cancel();
+    super.dispose();
+  }
+
   Future<void> _load() async {
-    final account = await widget.workspace.getAccountBinding();
-    final entitlement = await widget.workspace.getPlanEntitlement();
-    if (!mounted) return;
+    try {
+      final account = await widget.workspace.getAccountBinding();
+      final entitlement = await widget.workspace.getPlanEntitlement();
+      BillingProductInfo? product;
+      try {
+        product = await _billing.fetchMonthlyProduct();
+      } catch (_) {
+        product = null;
+      }
+      if (!mounted) return;
+      setState(() {
+        _account = account;
+        _entitlement = entitlement;
+        _storeProduct = product;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = Language.of(context)(
+          'Could not load plan details. Please retry.',
+          'Hindi mabasa ang detalye ng plano. Subukang muli.',
+        );
+      });
+    }
+  }
+
+  Future<void> _startPlayPurchase() async {
+    if (_busy) return;
+    final t = Language.of(context);
     setState(() {
-      _account = account;
-      _entitlement = entitlement;
-      _loading = false;
+      _busy = true;
+      _error = null;
+      _statusMessage = null;
     });
+    try {
+      final launched = await _billing.startMonthlyPurchase();
+      if (!mounted) return;
+      if (!launched) {
+        setState(() => _busy = false);
+        _showManageBillingDialog();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = t(
+          'Could not start Play Store checkout. Please try again.',
+          'Hindi mabuksan ang Play Store checkout. Subukang muli.',
+        );
+      });
+    }
+  }
+
+  Future<void> _restorePlayPurchases() async {
+    if (_busy) return;
+    final t = Language.of(context);
+    setState(() {
+      _busy = true;
+      _error = null;
+      _statusMessage = null;
+    });
+    try {
+      await _billing.restorePurchases();
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _statusMessage ??= t(
+          'Checked Play Store for active subscriptions.',
+          'Sinuri ang Play Store para sa aktibong subscription.',
+        );
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = t(
+          'Could not restore purchases right now.',
+          'Hindi ma-restore ang mga binili ngayon.',
+        );
+      });
+    }
+  }
+
+  Future<void> _onPurchaseEvent(BillingPurchaseEvent event) async {
+    if (!mounted) return;
+    final t = Language.of(context);
+    switch (event.status) {
+      case BillingPurchaseStatus.pending:
+        setState(() {
+          _busy = true;
+          _statusMessage = t(
+            'Payment is pending confirmation from Google Play...',
+            'Hinihintay ang kumpirmasyon ng bayad mula sa Google Play...',
+          );
+        });
+        return;
+      case BillingPurchaseStatus.canceled:
+        setState(() {
+          _busy = false;
+          _statusMessage = t(
+            'Subscription checkout was cancelled.',
+            'Kinansela ang subscription checkout.',
+          );
+        });
+        return;
+      case BillingPurchaseStatus.error:
+        setState(() {
+          _busy = false;
+          _error =
+              event.errorMessage ??
+              t(
+                'Google Play billing could not complete the purchase.',
+                'Hindi natapos ng Google Play billing ang pagbili.',
+              );
+        });
+        return;
+      case BillingPurchaseStatus.purchased:
+      case BillingPurchaseStatus.restored:
+        final acct = _account;
+        final token = event.purchaseToken;
+        if (acct == null || token == null || token.isEmpty) {
+          setState(() {
+            _busy = false;
+            _error = t(
+              'Sign in to your store account before verifying a purchase.',
+              'Mag-sign in muna bago ma-verify ang subscription.',
+            );
+          });
+          return;
+        }
+        setState(() {
+          _busy = true;
+          _error = null;
+        });
+        try {
+          await widget.gateway.verifyPlayPurchase(
+            ownerId: acct.ownerId,
+            storeId: acct.storeId,
+            productId: event.productId,
+            purchaseToken: token,
+          );
+          final ent = await widget.workspace.syncPlanWithCloud(widget.gateway);
+          await _billing.completePurchase(event);
+          if (!mounted) return;
+          setState(() {
+            _entitlement = ent;
+            _busy = false;
+            _statusMessage = t(
+              'Sari POS Premium is now active!',
+              'Aktibo na ang Sari POS Premium!',
+            );
+          });
+        } catch (_) {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _error = t(
+              'Purchase received, but server verification failed. Connect online and tap Restore Purchases.',
+              'Natanggap ang bayad ngunit hindi pa na-verify sa server. Kumonekta online at pindutin ang Restore Purchases.',
+            );
+          });
+        }
+    }
   }
 
   String _formatDate(int utcMs) {
@@ -167,7 +339,8 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
 
   void _showManageBillingDialog() {
     final t = Language.of(context);
-    final priceText = pesos(kPremiumMonthlyPriceCentavos);
+    final priceText =
+        _storeProduct?.priceLabel ?? pesos(kPremiumMonthlyPriceCentavos);
     showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -218,7 +391,8 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
     final c = context.colors;
     final ent = _entitlement;
     final now = _now;
-    final priceText = pesos(kPremiumMonthlyPriceCentavos);
+    final priceText =
+        _storeProduct?.priceLabel ?? pesos(kPremiumMonthlyPriceCentavos);
 
     return DemoPage(
       title: t('Subscription & Plan', 'Subscription at Plano'),
@@ -350,10 +524,15 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          t(
-                            'Indicative price · Managed via Google Play / App Store billing (coming soon)',
-                            'Tantyang presyo · Sa pamamagitan ng Google Play / App Store billing (malapit na)',
-                          ),
+                          _storeProduct != null
+                              ? t(
+                                  'Billed securely via Google Play Subscriptions · Cancel anytime',
+                                  'Ligtas na bayad sa Google Play Subscriptions · Pwedeng kanselahin anumang oras',
+                                )
+                              : t(
+                                  'Indicative price · Managed via Google Play / App Store billing (coming soon)',
+                                  'Tantyang presyo · Sa pamamagitan ng Google Play / App Store billing (malapit na)',
+                                ),
                           style: TextStyle(
                             color: c.textSecondary,
                             fontSize: 13,
@@ -364,7 +543,12 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
                           key: const ValueKey(
                             'subscription-manage-billing-button',
                           ),
-                          onPressed: _busy ? null : _showManageBillingDialog,
+                          onPressed: _busy
+                              ? null
+                              : (_storeProduct != null &&
+                                        ent.status != PlanStatus.paidActive
+                                    ? _startPlayPurchase
+                                    : _showManageBillingDialog),
                           icon: const Icon(Icons.credit_card_outlined),
                           label: Text(
                             ent.status == PlanStatus.paidActive
@@ -372,12 +556,33 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
                                     'Manage Subscription',
                                     'Pamahalaan ang Subscription',
                                   )
-                                : t(
-                                    'Upgrade / Manage Billing',
-                                    'Mag-upgrade / Billing',
-                                  ),
+                                : (_storeProduct != null
+                                      ? t(
+                                          'Subscribe with Google Play',
+                                          'Mag-subscribe gamit ang Google Play',
+                                        )
+                                      : t(
+                                          'Upgrade / Manage Billing',
+                                          'Mag-upgrade / Billing',
+                                        )),
                           ),
                         ),
+                        if (_storeProduct != null) ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            key: const ValueKey(
+                              'subscription-restore-purchases-button',
+                            ),
+                            onPressed: _busy ? null : _restorePlayPurchases,
+                            icon: const Icon(Icons.restore_rounded),
+                            label: Text(
+                              t(
+                                'Restore Play Purchases',
+                                'I-restore ang Binili sa Play Store',
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         OutlinedButton.icon(
                           key: const ValueKey('subscription-sync-plan-button'),

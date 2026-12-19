@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
@@ -113,7 +113,6 @@ class _SettingsPageState extends State<SettingsPage> {
           onChanged: (v) => draftName = v,
           decoration: InputDecoration(
             labelText: t('Store Name', 'Pangalan ng Tindahan'),
-            border: const OutlineInputBorder(),
           ),
         ),
         actions: [
@@ -123,6 +122,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           FilledButton(
             key: const ValueKey('settings-store-name-save'),
+            style: dialogConfirmButtonStyle(context),
             onPressed: () => Navigator.pop(dialog, draftName.trim()),
             child: Text(t('Save', 'I-save')),
           ),
@@ -159,6 +159,7 @@ class _SettingsPageState extends State<SettingsPage> {
         content: SingleChildScrollView(child: Text(body)),
         actions: [
           FilledButton(
+            style: dialogConfirmButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog),
             child: Text(t('Close', 'Isara')),
           ),
@@ -177,7 +178,7 @@ class _SettingsPageState extends State<SettingsPage> {
       activeTab: AppTab.settings,
       back: () => Navigator.maybePop(context),
       child: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SariLoadingView()
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 60),
               children: [
@@ -522,8 +523,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       onTap: () => _showLegalDialog(
                         title: t('Privacy Policy', 'Privacy Policy'),
                         body: t(
-                          'Sari POS stores daily sales, inventory, and utang records locally on your device. If you register an account, your email, store name, and encrypted-in-transit backups are stored privately in Supabase (ap-southeast-1) protected by Row-Level Security.\n\nCamera access is used only on-device for barcode scanning. Biometrics stay strictly on your device. We never sell your data or run ad trackers.\n\nYou can permanently delete your cloud account and backups anytime in Settings > User Profile > Delete Account.',
-                          'Iniimbak ng Sari POS ang iyong mga benta, imbentaryo, at utang nang lokal sa iyong telepono. Kapag nagrehistro ka, ang iyong email, pangalan ng tindahan, at mga cloud backup ay nakatago nang pribado sa Supabase (ap-southeast-1).\n\nAng camera ay para lamang sa barcode scan at hindi nagse-save ng larawan. Maaari mong burahin nang permanente ang iyong account anumang oras sa Settings > Profile ng May-ari > Burahin ang Account.',
+                          'Sari POS stores daily sales, inventory, and utang records locally on your device. If you register an account, your email, store name, and encrypted-in-transit backups are stored privately in Supabase (ap-southeast-1) protected by Row-Level Security.\n\nCamera and photo library access are used on-device for barcode scanning and optional local product photos. Biometrics stay strictly on your device. We never sell your data or run ad trackers.\n\nYou can permanently delete your cloud account and backups anytime in Settings > User Profile > Delete Account.',
+                          'Iniimbak ng Sari POS ang iyong mga benta, imbentaryo, at utang nang lokal sa iyong telepono. Kapag nagrehistro ka, ang iyong email, pangalan ng tindahan, at mga cloud backup ay nakatago nang pribado sa Supabase (ap-southeast-1).\n\nGinagamit lamang sa device ang camera at gallery para sa barcode scan at opsyonal na larawan ng paninda. Nananatili sa device ang biometrics. Maaari mong burahin nang permanente ang iyong account anumang oras sa Settings > Profile ng May-ari > Burahin ang Account.',
                         ),
                       ),
                     ),

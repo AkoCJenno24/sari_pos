@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -6,6 +7,7 @@ import 'package:drift/drift.dart';
 import '../../core/money.dart';
 import '../../core/sync_activity.dart';
 import '../../features/analytics/domain/analytics.dart';
+import '../../features/catalog/application/product_photo_picker.dart';
 import '../../features/catalog/application/store_workspace.dart';
 import '../../features/catalog/domain/inventory_cost.dart';
 import '../../features/catalog/domain/product.dart';
@@ -29,6 +31,20 @@ class LocalSales implements SaleStore, StoreWorkspace {
   LocalSales(this.db, {this.clock = DateTime.now});
   final StoreDatabase db;
   final DateTime Function() clock;
+  Future<void> _syncQueue = Future<void>.value();
+
+  Future<T> _runSerializedSync<T>(Future<T> Function() action) {
+    final prev = _syncQueue;
+    final completer = Completer<void>();
+    _syncQueue = completer.future;
+    return prev.catchError((_) {}).then((_) async {
+      try {
+        return await action();
+      } finally {
+        completer.complete();
+      }
+    });
+  }
 
   @override
   Future<void> close() => db.close();
@@ -74,6 +90,25 @@ class LocalSales implements SaleStore, StoreWorkspace {
           costTotal: row.costTotal,
           pieces: row.pieces,
         );
+      }
+    }
+    // Fall back to opening stock unit cost when no supplier purchase exists yet.
+    final openingRows = await db.customSelect('''
+SELECT product_id, pieces_delta, value_delta
+FROM stock_moves
+WHERE adjustment_kind IS NULL
+  AND sale_line_id IS NULL
+  AND purchase_line_id IS NULL
+  AND pieces_delta > 0
+  AND value_delta IS NOT NULL
+''').get();
+    for (final row in openingRows) {
+      final pid = row.read<String>('product_id');
+      if (latest.containsKey(pid)) continue;
+      final pieces = row.read<int>('pieces_delta');
+      final value = row.read<int>('value_delta');
+      if (pieces > 0 && value > 0) {
+        latest[pid] = CostFraction(costTotal: value, pieces: pieces);
       }
     }
     return latest;
@@ -194,7 +229,7 @@ class LocalSales implements SaleStore, StoreWorkspace {
       }
       final current = await db
           .customSelect(
-            'SELECT tracked FROM products WHERE id = ?',
+            'SELECT tracked, image_key FROM products WHERE id = ?',
             variables: [Variable.withString(productId)],
           )
           .getSingleOrNull();
@@ -202,6 +237,7 @@ class LocalSales implements SaleStore, StoreWorkspace {
         throw ArgumentError('Unknown product $productId');
       }
       final isTracked = current.read<int>('tracked') == 1;
+      final oldImageKey = current.readNullable<String>('image_key');
       await db.customStatement(
         'UPDATE products '
         'SET name = ?, category = ?, favorite = ?, image_key = ?, low_stock_threshold = ? '
@@ -219,6 +255,9 @@ class LocalSales implements SaleStore, StoreWorkspace {
         'UPDATE units SET barcode = ? WHERE product_id = ? AND pieces_per_unit = 1',
         [input.barcode, productId],
       );
+      if (oldImageKey != null && oldImageKey != input.imageKey) {
+        unawaited(deleteLocalProductPhoto(oldImageKey));
+      }
     });
 
     final all = await listProducts(includeArchived: true);
@@ -239,6 +278,13 @@ SELECT
       if (used.read<int>('ref_count') > 0) {
         throw ArchiveConflict.inUseCannotDelete;
       }
+      final prodRow = await db
+          .customSelect(
+            'SELECT image_key FROM products WHERE id = ?',
+            variables: [Variable.withString(productId)],
+          )
+          .getSingleOrNull();
+      final oldImageKey = prodRow?.readNullable<String>('image_key');
       await db.customStatement('DELETE FROM stock_moves WHERE product_id = ?', [
         productId,
       ]);
@@ -248,6 +294,9 @@ SELECT
       await db.customStatement('DELETE FROM products WHERE id = ?', [
         productId,
       ]);
+      if (oldImageKey != null) {
+        unawaited(deleteLocalProductPhoto(oldImageKey));
+      }
     });
   }
 
@@ -2005,15 +2054,39 @@ ORDER BY revenue DESC, l.name_snapshot ASC
       closingCash = dc?.closingCash;
     }
 
+    final retAdj = await _loadReturnAdjustments(
+      effective.effectiveStart,
+      effective.effectiveEnd,
+    );
+    final adjustedProductSales = <ProductSalesRow>[];
+    for (final r in productSalesRows) {
+      final name = r.read<String>('name_snapshot');
+      final ret = retAdj.byNameSnapshot[name];
+      final netPieces = r.read<int>('pieces_sold') - (ret?.pieces ?? 0);
+      final netRevenue = r.read<int>('revenue') - (ret?.revenue ?? 0);
+      if (netPieces <= 0 && netRevenue <= 0) continue;
+      adjustedProductSales.add(
+        ProductSalesRow(
+          productName: name,
+          piecesSold: netPieces,
+          revenue: netRevenue,
+        ),
+      );
+    }
+
     return StoreReport(
       range: effective,
       saleCount: salesRow.read<int>('sale_count'),
       salesTotal:
           salesRow.read<int>('sales_total') -
           returnsRow.read<int>('returns_total'),
-      knownCogs: costRow.read<int>('known_cogs'),
-      knownGrossProfit: costRow.read<int>('known_profit'),
-      unknownCostSales: costRow.read<int>('unknown_cost_sales'),
+      knownCogs: costRow.read<int>('known_cogs') - retAdj.returnedResalableCogs,
+      knownGrossProfit:
+          costRow.read<int>('known_profit') - retAdj.returnedProfitDelta,
+      unknownCostSales:
+          (costRow.read<int>('unknown_cost_sales') -
+                  retAdj.returnedUnknownCostSales)
+              .clamp(0, 1 << 62),
       expensesTotal: expensesTotal,
       inventoryLosses: lossRow.read<int>('loss_total'),
       cashSales:
@@ -2034,15 +2107,154 @@ ORDER BY revenue DESC, l.name_snapshot ASC
       withdrawalInKind: ownerRow.read<int>('withdrawal_in_kind'),
       openingCash: openingCash,
       closingCash: closingCash,
-      productSales: [
-        for (final r in productSalesRows)
-          ProductSalesRow(
-            productName: r.read<String>('name_snapshot'),
-            piecesSold: r.read<int>('pieces_sold'),
-            revenue: r.read<int>('revenue'),
-          ),
-      ],
+      productSales: adjustedProductSales,
       inventory: inventoryRows,
+    );
+  }
+
+  Future<
+    ({
+      int returnedResalableCogs,
+      int returnedProfitDelta,
+      int returnedUnknownCostSales,
+      Map<String, int> profitDeltaByDate,
+      Map<
+        String,
+        ({
+          int pieces,
+          int revenue,
+          int resalableCogs,
+          int profitDelta,
+          int unknownCostSales,
+        })
+      >
+      byProductKey,
+      Map<String, ({int pieces, int revenue})> byNameSnapshot,
+    })
+  >
+  _loadReturnAdjustments(String startDate, String endDate) async {
+    final rows = await db
+        .customSelect(
+          '''
+SELECT
+ o.business_date,
+ COALESCE(l.product_id, 'quick:' || l.name_snapshot) AS product_key,
+ l.name_snapshot,
+ l.quantity AS line_qty,
+ l.factor AS line_factor,
+ rl.quantity AS ret_qty,
+ rl.amount AS ret_amount,
+ rl.resalable AS resalable,
+ COALESCE((
+  SELECT SUM(
+   CASE
+    WHEN EXISTS (SELECT 1 FROM cost_revisions cr WHERE cr.part_id=c.id) OR c.status='known'
+     THEN c.revenue
+    ELSE 0
+   END
+  )
+  FROM cost_parts c WHERE c.line_id=l.id
+ ), 0) AS line_known_rev,
+ COALESCE((
+  SELECT SUM(
+   CASE
+    WHEN EXISTS (SELECT 1 FROM cost_revisions cr WHERE cr.part_id=c.id)
+     THEN (SELECT cr.revised_cost FROM cost_revisions cr JOIN operations ro ON ro.id=cr.operation_id WHERE cr.part_id=c.id ORDER BY ro.seq DESC LIMIT 1)
+    WHEN c.status='known' THEN c.cost_total
+    ELSE 0
+   END
+  )
+  FROM cost_parts c WHERE c.line_id=l.id
+ ), 0) AS line_known_cost
+FROM operations o
+JOIN returns r ON r.id=o.id
+JOIN return_lines rl ON rl.return_id=r.id
+JOIN sale_lines l ON l.id=rl.sale_line_id
+WHERE o.kind='sale_return' AND o.business_date >= ? AND o.business_date <= ?
+''',
+          variables: [
+            Variable.withString(startDate),
+            Variable.withString(endDate),
+          ],
+        )
+        .get();
+
+    var returnedResalableCogs = 0;
+    var returnedProfitDelta = 0;
+    var returnedUnknownCostSales = 0;
+    final profitDeltaByDate = <String, int>{};
+    final byProductKey =
+        <
+          String,
+          ({
+            int pieces,
+            int revenue,
+            int resalableCogs,
+            int profitDelta,
+            int unknownCostSales,
+          })
+        >{};
+    final byNameSnapshot = <String, ({int pieces, int revenue})>{};
+
+    for (final row in rows) {
+      final lineQty = row.read<int>('line_qty');
+      if (lineQty <= 0) continue;
+      final retQty = row.read<int>('ret_qty');
+      final retAmt = row.read<int>('ret_amount');
+      final retPieces = retQty * row.read<int>('line_factor');
+      final resalable = row.read<int>('resalable') == 1;
+      final lineKnownRev = row.read<int>('line_known_rev');
+      final lineKnownCost = row.read<int>('line_known_cost');
+
+      final retKnownRev =
+          (BigInt.from(lineKnownRev) *
+                  BigInt.from(retQty) ~/
+                  BigInt.from(lineQty))
+              .toInt();
+      final retUnknownRev = (retAmt - retKnownRev).clamp(0, retAmt);
+      final retKnownCost =
+          (BigInt.from(lineKnownCost) *
+                  BigInt.from(retQty) ~/
+                  BigInt.from(lineQty))
+              .toInt();
+
+      final resalableCogs = resalable ? retKnownCost : 0;
+      final profitDelta = resalable
+          ? (retKnownRev - retKnownCost)
+          : retKnownRev;
+
+      returnedResalableCogs += resalableCogs;
+      returnedProfitDelta += profitDelta;
+      returnedUnknownCostSales += retUnknownRev;
+
+      final date = row.read<String>('business_date');
+      profitDeltaByDate[date] = (profitDeltaByDate[date] ?? 0) + profitDelta;
+
+      final productKey = row.read<String>('product_key');
+      final prevP = byProductKey[productKey];
+      byProductKey[productKey] = (
+        pieces: (prevP?.pieces ?? 0) + retPieces,
+        revenue: (prevP?.revenue ?? 0) + retAmt,
+        resalableCogs: (prevP?.resalableCogs ?? 0) + resalableCogs,
+        profitDelta: (prevP?.profitDelta ?? 0) + profitDelta,
+        unknownCostSales: (prevP?.unknownCostSales ?? 0) + retUnknownRev,
+      );
+
+      final name = row.read<String>('name_snapshot');
+      final prevN = byNameSnapshot[name];
+      byNameSnapshot[name] = (
+        pieces: (prevN?.pieces ?? 0) + retPieces,
+        revenue: (prevN?.revenue ?? 0) + retAmt,
+      );
+    }
+
+    return (
+      returnedResalableCogs: returnedResalableCogs,
+      returnedProfitDelta: returnedProfitDelta,
+      returnedUnknownCostSales: returnedUnknownCostSales,
+      profitDeltaByDate: profitDeltaByDate,
+      byProductKey: byProductKey,
+      byNameSnapshot: byNameSnapshot,
     );
   }
 
@@ -2115,6 +2327,7 @@ WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
  AND NOT EXISTS (SELECT 1 FROM operations v WHERE v.kind='sale_void' AND v.reverses_id=o.id)
 ''', variables: vars).getSingle();
 
+    final retAdj = await _loadReturnAdjustments(startDate, endDate);
     final returnsTotal = returnsRow.read<int>('returns_total');
     final cashRefunded = returnsRow.read<int>('cash_refunded');
     final netSales = (salesRow.read<int>('sales_total') - returnsTotal).clamp(
@@ -2133,8 +2346,12 @@ WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
       gcashSales: salesRow.read<int>('gcash_sales'),
       mayaSales: salesRow.read<int>('maya_sales'),
       utangSales: utangRow.read<int>('new_utang'),
-      knownProfit: costRow.read<int>('known_profit'),
-      unknownCostSales: costRow.read<int>('unknown_cost_sales'),
+      knownProfit:
+          costRow.read<int>('known_profit') - retAdj.returnedProfitDelta,
+      unknownCostSales:
+          (costRow.read<int>('unknown_cost_sales') -
+                  retAdj.returnedUnknownCostSales)
+              .clamp(0, 1 << 62),
     );
   }
 
@@ -2245,6 +2462,10 @@ GROUP BY o.business_date
         r.read<String>('business_date'): r.read<int>('known_profit'),
     };
 
+    final analyticsRetAdj = await _loadReturnAdjustments(
+      effective.effectiveStart,
+      effective.effectiveEnd,
+    );
     final byDate =
         <String, ({int salesTotal, int knownProfit, int saleCount})>{};
     for (final r in dailySalesRows) {
@@ -2253,7 +2474,9 @@ GROUP BY o.business_date
           .clamp(0, 1 << 62);
       byDate[date] = (
         salesTotal: netSales,
-        knownProfit: profitByDate[date] ?? 0,
+        knownProfit:
+            (profitByDate[date] ?? 0) -
+            (analyticsRetAdj.profitDeltaByDate[date] ?? 0),
         saleCount: r.read<int>('sale_count'),
       );
     }
@@ -2268,7 +2491,9 @@ GROUP BY o.business_date
 SELECT
  ((CAST(o.recorded_at / 1000 AS INTEGER) + 28800) % 86400) / 3600 AS pht_hour,
  COUNT(s.id) AS sale_count,
- COALESCE(SUM(s.total), 0) AS sales_total
+ COALESCE(SUM(
+  MAX(0, s.total - COALESCE((SELECT SUM(r.total) FROM returns r WHERE r.sale_id=s.id), 0))
+ ), 0) AS sales_total
 FROM operations o
 JOIN sales s ON s.id=o.id
 WHERE o.kind='sale' AND o.business_date >= ? AND o.business_date <= ?
@@ -2330,19 +2555,30 @@ ORDER BY revenue DESC, product_name ASC
     final soldByProductId = <String, ProductAnalyticsRow>{};
     final productPerformance = <ProductAnalyticsRow>[];
     for (final r in productRows) {
+      final productKey = r.read<String>('product_key');
+      final ret = analyticsRetAdj.byProductKey[productKey];
+      final netPieces = r.read<int>('pieces_sold') - (ret?.pieces ?? 0);
+      final netRevenue = r.read<int>('revenue') - (ret?.revenue ?? 0);
+      final netCogs = r.read<int>('known_cogs') - (ret?.resalableCogs ?? 0);
+      final netProfit = r.read<int>('known_profit') - (ret?.profitDelta ?? 0);
+      final netUnknown =
+          (r.read<int>('unknown_cost_revenue') - (ret?.unknownCostSales ?? 0))
+              .clamp(0, 1 << 62);
+      if (netPieces <= 0 && netRevenue <= 0 && netCogs <= 0) continue;
+
       final pid = r.readNullable<String>('product_id');
       final active = pid != null ? productById[pid] : null;
       if (pid != null) soldProductIds.add(pid);
       final row = ProductAnalyticsRow(
-        productKey: r.read<String>('product_key'),
+        productKey: productKey,
         productId: pid,
         productName: active?.name ?? r.read<String>('product_name'),
         category: active?.category ?? r.readNullable<String>('category'),
-        piecesSold: r.read<int>('pieces_sold'),
-        revenue: r.read<int>('revenue'),
-        knownCogs: r.read<int>('known_cogs'),
-        knownProfit: r.read<int>('known_profit'),
-        unknownCostRevenue: r.read<int>('unknown_cost_revenue'),
+        piecesSold: netPieces,
+        revenue: netRevenue,
+        knownCogs: netCogs,
+        knownProfit: netProfit,
+        unknownCostRevenue: netUnknown,
         availableStock: active != null && active.tracked
             ? active.available
             : null,
@@ -2635,9 +2871,11 @@ WHERE o.id = ?
           .customSelect(
             '''
 SELECT l.id, l.product_id, l.factor, l.quantity, l.unit_price,
+ COALESCE(p.tracked, 0) AS product_tracked,
  COALESCE((SELECT SUM(rl.quantity) FROM return_lines rl WHERE rl.sale_line_id=l.id), 0) AS returned_qty,
  (SELECT sm.value_delta FROM stock_moves sm WHERE sm.sale_line_id=l.id LIMIT 1) AS stock_val_delta
 FROM sale_lines l
+LEFT JOIN products p ON p.id=l.product_id
 WHERE l.sale_id = ?
 ''',
             variables: [Variable.withString(input.saleOperationId)],
@@ -2723,7 +2961,8 @@ WHERE l.sale_id = ?
         );
 
         final productId = orig.readNullable<String>('product_id');
-        if (req.resalable && productId != null) {
+        final productTracked = orig.read<int>('product_tracked') == 1;
+        if (req.resalable && productId != null && productTracked) {
           final piecesBack = req.quantity * orig.read<int>('factor');
           final origStockVal = orig.readNullable<int>('stock_val_delta');
           final origTotalPieces =
@@ -3335,34 +3574,15 @@ ORDER BY o.seq DESC
 
   Future<void> _clearLocalAccountSettings() async {
     await db.transaction(() async {
-      for (final key in const [
-        'acct_owner_id',
-        'acct_email',
-        'acct_store_id',
-        'acct_store_name',
-        'acct_owner_name',
-        'acct_registered_at',
-        'acct_setup_completed_at',
-        'plan_trial_starts_at',
-        'plan_trial_ends_at',
-        'plan_paid_expires_at',
-        'plan_clock_watermark',
-        'plan_confirmed_expired_at',
-        'rec_last_success_at',
-        'rec_last_backup_seq',
-        'rec_last_version_id',
-        'rec_last_daily_key',
-        'rec_last_attempt_at',
-        'rec_last_failure_at',
-        'rec_last_failure_reason',
-        'lock_enabled',
-        'lock_biometric',
-        'lock_pin_salt',
-        'lock_pin_hash',
-      ]) {
-        await _putSetting(key, null);
+      await db.customStatement('UPDATE stores SET singleton=singleton WHERE 0');
+      await db.customStatement('UPDATE operations SET reverses_id = NULL');
+      for (final table in _snapshotTables.reversed) {
+        if (table == 'stores') continue;
+        await db.customStatement('DELETE FROM $table');
       }
+      await db.customStatement('DELETE FROM app_settings');
     });
+    await clearAllLocalProductPhotos();
   }
 
   @override
@@ -3597,6 +3817,17 @@ ORDER BY o.seq DESC
           for (final r in rows) Map<String, Object?>.from(r.data),
         ];
       }
+      final portableSettings = await db
+          .customSelect(
+            "SELECT setting_key, setting_value FROM app_settings "
+            "WHERE setting_key IN ('product_categories_json', 'product_category_colors_json')",
+          )
+          .get();
+      if (portableSettings.isNotEmpty) {
+        tables['app_settings'] = [
+          for (final r in portableSettings) Map<String, Object?>.from(r.data),
+        ];
+      }
       final hash = StoreSnapshot.computeManifestHash(
         schemaVersion: db.schemaVersion,
         throughSeq: throughSeq,
@@ -3622,52 +3853,65 @@ ORDER BY o.seq DESC
   });
 
   @override
-  Future<CloudBackupMeta> backupNow(CloudGateway gateway) =>
-      SyncActivity.instance.track(() async {
-        final binding = await getAccountBinding();
-        if (binding == null) throw BackupConflict.notRegistered;
-        final entitlement = await getPlanEntitlement(isOnline: true);
-        final snapshot = await _exportSnapshot(binding);
-        final meta = entitlement.isPremium
-            ? await gateway.uploadPremiumBackup(
-                ownerId: binding.ownerId,
-                storeId: binding.storeId,
-                snapshot: snapshot,
-                recordDailyPoint: true,
-                dayKey: utcDayKey(clock()),
-              )
-            : await gateway.uploadFreeBackup(
-                ownerId: binding.ownerId,
-                storeId: binding.storeId,
-                snapshot: snapshot,
-              );
-        // Acknowledge locally only after cloud publication succeeds.
-        await _ackBackup(meta);
-        return meta;
-      });
+  Future<CloudBackupMeta> backupNow(CloudGateway gateway) => _runSerializedSync(
+    () => SyncActivity.instance.track(() async {
+      final binding = await getAccountBinding();
+      if (binding == null) throw BackupConflict.notRegistered;
+      final entitlement = await getPlanEntitlement(isOnline: true);
+      final snapshot = await _exportSnapshot(binding);
+      final todayKey = manilaDay(clock().toUtc());
+      final meta = entitlement.isPremium
+          ? await gateway.uploadPremiumBackup(
+              ownerId: binding.ownerId,
+              storeId: binding.storeId,
+              snapshot: snapshot,
+              recordDailyPoint: true,
+              dayKey: todayKey,
+            )
+          : await gateway.uploadFreeBackup(
+              ownerId: binding.ownerId,
+              storeId: binding.storeId,
+              snapshot: snapshot,
+            );
+      // Acknowledge locally only after cloud publication succeeds.
+      await _ackBackup(meta);
+      if (entitlement.isPremium) {
+        await _putSetting('rec_last_daily_key', todayKey);
+      }
+      return meta;
+    }),
+  );
 
   @override
   Future<CloudBackupMeta?> autoSyncIfEligible(
     CloudGateway gateway, {
     bool recordDailyPoint = false,
-  }) => SyncActivity.instance.track(() async {
-    final binding = await getAccountBinding();
-    if (binding == null) return null;
-    final entitlement = await getPlanEntitlement(isOnline: true);
-    if (!entitlement.canAutoBackup) return null;
-    final rec = await getRecoveryState();
-    if (!rec.hasPendingChanges && !recordDailyPoint) return null;
-    final snapshot = await _exportSnapshot(binding);
-    final meta = await gateway.uploadPremiumBackup(
-      ownerId: binding.ownerId,
-      storeId: binding.storeId,
-      snapshot: snapshot,
-      recordDailyPoint: recordDailyPoint,
-      dayKey: utcDayKey(clock()),
-    );
-    await _ackBackup(meta);
-    return meta;
-  });
+  }) => _runSerializedSync(
+    () => SyncActivity.instance.track(() async {
+      final binding = await getAccountBinding();
+      if (binding == null) return null;
+      final entitlement = await getPlanEntitlement(isOnline: true);
+      if (!entitlement.canAutoBackup) return null;
+      final rec = await getRecoveryState();
+      final todayKey = manilaDay(clock().toUtc());
+      final lastDailyKey = (await _readSettings())['rec_last_daily_key'];
+      final needsDailyPoint = recordDailyPoint && lastDailyKey != todayKey;
+      if (!rec.hasPendingChanges && !needsDailyPoint) return null;
+      final snapshot = await _exportSnapshot(binding);
+      final meta = await gateway.uploadPremiumBackup(
+        ownerId: binding.ownerId,
+        storeId: binding.storeId,
+        snapshot: snapshot,
+        recordDailyPoint: needsDailyPoint,
+        dayKey: todayKey,
+      );
+      await _ackBackup(meta);
+      if (needsDailyPoint) {
+        await _putSetting('rec_last_daily_key', todayKey);
+      }
+      return meta;
+    }),
+  );
 
   @override
   Future<List<CloudBackupMeta>> listCloudBackups(CloudGateway gateway) async {
@@ -3710,12 +3954,21 @@ ORDER BY o.seq DESC
       }
       for (final table in _snapshotTables) {
         final rows = snapshot.tables[table] ?? const [];
+        if (rows.isEmpty) continue;
+        final tableInfo = await db
+            .customSelect('PRAGMA table_info("$table")')
+            .get();
+        final validCols = {for (final r in tableInfo) r.read<String>('name')};
         for (final row in rows) {
           final cols = row.keys.toList();
+          if (cols.isEmpty || cols.any((c) => !validCols.contains(c))) {
+            throw BackupConflict.invalidSnapshotFormat;
+          }
+          final quotedCols = cols.map((c) => '"$c"').join(',');
           final placeholders = List.filled(cols.length, '?').join(',');
           final values = [for (final c in cols) row[c]];
           await db.customStatement(
-            'INSERT INTO $table (${cols.join(',')}) VALUES ($placeholders)',
+            'INSERT INTO "$table" ($quotedCols) VALUES ($placeholders)',
             values,
           );
         }
@@ -3723,6 +3976,17 @@ ORDER BY o.seq DESC
       final fkErrors = await db.customSelect('PRAGMA foreign_key_check').get();
       if (fkErrors.isNotEmpty) {
         throw StateError('Snapshot failed foreign key validation');
+      }
+      const allowedPortableKeys = {
+        'product_categories_json',
+        'product_category_colors_json',
+      };
+      for (final row in snapshot.tables['app_settings'] ?? const []) {
+        final key = row['setting_key'] as String?;
+        final value = row['setting_value'] as String?;
+        if (key != null && allowedPortableKeys.contains(key)) {
+          await _putSetting(key, value);
+        }
       }
       final currentGen =
           int.tryParse((await _readSettings())['rec_generation'] ?? '') ?? 1;
@@ -3799,6 +4063,7 @@ ORDER BY o.seq DESC
     final salesRow = await db.dailySalesSummary(today).getSingle();
     final costRow = await db.dailyCostSummary(today).getSingle();
     final returnsRow = await db.dailyReturnsSummary(today).getSingle();
+    final retAdj = await _loadReturnAdjustments(today, today);
     final cashPurchases = await db.dailyCashPurchases(today).getSingle();
     final netCashRepayments = await db.dailyCashRepayments(today).getSingle();
     final expenseRow = await db.dailyExpensesSummary(today).getSingle();
@@ -3812,8 +4077,12 @@ ORDER BY o.seq DESC
       businessDate: today,
       saleCount: salesRow.saleCount,
       salesTotal: salesRow.salesTotal - returnsRow.returnsTotal,
-      knownProfit: costRow.knownProfit,
-      unknownCostSales: costRow.unknownCostSales,
+      knownProfit: costRow.knownProfit - retAdj.returnedProfitDelta,
+      unknownCostSales:
+          (costRow.unknownCostSales - retAdj.returnedUnknownCostSales).clamp(
+            0,
+            1 << 62,
+          ),
       expensesTotal: expenseRow.totalExpenses,
       inventoryLosses: losses,
       cashMovement:

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app/design.dart';
 import '../../core/connectivity_native.dart'
@@ -52,7 +52,7 @@ class Dashboard extends StatefulWidget {
 class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Checkout get checkout => widget.checkout;
   late final CloudGateway _gateway =
-      widget.cloudGateway ?? SimulatedCloudGateway();
+      widget.cloudGateway ?? const UnavailableCloudGateway();
   StoreWorkspace? get _workspace => checkout.store is StoreWorkspace
       ? checkout.store as StoreWorkspace
       : null;
@@ -71,13 +71,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Timer? _connectivityTimer;
   GlobalNavController? _navController;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _loadLockState();
-    _loadAccount();
-    _checkConnectivity();
+  void _startConnectivityTimer() {
+    _connectivityTimer?.cancel();
     _connectivityTimer = Timer.periodic(
       const Duration(seconds: 10),
       (_) => _checkConnectivity(),
@@ -85,8 +80,23 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadLockState();
+    _loadAccount();
+    _checkConnectivity();
+    _startConnectivityTimer();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _connectivityTimer?.cancel();
+      _connectivityTimer = null;
+    } else if (state == AppLifecycleState.resumed) {
+      _startConnectivityTimer();
       _checkConnectivity();
       unawaited(_triggerAutoSyncIfOnline());
     }
@@ -106,8 +116,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   PageRoute<T> _instantTabRoute<T>(Widget page) => PageRouteBuilder<T>(
     pageBuilder: (_, _, _) => page,
-    transitionDuration: Duration.zero,
-    reverseTransitionDuration: Duration.zero,
+    transitionDuration: const Duration(milliseconds: 130),
+    reverseTransitionDuration: const Duration(milliseconds: 110),
+    transitionsBuilder: (_, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
   );
 
   GlobalNavActions _buildGlobalNavActions() => GlobalNavActions(
@@ -197,24 +209,28 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> _loadAccount() async {
     final ws = _workspace;
     if (ws == null) return;
-    final accountFuture = ws.getAccountBinding();
-    final entitlementFuture = ws.getPlanEntitlement(isOnline: _isOnline);
-    final productsFuture = ws.listProducts();
-    final customersFuture = ws.listCustomers();
-    final account = await accountFuture;
-    final entitlement = await entitlementFuture;
-    final products = await productsFuture;
-    final customers = await customersFuture;
-    if (!mounted) return;
-    setState(() {
-      _account = account;
-      _entitlement = entitlement;
-      _productCount = products.length;
-      _inventoryAttentionCount = products
-          .where((p) => p.needsInventoryAttention)
-          .length;
-      _customerCount = customers.length;
-    });
+    try {
+      final accountFuture = ws.getAccountBinding();
+      final entitlementFuture = ws.getPlanEntitlement(isOnline: _isOnline);
+      final productsFuture = ws.listProducts();
+      final customersFuture = ws.listCustomers();
+      final account = await accountFuture;
+      final entitlement = await entitlementFuture;
+      final products = await productsFuture;
+      final customers = await customersFuture;
+      if (!mounted) return;
+      setState(() {
+        _account = account;
+        _entitlement = entitlement;
+        _productCount = products.length;
+        _inventoryAttentionCount = products
+            .where((p) => p.needsInventoryAttention)
+            .length;
+        _customerCount = customers.length;
+      });
+    } catch (_) {
+      // Non-fatal: keep previous UI state if local load fails transiently.
+    }
   }
 
   String _greeting(Language t) {
@@ -281,12 +297,16 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   Future<void> _loadLockState() async {
     final ws = _workspace;
     if (ws == null) return;
-    final cfg = await ws.getOwnerLockConfig();
-    if (!mounted) return;
-    setState(() {
-      _lockConfig = cfg;
-      _locked = cfg.enabled && cfg.hasPin;
-    });
+    try {
+      final cfg = await ws.getOwnerLockConfig();
+      if (!mounted) return;
+      setState(() {
+        _lockConfig = cfg;
+        _locked = cfg.enabled && cfg.hasPin;
+      });
+    } catch (_) {
+      // Non-fatal: retain default state if lock config cannot be read.
+    }
   }
 
   Future<DailySummary>? _loadSummary() {
@@ -525,7 +545,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         '$count',
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: danger ? Colors.white : c.primaryStrong,
+          color: danger
+              ? (Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF450A0A)
+                    : Colors.white)
+              : c.primaryStrong,
           fontSize: 12,
           fontWeight: FontWeight.w800,
           fontFeatures: const [FontFeature.tabularFigures()],
@@ -840,55 +864,102 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               style: context.strongStyle.copyWith(fontSize: 20),
             ),
           ),
-          Material(
-            key: const ValueKey('dashboard-sales-hero'),
-            color: c.primary,
-            borderRadius: corners,
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: workspace == null
-                  ? null
-                  : () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              AnalyticsPage(workspace, gateway: _gateway),
+          Container(
+            decoration: BoxDecoration(
+              borderRadius: corners,
+              boxShadow: context.cardShadow,
+            ),
+            child: Material(
+              key: const ValueKey('dashboard-sales-hero'),
+              color: c.heroBg,
+              borderRadius: corners,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: workspace == null
+                    ? null
+                    : () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                AnalyticsPage(workspace, gateway: _gateway),
+                          ),
+                        );
+                        if (mounted) _refresh();
+                      },
+                child: Column(
+                  children: [
+                    const SizedBox(height: 16),
+                    Text(
+                      t("Today's sales", 'Benta ngayong araw'),
+                      style: TextStyle(
+                        color: c.onHero.withValues(alpha: 0.88),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    MoneyText(
+                      pesos(summary.salesTotal),
+                      style: context.displayStyle.copyWith(
+                        color: c.onHero,
+                        fontSize: 34,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      t(
+                        '${summary.saleCount} ${summary.saleCount == 1 ? 'sale' : 'sales'}',
+                        '${summary.saleCount} benta',
+                      ),
+                      style: TextStyle(
+                        color: c.onHero.withValues(alpha: 0.92),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (workspace != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        key: const ValueKey('dashboard-analytics-cue'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
                         ),
-                      );
-                      if (mounted) _refresh();
-                    },
-              child: Column(
-                children: [
-                  const SizedBox(height: 16),
-                  Text(
-                    t("Today's sales", 'Benta ngayong araw'),
-                    style: TextStyle(
-                      color: c.onPrimary.withValues(alpha: 0.85),
-                      fontSize: 16,
-                    ),
-                  ),
-                  MoneyText(
-                    pesos(summary.salesTotal),
-                    style: context.amountStyle.copyWith(
-                      color: c.onPrimary,
-                      fontSize: 34,
-                    ),
-                  ),
-                  Text(
-                    t(
-                      '${summary.saleCount} ${summary.saleCount == 1 ? 'sale' : 'sales'}',
-                      '${summary.saleCount} benta',
-                    ),
-                    style: TextStyle(
-                      color: c.onPrimary.withValues(alpha: 0.9),
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const SariStorefrontArtwork(),
-                ],
+                        decoration: BoxDecoration(
+                          color: c.onHero.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.insights_rounded,
+                              size: 13,
+                              color: c.onHero,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              t('View Analytics', 'Tingnan ang Analytics'),
+                              style: TextStyle(
+                                color: c.onHero,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 15,
+                              color: c.onHero,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    const SariStorefrontArtwork(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1139,60 +1210,63 @@ class _MetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Material(
-      color: c.surface,
-      shape: RoundedRectangleBorder(
+    return Container(
+      decoration: BoxDecoration(
         borderRadius: corners,
-        side: BorderSide(color: c.border),
+        boxShadow: context.cardShadow,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 112),
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: c.textSecondary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+      child: Material(
+        color: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: corners,
+          side: BorderSide(color: c.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 112),
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: iconBg,
-                      borderRadius: BorderRadius.circular(10),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: iconBg,
+                        borderRadius: innerCorners,
+                      ),
+                      child: Icon(icon, color: iconColor, size: 18),
                     ),
-                    child: Icon(icon, color: iconColor, size: 18),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              MoneyText(
-                value,
-                style: context.strongStyle.copyWith(fontSize: 21),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: c.textSecondary, fontSize: 12),
-              ),
-            ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                MoneyText(value, style: context.kpiAmountStyle),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.captionStyle,
+                ),
+              ],
+            ),
           ),
         ),
       ),

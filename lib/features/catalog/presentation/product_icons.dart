@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'product_photo_image_native.dart'
     if (dart.library.html) 'product_photo_image_web.dart';

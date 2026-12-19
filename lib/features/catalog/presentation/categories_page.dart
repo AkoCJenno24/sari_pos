@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
@@ -126,21 +126,32 @@ class _ColorSwatchDot extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: selected
-            ? Border.all(color: context.colors.textPrimary, width: 2.5)
-            : null,
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    child: InkResponse(
+      onTap: onTap,
+      radius: 22,
+      child: SizedBox(
+        width: 40,
+        height: 40,
+        child: Center(
+          child: Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: selected
+                  ? Border.all(color: context.colors.textPrimary, width: 2.5)
+                  : null,
+            ),
+            child: selected
+                ? const Icon(Icons.check, size: 16, color: Colors.white)
+                : null,
+          ),
+        ),
       ),
-      child: selected
-          ? const Icon(Icons.check, size: 16, color: Colors.white)
-          : null,
     ),
   );
 }
@@ -254,49 +265,50 @@ class _CategoryNameDialogState extends State<_CategoryNameDialog> {
     final t = Language.of(context);
     return AlertDialog(
       title: Text(widget.title),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            key: widget.fieldKey,
-            controller: _controller,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: t('Category name', 'Pangalan ng kategorya'),
-              hintText: widget.hintText,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            t('Badge color', 'Kulay ng badge'),
-            style: TextStyle(
-              color: context.colors.textSecondary,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 8),
-          _CategoryColorPicker(
-            selectedKey: _colorKey,
-            enabled: !_saving,
-            onSelected: (k) => setState(() => _colorKey = k),
-          ),
-          if (_error != null) ...[
-            gap,
-            Text(
-              _error!,
-              style: TextStyle(
-                color: context.colors.danger,
-                fontWeight: FontWeight.w600,
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: widget.fieldKey,
+              controller: _controller,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: t('Category name', 'Pangalan ng kategorya'),
+                hintText: widget.hintText,
               ),
             ),
+            const SizedBox(height: 12),
+            Text(
+              t('Badge color', 'Kulay ng badge'),
+              style: TextStyle(
+                color: context.colors.textSecondary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _CategoryColorPicker(
+              selectedKey: _colorKey,
+              enabled: !_saving,
+              onSelected: (k) => setState(() => _colorKey = k),
+            ),
+            if (_error != null) ...[
+              gap,
+              Text(
+                _error!,
+                style: TextStyle(
+                  color: context.colors.danger,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: [
         TextButton(
@@ -503,7 +515,6 @@ class _CategoriesPageState extends State<CategoriesPage> {
                             'Magdagdag ng kategorya',
                           ),
                           hintText: t('e.g. Frozen', 'hal. Frozen'),
-                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ),

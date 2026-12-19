@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -6,6 +6,41 @@ import '../../../l10n/language.dart';
 import '../../catalog/application/store_workspace.dart';
 import '../domain/corrections_and_history.dart';
 import '../domain/phase3_extensions.dart';
+
+String _voidReasonLabel(Language t, VoidSaleReason r) => switch (r) {
+  VoidSaleReason.wrongItems => t('Wrong items', 'Maling paninda'),
+  VoidSaleReason.wrongQuantity => t('Wrong quantity', 'Maling dami'),
+  VoidSaleReason.wrongPayment => t('Wrong payment', 'Maling bayad'),
+  VoidSaleReason.customerCancelled => t(
+    'Customer cancelled',
+    'Kinansela ng customer',
+  ),
+};
+
+String _returnReasonLabel(Language t, ReturnItemReason r) => switch (r) {
+  ReturnItemReason.damaged => t('Damaged', 'Sira'),
+  ReturnItemReason.expired => t('Expired', 'Paso / Expired'),
+  ReturnItemReason.wrongItem => t('Wrong item', 'Maling paninda'),
+  ReturnItemReason.customerChangedMind => t(
+    'Customer changed mind',
+    'Nagbago ang isip ng customer',
+  ),
+};
+
+String _costRevReasonLabel(Language t, CostRevisionReason r) => switch (r) {
+  CostRevisionReason.lateSupplierReceipt => t(
+    'Late supplier receipt',
+    'Huling resibo ng supplier',
+  ),
+  CostRevisionReason.missingOpeningCost => t(
+    'Missing opening cost',
+    'Walang panimulang puhunan',
+  ),
+  CostRevisionReason.costEntryError => t(
+    'Cost entry error',
+    'Maling nailagay na puhunan',
+  ),
+};
 
 class HistoryPage extends StatefulWidget {
   const HistoryPage(this.workspace, {super.key});
@@ -61,9 +96,11 @@ class _HistoryPageState extends State<HistoryPage> {
               gap,
               Expanded(
                 child: entries.isEmpty
-                    ? Center(
-                        child: Text(
-                          t('No activity recorded yet.', 'Wala pang tala.'),
+                    ? SariEmptyState(
+                        icon: Icons.history_rounded,
+                        title: t(
+                          'No activity recorded yet.',
+                          'Wala pang tala.',
                         ),
                       )
                     : ListView.separated(
@@ -207,7 +244,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                     for (final r in VoidSaleReason.values)
                       ChoiceChip(
                         key: ValueKey('void-reason-${r.code}'),
-                        label: Text(r.code.replaceAll('_', ' ')),
+                        label: Text(_voidReasonLabel(t, r)),
                         selected: reason == r,
                         onSelected: (_) => setDialogState(() {
                           reason = r;
@@ -222,7 +259,6 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 if (err != null) ...[
@@ -304,9 +340,16 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
               children: [
                 Row(
                   children: [
-                    Text(t('Quantity', 'Dami'), style: strong),
-                    const Spacer(),
+                    Expanded(
+                      child: Text(
+                        t('Quantity', 'Dami'),
+                        style: strong,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                     IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: t('Decrease quantity', 'Bawasan ang dami'),
                       onPressed: qty > 1
                           ? () => setDialogState(() => qty--)
                           : null,
@@ -314,6 +357,8 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                     ),
                     Text('$qty / ${line.remainingReturnable}', style: strong),
                     IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: t('Increase quantity', 'Dagdagan ang dami'),
                       onPressed: qty < line.remainingReturnable
                           ? () => setDialogState(() => qty++)
                           : null,
@@ -340,7 +385,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                     for (final r in ReturnItemReason.values)
                       ChoiceChip(
                         key: ValueKey('return-reason-${r.code}'),
-                        label: Text(r.code.replaceAll('_', ' ')),
+                        label: Text(_returnReasonLabel(t, r)),
                         selected: reason == r,
                         onSelected: (_) => setDialogState(() => reason = r),
                       ),
@@ -467,7 +512,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                   key: const ValueKey('void-sale-button'),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(48, 48),
-                    foregroundColor: error,
+                    foregroundColor: context.colors.danger,
                   ),
                   onPressed: () => _showVoidDialog(detail),
                   icon: const Icon(Icons.cancel_outlined),
@@ -624,7 +669,6 @@ class _CostCorrectionPageState extends State<CostCorrectionPage> {
                     'Unit cost per piece (₱)',
                     'Puhunan bawat piraso (₱)',
                   ),
-                  border: const OutlineInputBorder(),
                 ),
               ),
               gap,
@@ -635,7 +679,7 @@ class _CostCorrectionPageState extends State<CostCorrectionPage> {
                   for (final r in CostRevisionReason.values)
                     ChoiceChip(
                       key: ValueKey('cost-rev-reason-${r.code}'),
-                      label: Text(r.code.replaceAll('_', ' ')),
+                      label: Text(_costRevReasonLabel(t, r)),
                       selected: _reason == r,
                       onSelected: (_) => setState(() {
                         _reason = r;
@@ -646,7 +690,7 @@ class _CostCorrectionPageState extends State<CostCorrectionPage> {
               ),
               if (_error != null) ...[
                 gap,
-                Text(_error!, style: const TextStyle(color: error)),
+                Text(_error!, style: TextStyle(color: context.colors.danger)),
               ],
               gap,
               Expanded(

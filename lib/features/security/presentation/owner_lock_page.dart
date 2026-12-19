@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/design.dart';
@@ -26,6 +26,9 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
   final _pin = TextEditingController();
   String? _error;
   bool _biometricAvailable = false;
+  bool _busy = false;
+  int _failedAttempts = 0;
+  DateTime? _lockoutUntil;
 
   @override
   void initState() {
@@ -35,8 +38,12 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
 
   Future<void> _checkBiometric() async {
     if (!widget.config.biometricEnabled) return;
-    final available = await widget.biometric.isAvailable();
-    if (mounted) setState(() => _biometricAvailable = available);
+    try {
+      final available = await widget.biometric.isAvailable();
+      if (mounted) setState(() => _biometricAvailable = available);
+    } catch (_) {
+      if (mounted) setState(() => _biometricAvailable = false);
+    }
   }
 
   @override
@@ -47,33 +54,74 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
 
   void _tryPin() {
     final t = Language.of(context);
-    if (widget.config.checkPin(_pin.text)) {
-      widget.onUnlocked();
-    } else {
+    final now = DateTime.now();
+    if (_lockoutUntil != null && now.isBefore(_lockoutUntil!)) {
+      final remaining = _lockoutUntil!.difference(now).inSeconds + 1;
       setState(() {
         _error = t(
-          'Incorrect PIN. Records stay hidden.',
-          'Maling PIN. Nakatago pa rin ang mga tala.',
+          'Too many attempts. Try again in ${remaining}s.',
+          'Masyadong maraming mali. Subukan ulit sa loob ng ${remaining}s.',
         );
       });
+      return;
+    }
+    if (widget.config.checkPin(_pin.text)) {
+      _failedAttempts = 0;
+      _lockoutUntil = null;
+      widget.onUnlocked();
+    } else {
+      _failedAttempts++;
+      if (_failedAttempts >= kMaxPinAttemptsBeforeLockout) {
+        _lockoutUntil = now.add(kPinLockoutDuration);
+        _failedAttempts = 0;
+        setState(() {
+          _error = t(
+            'Too many attempts. Try again in ${kPinLockoutDuration.inSeconds}s.',
+            'Masyadong maraming mali. Subukan ulit sa loob ng ${kPinLockoutDuration.inSeconds}s.',
+          );
+        });
+      } else {
+        setState(() {
+          _error = t(
+            'Incorrect PIN. Records stay hidden.',
+            'Maling PIN. Nakatago pa rin ang mga tala.',
+          );
+        });
+      }
     }
   }
 
   Future<void> _tryBiometric() async {
+    if (_busy) return;
     final t = Language.of(context);
-    final ok = await widget.biometric.authenticate(
-      t('Unlock Sari POS', 'Buksan ang Sari POS'),
-    );
-    if (!mounted) return;
-    if (ok) {
-      widget.onUnlocked();
-    } else {
+    setState(() => _busy = true);
+    try {
+      final ok = await widget.biometric.authenticate(
+        t('Unlock Sari POS', 'Buksan ang Sari POS'),
+      );
+      if (!mounted) return;
+      if (ok) {
+        _failedAttempts = 0;
+        _lockoutUntil = null;
+        widget.onUnlocked();
+      } else {
+        setState(() {
+          _error = t(
+            'Biometric check did not succeed. Use your PIN.',
+            'Hindi nagtagumpay ang biometric. Gamitin ang PIN.',
+          );
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
         _error = t(
           'Biometric check did not succeed. Use your PIN.',
           'Hindi nagtagumpay ang biometric. Gamitin ang PIN.',
         );
       });
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -111,7 +159,6 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
               onSubmitted: (_) => _tryPin(),
               decoration: InputDecoration(
                 labelText: t('Owner PIN', 'Owner PIN'),
-                border: const OutlineInputBorder(),
               ),
             ),
             if (_error != null) ...[
@@ -171,6 +218,7 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
   final _pin = TextEditingController();
   OwnerLockConfig _config = const OwnerLockConfig(enabled: false);
   bool _loading = true;
+  bool _saving = false;
   bool _biometricSupported = false;
   String? _error;
 
@@ -181,14 +229,30 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
   }
 
   Future<void> _load() async {
-    final cfg = await widget.workspace.getOwnerLockConfig();
-    final bio = await widget.biometric.isAvailable();
-    if (!mounted) return;
-    setState(() {
-      _config = cfg;
-      _biometricSupported = bio;
-      _loading = false;
-    });
+    try {
+      final cfg = await widget.workspace.getOwnerLockConfig();
+      bool bio = false;
+      try {
+        bio = await widget.biometric.isAvailable();
+      } catch (_) {
+        bio = false;
+      }
+      if (!mounted) return;
+      setState(() {
+        _config = cfg;
+        _biometricSupported = bio;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = Language.of(context)(
+          'Could not load app lock settings.',
+          'Hindi mabasa ang settings ng app lock.',
+        );
+      });
+    }
   }
 
   @override
@@ -197,7 +261,79 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
     super.dispose();
   }
 
+  Future<bool> _verifyCurrentPinIfEnabled() async {
+    if (!_config.enabled || !_config.hasPin) return true;
+    final t = Language.of(context);
+    var enteredPin = '';
+    String? dialogErr;
+    final verified = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            t('Verify Current PIN', 'Kumpirmahin ang Kasalukuyang PIN'),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const ValueKey('verify-current-pin-field'),
+                  autofocus: true,
+                  obscureText: true,
+                  keyboardType: TextInputType.number,
+                  onChanged: (v) {
+                    enteredPin = v;
+                    if (dialogErr != null) {
+                      setDialogState(() => dialogErr = null);
+                    }
+                  },
+                  onSubmitted: (_) {
+                    if (_config.checkPin(enteredPin)) {
+                      Navigator.pop(ctx, true);
+                    } else {
+                      setDialogState(() {
+                        dialogErr = t('Incorrect PIN.', 'Maling PIN.');
+                      });
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: t('Current PIN', 'Kasalukuyang PIN'),
+                    errorText: dialogErr,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t('Cancel', 'Kanselahin')),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-current-pin-button'),
+              style: dialogConfirmButtonStyle(ctx),
+              onPressed: () {
+                if (_config.checkPin(enteredPin)) {
+                  Navigator.pop(ctx, true);
+                } else {
+                  setDialogState(() {
+                    dialogErr = t('Incorrect PIN.', 'Maling PIN.');
+                  });
+                }
+              },
+              child: Text(t('Confirm', 'Kumpirmahin')),
+            ),
+          ],
+        ),
+      ),
+    );
+    return verified == true;
+  }
+
   Future<void> _enableWithPin() async {
+    if (_saving) return;
     final t = Language.of(context);
     if (!isValidPinFormat(_pin.text)) {
       setState(() {
@@ -208,44 +344,76 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
       });
       return;
     }
-    final salt = const Uuid().v4();
-    final next = OwnerLockConfig(
-      enabled: true,
-      biometricEnabled: _config.biometricEnabled,
-      pinSalt: salt,
-      pinHash: hashPin(_pin.text, salt),
-    );
-    await widget.workspace.saveOwnerLockConfig(next);
-    _pin.clear();
+    if (!await _verifyCurrentPinIfEnabled()) return;
     if (!mounted) return;
-    setState(() {
-      _config = next;
-      _error = null;
-    });
+    setState(() => _saving = true);
+    try {
+      final salt = const Uuid().v4();
+      final next = OwnerLockConfig(
+        enabled: true,
+        biometricEnabled: _config.biometricEnabled,
+        pinSalt: salt,
+        pinHash: hashPin(_pin.text, salt),
+      );
+      await widget.workspace.saveOwnerLockConfig(next);
+      _pin.clear();
+      if (!mounted) return;
+      setState(() {
+        _config = next;
+        _error = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = t(
+          'Could not save PIN. Try again.',
+          'Hindi nai-save ang PIN. Subukan ulit.',
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _disableLock() async {
-    final next = OwnerLockConfig(
-      enabled: false,
-      biometricEnabled: false,
-      pinSalt: _config.pinSalt,
-      pinHash: _config.pinHash,
-    );
-    await widget.workspace.saveOwnerLockConfig(next);
+    if (_saving) return;
+    if (!await _verifyCurrentPinIfEnabled()) return;
     if (!mounted) return;
-    setState(() => _config = next);
+    setState(() => _saving = true);
+    try {
+      final next = OwnerLockConfig(
+        enabled: false,
+        biometricEnabled: false,
+        pinSalt: _config.pinSalt,
+        pinHash: _config.pinHash,
+      );
+      await widget.workspace.saveOwnerLockConfig(next);
+      if (!mounted) return;
+      setState(() {
+        _config = next;
+        _error = null;
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _toggleBiometric(bool value) async {
-    final next = OwnerLockConfig(
-      enabled: _config.enabled,
-      biometricEnabled: value,
-      pinSalt: _config.pinSalt,
-      pinHash: _config.pinHash,
-    );
-    await widget.workspace.saveOwnerLockConfig(next);
-    if (!mounted) return;
-    setState(() => _config = next);
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final next = OwnerLockConfig(
+        enabled: _config.enabled,
+        biometricEnabled: value,
+        pinSalt: _config.pinSalt,
+        pinHash: _config.pinHash,
+      );
+      await widget.workspace.saveOwnerLockConfig(next);
+      if (!mounted) return;
+      setState(() => _config = next);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -292,7 +460,6 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                         decoration: InputDecoration(
                           isDense: true,
                           labelText: t('4–6 digit PIN', '4–6 na numerong PIN'),
-                          border: const OutlineInputBorder(),
                         ),
                       ),
                       if (_error != null) ...[

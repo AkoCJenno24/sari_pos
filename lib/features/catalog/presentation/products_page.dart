@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -37,20 +37,124 @@ class _ProductsPageState extends State<ProductsPage> {
   bool _favoritesOnly = false;
   bool _gridView = false;
   late Future<
-    ({List<StoreProduct> products, Map<String, String> categoryColors})
+    ({
+      List<StoreProduct> products,
+      List<StoreProduct> archived,
+      Map<String, String> categoryColors,
+    })
   >
   _dataFuture = _loadData();
 
-  Future<({List<StoreProduct> products, Map<String, String> categoryColors})>
+  Future<
+    ({
+      List<StoreProduct> products,
+      List<StoreProduct> archived,
+      Map<String, String> categoryColors,
+    })
+  >
   _loadData() async {
-    final products = await widget.workspace.listProducts();
+    final allProducts = await widget.workspace.listProducts(
+      includeArchived: true,
+    );
     final categories = await widget.workspace.listProductCategories();
     return (
-      products: products,
+      products: [
+        for (final p in allProducts)
+          if (p.archivedAt == null) p,
+      ],
+      archived: [
+        for (final p in allProducts)
+          if (p.archivedAt != null) p,
+      ],
       categoryColors: {
         for (final cat in categories)
           normalizeCategoryName(cat.name).toLowerCase(): cat.colorKey,
       },
+    );
+  }
+
+  Future<void> _showArchivedSheet(List<StoreProduct> archived) async {
+    final t = Language.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                t('Archived Products', 'Mga naka-archive na paninda'),
+                style: context.strongStyle.copyWith(fontSize: 17),
+              ),
+              const SizedBox(height: 10),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: archived.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final p = archived[i];
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.colors.surface,
+                        borderRadius: corners,
+                        border: Border.all(color: context.colors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(p.name, style: context.strongStyle),
+                                Text(
+                                  pesos(p.price),
+                                  style: TextStyle(
+                                    color: context.colors.textSecondary,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          FilledButton.tonal(
+                            key: ValueKey('restore-product-${p.name}'),
+                            onPressed: () async {
+                              await widget.workspace.restoreProduct(p.id);
+                              if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    t(
+                                      'Restored ${p.name}.',
+                                      'Naibalik ang ${p.name}.',
+                                    ),
+                                  ),
+                                ),
+                              );
+                              _reload();
+                            },
+                            child: Text(t('Restore', 'Ibalik')),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -91,7 +195,11 @@ class _ProductsPageState extends State<ProductsPage> {
       ),
       child:
           FutureBuilder<
-            ({List<StoreProduct> products, Map<String, String> categoryColors})
+            ({
+              List<StoreProduct> products,
+              List<StoreProduct> archived,
+              Map<String, String> categoryColors,
+            })
           >(
             future: _dataFuture,
             builder: (context, snapshot) {
@@ -116,10 +224,11 @@ class _ProductsPageState extends State<ProductsPage> {
                 );
               }
               if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
+                return const SariLoadingView();
               }
               final data = snapshot.data;
               final all = data?.products ?? const [];
+              final archived = data?.archived ?? const [];
               final categoryColors = data?.categoryColors ?? const {};
               final favCount = all.where((p) => p.favorite).length;
               final visible = _favoritesOnly
@@ -154,18 +263,51 @@ class _ProductsPageState extends State<ProductsPage> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Text(
-                        t(
-                          '${visible.length} ${visible.length == 1 ? 'item' : 'items'}',
-                          '${visible.length} paninda',
-                        ),
-                        style: TextStyle(
-                          color: context.colors.textSecondary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              t(
+                                '${visible.length} ${visible.length == 1 ? 'item' : 'items'}',
+                                '${visible.length} paninda',
+                              ),
+                              style: TextStyle(
+                                color: context.colors.textSecondary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (archived.isNotEmpty)
+                              TextButton.icon(
+                                key: const ValueKey('show-archived-products'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () => _showArchivedSheet(archived),
+                                icon: const Icon(
+                                  Icons.archive_outlined,
+                                  size: 15,
+                                ),
+                                label: Text(
+                                  t(
+                                    'Archived (${archived.length})',
+                                    'Naka-archive (${archived.length})',
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       _ViewModeToggle(
                         gridView: _gridView,
                         onChanged: (grid) => setState(() => _gridView = grid),
@@ -175,19 +317,46 @@ class _ProductsPageState extends State<ProductsPage> {
                   const SizedBox(height: 8),
                   Expanded(
                     child: visible.isEmpty
-                        ? Center(
-                            child: Text(
-                              _favoritesOnly
-                                  ? t(
-                                      'No favorite products yet.',
-                                      'Wala pang paboritong paninda.',
-                                    )
-                                  : t(
-                                      'No products yet. Tap + to add your first item.',
-                                      'Wala pang paninda. Pindutin ang + para magdagdag.',
-                                    ),
-                              textAlign: TextAlign.center,
-                            ),
+                        ? SariEmptyState(
+                            icon: _favoritesOnly
+                                ? Icons.star_outline_rounded
+                                : Icons.inventory_2_outlined,
+                            title: _favoritesOnly
+                                ? t(
+                                    'No favorite products yet.',
+                                    'Wala pang paboritong paninda.',
+                                  )
+                                : t(
+                                    'No products yet. Tap + to add your first item.',
+                                    'Wala pang paninda. Pindutin ang + para magdagdag.',
+                                  ),
+                            subtitle: _favoritesOnly
+                                ? t(
+                                    'Star your fastest-selling items to find them quickly.',
+                                    'I-star ang mabiling paninda para mabilis mahanap.',
+                                  )
+                                : t(
+                                    'Add items with prices so you can ring up sales in seconds.',
+                                    'Magdagdag ng paninda at presyo para mabilis ang benta.',
+                                  ),
+                            actionLabel: _favoritesOnly
+                                ? null
+                                : t('Add Product', 'Magdagdag ng paninda'),
+                            onAction: _favoritesOnly
+                                ? null
+                                : () async {
+                                    final added = await Navigator.push<bool>(
+                                      context,
+                                      MaterialPageRoute<bool>(
+                                        builder: (_) => AddProductPage(
+                                          widget.workspace,
+                                          scanner: widget.scanner,
+                                          photoPicker: widget.photoPicker,
+                                        ),
+                                      ),
+                                    );
+                                    if (added == true && mounted) _reload();
+                                  },
                           )
                         : _gridView
                         ? GridView.builder(
@@ -719,26 +888,30 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                 'Baguhin ang presyo (${unit.label})',
               ),
             ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  key: const ValueKey('edit-unit-price-field'),
-                  controller: controller,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    key: const ValueKey('edit-unit-price-field'),
+                    controller: controller,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
+                    ),
                   ),
-                  decoration: InputDecoration(
-                    labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                if (dialogError != null) ...[
-                  gap,
-                  Text(dialogError!, style: const TextStyle(color: error)),
+                  if (dialogError != null) ...[
+                    gap,
+                    Text(
+                      dialogError!,
+                      style: TextStyle(color: context.colors.danger),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
             actions: [
               TextButton(
@@ -1041,7 +1214,6 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                       'Pack name (e.g. box, case)',
                       'Pangalan ng pack',
                     ),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 gap,
@@ -1055,7 +1227,6 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                         decoration: InputDecoration(
                           isDense: true,
                           labelText: t('Pieces / pack', 'Piraso / pack'),
-                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ),
@@ -1070,7 +1241,6 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                         decoration: InputDecoration(
                           isDense: true,
                           labelText: t('Pack price (₱)', 'Presyo (₱)'),
-                          border: const OutlineInputBorder(),
                         ),
                       ),
                     ),
@@ -1083,7 +1253,6 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: t('Barcode (optional)', 'Barcode (opsyonal)'),
-                    border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       key: const ValueKey('scan-pack-barcode'),
                       tooltip: t('Scan barcode', 'I-scan ang barcode'),
@@ -1565,7 +1734,6 @@ class _AddProductPageState extends State<AddProductPage> {
                   textInputAction: TextInputAction.next,
                   decoration: InputDecoration(
                     labelText: t('Product name', 'Pangalan ng paninda'),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 gap,
@@ -1580,7 +1748,6 @@ class _AddProductPageState extends State<AddProductPage> {
                   decoration: InputDecoration(
                     labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
                     hintText: '15.00',
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 gap,
@@ -1610,7 +1777,6 @@ class _AddProductPageState extends State<AddProductPage> {
                           : c.danger,
                       fontWeight: FontWeight.w700,
                     ),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 gap,
@@ -1706,7 +1872,6 @@ class _AddProductPageState extends State<AddProductPage> {
                   textInputAction: TextInputAction.next,
                   decoration: InputDecoration(
                     labelText: t('Barcode (optional)', 'Barcode (opsyonal)'),
-                    border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       key: const ValueKey('scan-product-barcode'),
                       tooltip: t('Scan barcode', 'I-scan ang barcode'),
@@ -1765,7 +1930,6 @@ class _AddProductPageState extends State<AddProductPage> {
                         'Opening stock (pieces)',
                         'Panimulang stock (piraso)',
                       ),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                   gap,
@@ -1778,7 +1942,6 @@ class _AddProductPageState extends State<AddProductPage> {
                         'Low-stock alert below (optional)',
                         'Babala kapag mas mababa sa (opsyonal)',
                       ),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                 ],

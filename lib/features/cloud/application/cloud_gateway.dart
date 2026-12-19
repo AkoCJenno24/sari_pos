@@ -113,6 +113,15 @@ abstract interface class CloudGateway {
     String? ownerName,
     required PlanRecord record,
   });
+
+  /// Verifies a Google Play subscription purchase token on the server and
+  /// returns the updated [PlanRecord] with server-verified `paidExpiresAt`.
+  Future<PlanRecord> verifyPlayPurchase({
+    required String ownerId,
+    required String storeId,
+    required String productId,
+    required String purchaseToken,
+  });
 }
 
 /// Fail-closed cloud gateway used in production if Supabase initialization
@@ -200,6 +209,14 @@ class UnavailableCloudGateway implements CloudGateway {
     required String storeName,
     String? ownerName,
     required PlanRecord record,
+  }) async => throw BackupConflict.offlineUnavailable;
+
+  @override
+  Future<PlanRecord> verifyPlayPurchase({
+    required String ownerId,
+    required String storeId,
+    required String productId,
+    required String purchaseToken,
   }) async => throw BackupConflict.offlineUnavailable;
 }
 
@@ -522,6 +539,28 @@ class SimulatedCloudGateway implements CloudGateway {
         break;
       }
     }
+  }
+
+  @override
+  Future<PlanRecord> verifyPlayPurchase({
+    required String ownerId,
+    required String storeId,
+    required String productId,
+    required String purchaseToken,
+  }) async {
+    _requireOnline();
+    if (purchaseToken.trim().isEmpty) {
+      throw BackupConflict.unauthorizedAccount;
+    }
+    final existing = _plansByStore[storeId] ?? const PlanRecord();
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final baseMs = existing.trialEndsAt != null && existing.trialEndsAt! > nowMs
+        ? existing.trialEndsAt!
+        : nowMs;
+    final paidEnd = baseMs + const Duration(days: 30).inMilliseconds;
+    final updated = existing.copyWith(paidExpiresAt: paidEnd);
+    _plansByStore[storeId] = updated;
+    return updated;
   }
 }
 

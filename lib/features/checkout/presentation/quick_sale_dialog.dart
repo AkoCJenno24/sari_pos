@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/design.dart';
@@ -94,7 +94,6 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
               textInputAction: TextInputAction.next,
               decoration: InputDecoration(
                 labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
-                border: const OutlineInputBorder(),
               ),
             ),
             gap,
@@ -104,7 +103,6 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
               textInputAction: TextInputAction.next,
               decoration: InputDecoration(
                 labelText: t('Item name (optional)', 'Pangalan (opsyonal)'),
-                border: const OutlineInputBorder(),
               ),
             ),
             gap,
@@ -122,7 +120,6 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
                   'Leave blank if cost is unknown.',
                   'Iwang blangko kung hindi alam ang puhunan.',
                 ),
-                border: const OutlineInputBorder(),
               ),
             ),
           ],

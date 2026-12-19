@@ -1,9 +1,12 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
 
 import '../core/sync_activity.dart';
 import '../l10n/language.dart';
 
 const String kAppVersion = 'v1.0.0';
+const String kFontBody = 'Inter';
+const String kFontHeading = 'PlusJakartaSans';
 
 // Fresh Emerald & Crisp Slate ("Modern Tindahan") — Light Mode defaults.
 const teal = Color(0xff059669); // Emerald 600 (Primary Brand)
@@ -19,10 +22,21 @@ const warning = Color(0xffb45309); // Warning / Utang Amber
 const info = Color(0xff0369a1); // Sky Info
 const infoTint = Color(0xffe0f2fe); // Sky Info Soft BG
 
-const corners = BorderRadius.all(Radius.circular(16));
+const double kRadiusCard = 16;
+const double kRadiusControl = 12;
+const double kRadiusInner = 10;
+
+const corners = BorderRadius.all(Radius.circular(kRadiusCard));
+const controlCorners = BorderRadius.all(Radius.circular(kRadiusControl));
+const innerCorners = BorderRadius.all(Radius.circular(kRadiusInner));
 const gap = SizedBox(height: 8, width: 8);
-const strong = TextStyle(fontSize: 18, fontWeight: FontWeight.bold);
+const strong = TextStyle(
+  fontFamily: kFontHeading,
+  fontSize: 18,
+  fontWeight: FontWeight.bold,
+);
 const amount = TextStyle(
+  fontFamily: kFontHeading,
   fontSize: 24,
   fontWeight: FontWeight.w800,
   fontFeatures: [FontFeature.tabularFigures()],
@@ -42,6 +56,8 @@ class SariColors extends ThemeExtension<SariColors> {
     required this.primaryStrong,
     required this.onPrimary,
     required this.primarySoft,
+    required this.heroBg,
+    required this.onHero,
     required this.accent,
     required this.accentSoft,
     required this.success,
@@ -67,6 +83,8 @@ class SariColors extends ThemeExtension<SariColors> {
   final Color primaryStrong;
   final Color onPrimary;
   final Color primarySoft;
+  final Color heroBg;
+  final Color onHero;
   final Color accent;
   final Color accentSoft;
   final Color success;
@@ -87,11 +105,13 @@ class SariColors extends ThemeExtension<SariColors> {
     border: Color(0xffe2e8f0),
     textPrimary: Color(0xff0f172a),
     textSecondary: Color(0xff475569),
-    textMuted: Color(0xff94a3b8),
+    textMuted: Color(0xff64748b),
     primary: Color(0xff059669),
     primaryStrong: Color(0xff047857),
     onPrimary: Color(0xffffffff),
     primarySoft: Color(0xffecfdf5),
+    heroBg: Color(0xff059669),
+    onHero: Color(0xffffffff),
     accent: Color(0xff0ea5e9),
     accentSoft: Color(0xffe0f2fe),
     success: Color(0xff15803d),
@@ -113,11 +133,13 @@ class SariColors extends ThemeExtension<SariColors> {
     border: Color(0xff334155),
     textPrimary: Color(0xfff8fafc),
     textSecondary: Color(0xff94a3b8),
-    textMuted: Color(0xff64748b),
+    textMuted: Color(0xff94a3b8),
     primary: Color(0xff10b981),
     primaryStrong: Color(0xff34d399),
     onPrimary: Color(0xff022c22),
     primarySoft: Color(0x73064e3b),
+    heroBg: Color(0xff065f46),
+    onHero: Color(0xfff8fafc),
     accent: Color(0xff38bdf8),
     accentSoft: Color(0x800c4a6e),
     success: Color(0xff4ade80),
@@ -145,6 +167,8 @@ class SariColors extends ThemeExtension<SariColors> {
     Color? primaryStrong,
     Color? onPrimary,
     Color? primarySoft,
+    Color? heroBg,
+    Color? onHero,
     Color? accent,
     Color? accentSoft,
     Color? success,
@@ -169,6 +193,8 @@ class SariColors extends ThemeExtension<SariColors> {
     primaryStrong: primaryStrong ?? this.primaryStrong,
     onPrimary: onPrimary ?? this.onPrimary,
     primarySoft: primarySoft ?? this.primarySoft,
+    heroBg: heroBg ?? this.heroBg,
+    onHero: onHero ?? this.onHero,
     accent: accent ?? this.accent,
     accentSoft: accentSoft ?? this.accentSoft,
     success: success ?? this.success,
@@ -198,6 +224,8 @@ class SariColors extends ThemeExtension<SariColors> {
       primaryStrong: Color.lerp(primaryStrong, other.primaryStrong, t)!,
       onPrimary: Color.lerp(onPrimary, other.onPrimary, t)!,
       primarySoft: Color.lerp(primarySoft, other.primarySoft, t)!,
+      heroBg: Color.lerp(heroBg, other.heroBg, t)!,
+      onHero: Color.lerp(onHero, other.onHero, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
       success: Color.lerp(success, other.success, t)!,
@@ -218,17 +246,87 @@ extension SariColorsX on BuildContext {
   SariColors get colors =>
       Theme.of(this).extension<SariColors>() ?? SariColors.light;
 
+  bool get isDarkMode => Theme.of(this).brightness == Brightness.dark;
+
+  List<BoxShadow> get cardShadow => isDarkMode
+      ? const []
+      : [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ];
+
+  TextStyle get displayStyle => TextStyle(
+    fontFamily: kFontHeading,
+    fontSize: 32,
+    fontWeight: FontWeight.w800,
+    color: colors.textPrimary,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  TextStyle get titleStyle => TextStyle(
+    fontFamily: kFontHeading,
+    fontSize: 20,
+    fontWeight: FontWeight.w700,
+    color: colors.textPrimary,
+  );
+
   TextStyle get strongStyle => TextStyle(
+    fontFamily: kFontHeading,
     fontSize: 18,
-    fontWeight: FontWeight.bold,
+    fontWeight: FontWeight.w700,
     color: colors.textPrimary,
   );
 
   TextStyle get amountStyle => TextStyle(
+    fontFamily: kFontHeading,
     fontSize: 24,
     fontWeight: FontWeight.w800,
     color: colors.textPrimary,
     fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  TextStyle get kpiAmountStyle => TextStyle(
+    fontFamily: kFontHeading,
+    fontSize: 21,
+    fontWeight: FontWeight.w800,
+    color: colors.textPrimary,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  TextStyle get labelStyle => TextStyle(
+    fontFamily: kFontBody,
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 0.6,
+    color: colors.textSecondary,
+  );
+
+  TextStyle get captionStyle => TextStyle(
+    fontFamily: kFontBody,
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    color: colors.textSecondary,
+  );
+}
+
+/// Compact confirm button style for AlertDialog actions so dialogs stay
+/// balanced on narrow 360px phones instead of using the 52px full-width CTA.
+ButtonStyle dialogConfirmButtonStyle(BuildContext context) {
+  final c = context.colors;
+  return FilledButton.styleFrom(
+    backgroundColor: c.primary,
+    foregroundColor: c.onPrimary,
+    minimumSize: const Size(64, 42),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    textStyle: const TextStyle(
+      fontFamily: kFontHeading,
+      fontSize: 14.5,
+      fontWeight: FontWeight.w700,
+    ),
+    shape: const RoundedRectangleBorder(borderRadius: controlCorners),
   );
 }
 
@@ -280,11 +378,62 @@ ThemeData _buildTheme(Brightness brightness, SariColors c) {
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
+    fontFamily: kFontBody,
     colorScheme: scheme,
     scaffoldBackgroundColor: c.background,
     cardColor: c.surface,
     dividerColor: c.border,
     extensions: [c],
+    textTheme: TextTheme(
+      displaySmall: TextStyle(
+        fontFamily: kFontHeading,
+        fontSize: 32,
+        fontWeight: FontWeight.w800,
+        color: c.textPrimary,
+      ),
+      headlineSmall: TextStyle(
+        fontFamily: kFontHeading,
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        color: c.textPrimary,
+      ),
+      titleLarge: TextStyle(
+        fontFamily: kFontHeading,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: c.textPrimary,
+      ),
+      titleMedium: TextStyle(
+        fontFamily: kFontHeading,
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: c.textPrimary,
+      ),
+      bodyLarge: TextStyle(
+        fontFamily: kFontBody,
+        fontSize: 15,
+        fontWeight: FontWeight.w500,
+        color: c.textPrimary,
+      ),
+      bodyMedium: TextStyle(
+        fontFamily: kFontBody,
+        fontSize: 14,
+        fontWeight: FontWeight.w400,
+        color: c.textPrimary,
+      ),
+      labelLarge: TextStyle(
+        fontFamily: kFontHeading,
+        fontSize: 14,
+        fontWeight: FontWeight.w700,
+        color: c.textPrimary,
+      ),
+      labelSmall: TextStyle(
+        fontFamily: kFontBody,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: c.textSecondary,
+      ),
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: c.background,
       foregroundColor: c.textPrimary,
@@ -299,10 +448,28 @@ ThemeData _buildTheme(Brightness brightness, SariColors c) {
       backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(borderRadius: corners),
+      titleTextStyle: TextStyle(
+        fontFamily: kFontHeading,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: c.textPrimary,
+      ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: isDark ? c.elevatedSurface : const Color(0xff0f172a),
+      contentTextStyle: const TextStyle(
+        fontFamily: kFontBody,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: Color(0xfff8fafc),
+      ),
+      shape: const RoundedRectangleBorder(borderRadius: controlCorners),
+      elevation: 4,
     ),
     dividerTheme: DividerThemeData(color: c.border, thickness: 1),
     inputDecorationTheme: InputDecorationTheme(
@@ -311,16 +478,24 @@ ThemeData _buildTheme(Brightness brightness, SariColors c) {
       hintStyle: TextStyle(color: c.textMuted),
       labelStyle: TextStyle(color: c.textSecondary),
       border: OutlineInputBorder(
-        borderRadius: corners,
+        borderRadius: controlCorners,
         borderSide: BorderSide(color: c.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: corners,
+        borderRadius: controlCorners,
         borderSide: BorderSide(color: c.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: corners,
+        borderRadius: controlCorners,
         borderSide: BorderSide(color: c.primary, width: 1.8),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: controlCorners,
+        borderSide: BorderSide(color: c.danger, width: 1.2),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: controlCorners,
+        borderSide: BorderSide(color: c.danger, width: 1.8),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -328,19 +503,33 @@ ThemeData _buildTheme(Brightness brightness, SariColors c) {
         backgroundColor: c.primary,
         foregroundColor: c.onPrimary,
         minimumSize: const Size(48, 52),
-        textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        shape: const RoundedRectangleBorder(borderRadius: corners),
+        textStyle: const TextStyle(
+          fontFamily: kFontHeading,
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+        ),
+        shape: const RoundedRectangleBorder(borderRadius: controlCorners),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: c.primaryStrong,
         side: BorderSide(color: c.border),
-        shape: const RoundedRectangleBorder(borderRadius: corners),
+        textStyle: const TextStyle(
+          fontFamily: kFontHeading,
+          fontWeight: FontWeight.w700,
+        ),
+        shape: const RoundedRectangleBorder(borderRadius: controlCorners),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: c.primaryStrong),
+      style: TextButton.styleFrom(
+        foregroundColor: c.primaryStrong,
+        textStyle: const TextStyle(
+          fontFamily: kFontBody,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: c.surface,
@@ -454,116 +643,134 @@ class DemoPage extends StatelessWidget {
                 key: const ValueKey('fab-new-sale'),
                 tooltip: t.newSale,
                 shape: const CircleBorder(),
-                elevation: 8,
+                elevation: 6,
                 backgroundColor: c.primary,
                 foregroundColor: c.onPrimary,
                 onPressed: () => globalNav.onNewSale(context),
-                child: const Icon(Icons.qr_code_scanner_rounded, size: 28),
+                child: const Icon(Icons.point_of_sale_rounded, size: 26),
               )
             : null);
     final effectiveFabLocation =
         floatingActionButtonLocation ??
         (globalNav != null ? FloatingActionButtonLocation.centerDocked : null);
-    return Scaffold(
-      drawer: drawer,
-      floatingActionButton: effectiveFab,
-      floatingActionButtonLocation: effectiveFabLocation,
-      bottomNavigationBar: effectiveBottomBar,
-      body: Builder(
-        builder: (scaffoldContext) => SafeArea(
-          bottom: effectiveBottomBar == null,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  12,
-                  0,
-                  12,
-                  effectiveBottomBar == null ? 8 : 0,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (drawer != null ||
-                        back != null ||
-                        title != null ||
-                        trailing != null)
-                      SizedBox(
-                        height: 48,
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: SyncActivity.instance,
-                          builder: (context, activeSyncs, _) {
-                            final syncing = activeSyncs > 0;
-                            final Widget? leadingWidget = drawer != null
-                                ? IconButton(
-                                    key: const ValueKey('menu-button'),
-                                    onPressed: () =>
-                                        Scaffold.of(scaffoldContext)
-                                            .openDrawer(),
-                                    tooltip: t('Menu', 'Menu'),
-                                    icon: Icon(
-                                      Icons.menu,
-                                      color: c.textPrimary,
-                                    ),
-                                  )
-                                : back != null
-                                ? IconButton(
-                                    onPressed: back,
-                                    tooltip: t('Back', 'Bumalik'),
-                                    icon: Icon(
-                                      Icons.arrow_back,
-                                      color: c.textPrimary,
-                                    ),
-                                  )
-                                : null;
-                            final Widget? trailingWidget =
-                                (!syncing && trailing == null)
-                                ? null
-                                : Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (syncing)
-                                        Padding(
-                                          key: const ValueKey(
-                                            'sync-active-indicator',
-                                          ),
-                                          padding: EdgeInsets.only(
-                                            right: trailing != null ? 2 : 8,
-                                          ),
-                                          child: _SpinningSyncIcon(
-                                            color: c.primary,
-                                            tooltip: t(
-                                              'Syncing...',
-                                              'Nagsi-sync...',
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: c.background,
+      systemNavigationBarIconBrightness: isDark
+          ? Brightness.light
+          : Brightness.dark,
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        drawer: drawer,
+        floatingActionButton: effectiveFab,
+        floatingActionButtonLocation: effectiveFabLocation,
+        bottomNavigationBar: effectiveBottomBar,
+        body: Builder(
+          builder: (scaffoldContext) => SafeArea(
+            bottom: effectiveBottomBar == null,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    0,
+                    16,
+                    effectiveBottomBar == null ? 8 : 0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (drawer != null ||
+                          back != null ||
+                          title != null ||
+                          trailing != null)
+                        SizedBox(
+                          height:
+                              (48 *
+                                      MediaQuery.textScalerOf(context)
+                                          .scale(1.0)
+                                          .clamp(1.0, 1.5))
+                                  .roundToDouble(),
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: SyncActivity.instance,
+                            builder: (context, activeSyncs, _) {
+                              final syncing = activeSyncs > 0;
+                              final Widget? leadingWidget = drawer != null
+                                  ? IconButton(
+                                      key: const ValueKey('menu-button'),
+                                      onPressed: () =>
+                                          Scaffold.of(scaffoldContext)
+                                              .openDrawer(),
+                                      tooltip: t('Menu', 'Menu'),
+                                      icon: Icon(
+                                        Icons.menu,
+                                        color: c.textPrimary,
+                                      ),
+                                    )
+                                  : back != null
+                                  ? IconButton(
+                                      onPressed: back,
+                                      tooltip: t('Back', 'Bumalik'),
+                                      icon: Icon(
+                                        Icons.arrow_back,
+                                        color: c.textPrimary,
+                                      ),
+                                    )
+                                  : null;
+                              final Widget? trailingWidget =
+                                  (!syncing && trailing == null)
+                                  ? null
+                                  : Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (syncing)
+                                          Padding(
+                                            key: const ValueKey(
+                                              'sync-active-indicator',
+                                            ),
+                                            padding: EdgeInsets.only(
+                                              right: trailing != null ? 2 : 8,
+                                            ),
+                                            child: _SpinningSyncIcon(
+                                              color: c.primary,
+                                              tooltip: t(
+                                                'Syncing...',
+                                                'Nagsi-sync...',
+                                              ),
                                             ),
                                           ),
+                                        ?trailing,
+                                      ],
+                                    );
+                              return NavigationToolbar(
+                                centerMiddle: true,
+                                middleSpacing: 8,
+                                leading: leadingWidget,
+                                middle: title == null
+                                    ? null
+                                    : Text(
+                                        title!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: context.strongStyle.copyWith(
+                                          fontSize: 20,
                                         ),
-                                      ?trailing,
-                                    ],
-                                  );
-                            return NavigationToolbar(
-                              centerMiddle: true,
-                              middleSpacing: 8,
-                              leading: leadingWidget,
-                              middle: title == null
-                                  ? null
-                                  : Text(
-                                      title!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                      style: context.strongStyle.copyWith(
-                                        fontSize: 20,
                                       ),
-                                    ),
-                              trailing: trailingWidget,
-                            );
-                          },
+                                trailing: trailingWidget,
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                    Expanded(child: child),
-                  ],
+                      Expanded(child: child),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -603,7 +810,7 @@ class _GlobalBottomBar extends StatelessWidget {
       surfaceTintColor: Colors.transparent,
       elevation: 10,
       shadowColor: Colors.black.withValues(alpha: 0.12),
-      height: 58,
+      height: 64,
       padding: EdgeInsets.zero,
       child: Center(
         child: ConstrainedBox(
@@ -613,7 +820,9 @@ class _GlobalBottomBar extends StatelessWidget {
               Expanded(
                 child: _GlobalNavShortcut(
                   key: const ValueKey('nav-dashboard'),
-                  icon: Icons.home_rounded,
+                  icon: Icons.home_outlined,
+                  activeIcon: Icons.home_rounded,
+                  label: t('Home', 'Home'),
                   tooltip: t('Dashboard', 'Dashboard'),
                   active: activeTab == AppTab.dashboard,
                   onTap: () => actions.onDashboard(context),
@@ -623,6 +832,8 @@ class _GlobalBottomBar extends StatelessWidget {
                 child: _GlobalNavShortcut(
                   key: const ValueKey('nav-products'),
                   icon: Icons.inventory_2_outlined,
+                  activeIcon: Icons.inventory_2_rounded,
+                  label: t('Products', 'Paninda'),
                   tooltip: t('Products', 'Paninda'),
                   active: activeTab == AppTab.products,
                   onTap: activeTab == AppTab.products
@@ -635,6 +846,8 @@ class _GlobalBottomBar extends StatelessWidget {
                 child: _GlobalNavShortcut(
                   key: const ValueKey('nav-customers'),
                   icon: Icons.people_outline,
+                  activeIcon: Icons.people_rounded,
+                  label: t('Suki', 'Suki'),
                   tooltip: t('Customers', 'Mga Suki'),
                   active: activeTab == AppTab.customers,
                   onTap: activeTab == AppTab.customers
@@ -646,6 +859,8 @@ class _GlobalBottomBar extends StatelessWidget {
                 child: _GlobalNavShortcut(
                   key: const ValueKey('nav-settings'),
                   icon: Icons.settings_outlined,
+                  activeIcon: Icons.settings_rounded,
+                  label: t('Settings', 'Setting'),
                   tooltip: t('Settings', 'Mga Setting'),
                   active: activeTab == AppTab.settings,
                   onTap: activeTab == AppTab.settings
@@ -665,12 +880,16 @@ class _GlobalNavShortcut extends StatelessWidget {
   const _GlobalNavShortcut({
     super.key,
     required this.icon,
+    required this.activeIcon,
+    required this.label,
     required this.tooltip,
     required this.onTap,
     this.active = false,
   });
 
   final IconData icon;
+  final IconData activeIcon;
+  final String label;
   final String tooltip;
   final VoidCallback? onTap;
   final bool active;
@@ -678,28 +897,33 @@ class _GlobalNavShortcut extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final color = active ? c.primary : c.textSecondary;
+    final color = active ? c.primaryStrong : c.textSecondary;
     return Tooltip(
       message: tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: color, size: 25),
-            if (active) ...[
-              const SizedBox(height: 3),
-              Container(
-                width: 5,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: c.primary,
-                  shape: BoxShape.circle,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(active ? activeIcon : icon, color: color, size: 23),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: kFontBody,
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -746,13 +970,19 @@ class SariStorefrontArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AspectRatio(
     aspectRatio: 2.6,
-    child: CustomPaint(painter: _SariStorefrontPainter(context.colors)),
+    child: CustomPaint(
+      painter: _SariStorefrontPainter(
+        context.colors,
+        isDark: context.isDarkMode,
+      ),
+    ),
   );
 }
 
 class _SariStorefrontPainter extends CustomPainter {
-  const _SariStorefrontPainter(this.colors);
+  const _SariStorefrontPainter(this.colors, {required this.isDark});
   final SariColors colors;
+  final bool isDark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -760,10 +990,11 @@ class _SariStorefrontPainter extends CustomPainter {
     final p = Paint();
     void box(double x, double y, double w, double h, Color color) =>
         canvas.drawRect(Rect.fromLTWH(x, y, w, h), p..color = color);
-    const sun = Color(0xfffde68a);
-    const leaf = Color(0xff34d399);
-    const wall = Color(0xffecfdf5);
-    const frame = Color(0xff0f172a);
+    final sun = isDark ? const Color(0xfffcd34d) : const Color(0xfffde68a);
+    final leaf = isDark ? const Color(0xff059669) : const Color(0xff34d399);
+    final wall = isDark ? const Color(0xffd1fae5) : const Color(0xffecfdf5);
+    final frame = isDark ? const Color(0xff022c22) : const Color(0xff0f172a);
+    final awningAlt = isDark ? const Color(0xffe2e8f0) : Colors.white;
     canvas.drawCircle(const Offset(242, 50), 35, p..color = sun);
     for (final x in [30.0, 290.0]) {
       canvas.drawCircle(Offset(x, 145), 34, p..color = leaf);
@@ -772,7 +1003,7 @@ class _SariStorefrontPainter extends CustomPainter {
     box(64, 58, 192, 102, wall);
     box(80, 78, 100, 64, frame);
     box(192, 78, 48, 82, frame);
-    box(198, 86, 36, 40, colors.primary);
+    box(198, 86, 36, 40, colors.heroBg);
     box(74, 138, 112, 8, sun);
     for (var i = 0; i < 6; i++) {
       box(
@@ -784,7 +1015,7 @@ class _SariStorefrontPainter extends CustomPainter {
       );
     }
     for (var i = 0; i < 9; i++) {
-      final color = i.isEven ? sun : Colors.white;
+      final color = i.isEven ? sun : awningAlt;
       final x = 52 + i * 24.0;
       canvas.drawPath(
         Path()
@@ -801,5 +1032,100 @@ class _SariStorefrontPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SariStorefrontPainter oldDelegate) =>
-      oldDelegate.colors != colors;
+      oldDelegate.colors != colors || oldDelegate.isDark != isDark;
+}
+
+/// Reusable friendly empty state with soft icon halo, title, optional helper,
+/// and optional direct CTA button.
+class SariEmptyState extends StatelessWidget {
+  const SariEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: c.primarySoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 30, color: c.primaryStrong),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: context.strongStyle.copyWith(fontSize: 16),
+            ),
+            if (subtitle != null && subtitle!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                subtitle!,
+                textAlign: TextAlign.center,
+                style: context.captionStyle.copyWith(fontSize: 13.5),
+              ),
+            ],
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: onAction,
+                style: dialogConfirmButtonStyle(context),
+                child: Text(actionLabel!),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Subtle loading placeholder that avoids harsh blank flashes on slower devices.
+class SariLoadingView extends StatelessWidget {
+  const SariLoadingView({super.key, this.message});
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.8,
+              color: c.primary,
+            ),
+          ),
+          if (message != null) ...[
+            const SizedBox(height: 12),
+            Text(message!, style: context.captionStyle),
+          ],
+        ],
+      ),
+    );
+  }
 }

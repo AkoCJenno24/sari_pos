@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
@@ -440,7 +440,6 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: t('Owner email', 'Email ng may-ari'),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                   gap,
@@ -454,7 +453,6 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                         'Password (6+ chars for Supabase)',
                         'Password (6+ letra para sa Supabase)',
                       ),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                   gap,
@@ -464,7 +462,6 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: t('Store name', 'Pangalan ng tindahan'),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                   gap,

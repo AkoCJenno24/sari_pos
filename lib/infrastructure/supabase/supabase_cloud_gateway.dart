@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -18,38 +19,56 @@ class SupabaseCloudGateway implements CloudGateway {
 
   final SupabaseClient _client;
 
-  Never _rethrowCloudError(Object error) {
-    if (error is BackupConflict) throw error;
-    if (error is SocketException || error is HttpException) {
-      throw BackupConflict.offlineUnavailable;
+  static const Duration _requestTimeout = Duration(seconds: 25);
+
+  @visibleForTesting
+  static BackupConflict mapCloudError(Object error) {
+    if (error is BackupConflict) return error;
+    if (error is SocketException ||
+        error is HttpException ||
+        error is TimeoutException) {
+      return BackupConflict.offlineUnavailable;
+    }
+    if (error is FunctionException) {
+      if (error.status == 401 || error.status == 403) {
+        return BackupConflict.unauthorizedAccount;
+      }
+      return BackupConflict.offlineUnavailable;
     }
     if (error is AuthException) {
       final msg = error.message.toLowerCase();
+      final status = int.tryParse(error.statusCode ?? '');
       if (msg.contains('email not confirmed') ||
           msg.contains('email_not_confirmed')) {
-        throw BackupConflict.emailConfirmationRequired;
+        return BackupConflict.emailConfirmationRequired;
+      }
+      if (status != null && (status == 429 || status >= 500)) {
+        return BackupConflict.offlineUnavailable;
       }
       if (msg.contains('socket') ||
           msg.contains('network') ||
+          msg.contains('timeout') ||
           msg.contains('failed host lookup') ||
           msg.contains('connection')) {
-        throw BackupConflict.offlineUnavailable;
+        return BackupConflict.offlineUnavailable;
       }
-      throw BackupConflict.unauthorizedAccount;
+      return BackupConflict.unauthorizedAccount;
     }
     if (error is PostgrestException) {
-      if (error.code == '42501') throw BackupConflict.unauthorizedAccount;
-      throw BackupConflict.offlineUnavailable;
+      if (error.code == '42501') return BackupConflict.unauthorizedAccount;
+      return BackupConflict.offlineUnavailable;
     }
     if (error is StorageException) {
       if (error.statusCode == '403' || error.statusCode == '401') {
-        throw BackupConflict.unauthorizedAccount;
+        return BackupConflict.unauthorizedAccount;
       }
-      if (error.statusCode == '404') throw BackupConflict.noBackupFound;
-      throw BackupConflict.offlineUnavailable;
+      if (error.statusCode == '404') return BackupConflict.noBackupFound;
+      return BackupConflict.offlineUnavailable;
     }
-    throw BackupConflict.offlineUnavailable;
+    return BackupConflict.offlineUnavailable;
   }
+
+  Never _rethrowCloudError(Object error) => throw mapCloudError(error);
 
   String _requirePassword(String? password) {
     final clean = password?.trim() ?? '';
@@ -154,10 +173,9 @@ class SupabaseCloudGateway implements CloudGateway {
           throw BackupConflict.unauthorizedAccount;
         }
       } else {
-        final secret = _requirePassword(password);
         final auth = await _client.auth.signInWithPassword(
           email: cleanEmail,
-          password: secret,
+          password: password,
         );
         user = auth.user ?? _client.auth.currentUser;
         session = auth.session ?? _client.auth.currentSession;
@@ -221,9 +239,18 @@ class SupabaseCloudGateway implements CloudGateway {
     required String storeId,
   }) async {
     try {
-      final session = _client.auth.currentSession;
+      var session = _client.auth.currentSession;
       if (session == null) throw BackupConflict.unauthorizedAccount;
-      final res = await _client.functions.invoke('delete-account');
+      if (session.isExpired) {
+        final refreshed = await _client.auth.refreshSession().timeout(
+          _requestTimeout,
+        );
+        session = refreshed.session;
+        if (session == null) throw BackupConflict.unauthorizedAccount;
+      }
+      final res = await _client.functions
+          .invoke('delete-account')
+          .timeout(_requestTimeout);
       if (res.status < 200 || res.status >= 300) {
         if (res.status == 401 || res.status == 403) {
           throw BackupConflict.unauthorizedAccount;
@@ -231,7 +258,7 @@ class SupabaseCloudGateway implements CloudGateway {
         throw BackupConflict.offlineUnavailable;
       }
       try {
-        await _client.auth.signOut();
+        await _client.auth.signOut().timeout(_requestTimeout);
       } catch (_) {}
     } catch (e) {
       _rethrowCloudError(e);
@@ -575,6 +602,52 @@ class SupabaseCloudGateway implements CloudGateway {
           })
           .eq('owner_id', ownerId)
           .eq('id', storeId);
+    } catch (e) {
+      _rethrowCloudError(e);
+    }
+  }
+
+  @override
+  Future<PlanRecord> verifyPlayPurchase({
+    required String ownerId,
+    required String storeId,
+    required String productId,
+    required String purchaseToken,
+  }) async {
+    try {
+      var session = _client.auth.currentSession;
+      if (session == null) throw BackupConflict.unauthorizedAccount;
+      if (session.isExpired) {
+        final refreshed = await _client.auth.refreshSession().timeout(
+          _requestTimeout,
+        );
+        session = refreshed.session;
+        if (session == null) throw BackupConflict.unauthorizedAccount;
+      }
+      final res = await _client.functions
+          .invoke(
+            'verify-play-purchase',
+            body: {
+              'storeId': storeId,
+              'productId': productId,
+              'purchaseToken': purchaseToken,
+            },
+          )
+          .timeout(_requestTimeout);
+      if (res.status < 200 || res.status >= 300) {
+        if (res.status == 401 || res.status == 403) {
+          throw BackupConflict.unauthorizedAccount;
+        }
+        throw BackupConflict.offlineUnavailable;
+      }
+      final data = res.data is Map<String, dynamic>
+          ? res.data as Map<String, dynamic>
+          : <String, dynamic>{};
+      return PlanRecord(
+        trialStartsAt: _msFromIso(data['trial_starts_at'] as String?),
+        trialEndsAt: _msFromIso(data['trial_ends_at'] as String?),
+        paidExpiresAt: _msFromIso(data['paid_expires_at'] as String?),
+      );
     } catch (e) {
       _rethrowCloudError(e);
     }

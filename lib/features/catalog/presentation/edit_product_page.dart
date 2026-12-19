@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
@@ -257,107 +257,123 @@ class _EditProductPageState extends State<EditProductPage> {
     }
   }
 
+  bool get _hasUnsavedChanges {
+    final p = widget.product;
+    return _name.text.trim() != p.name ||
+        _barcode.text.trim() != (p.barcode ?? '') ||
+        _threshold.text.trim() !=
+            (p.lowStockThreshold != null ? '${p.lowStockThreshold}' : '') ||
+        _selectedCategory != p.category ||
+        _imageKey != p.imageKey ||
+        _favorite != p.favorite;
+  }
+
+  Future<void> _confirmExit() async {
+    if (_saving) return;
+    if (!_hasUnsavedChanges) {
+      Navigator.pop(context);
+      return;
+    }
+    final t = Language.of(context);
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(t('Discard changes?', 'Itapon ang mga pagbabago?')),
+        content: Text(
+          t(
+            'Your edits to this product have not been saved.',
+            'Hindi pa naka-save ang mga pagbabago sa panindang ito.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(t('Keep editing', 'Ituloy')),
+          ),
+          FilledButton(
+            style: dialogConfirmButtonStyle(dialog),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(t('Discard', 'Itapon')),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
     final c = context.colors;
     final hasPhoto = isProductPhotoKey(_imageKey);
 
-    return DemoPage(
-      title: t('Edit Product', 'Ayusin ang Paninda'),
-      showBottomNav: false,
-      back: _saving ? null : () => Navigator.maybePop(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: ListView(
-              children: [
-                if (_error != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: c.dangerSoft,
-                      borderRadius: corners,
-                    ),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: c.danger,
-                        fontWeight: FontWeight.bold,
+    return PopScope(
+      canPop: !_saving && !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmExit();
+      },
+      child: DemoPage(
+        title: t('Edit Product', 'Ayusin ang Paninda'),
+        showBottomNav: false,
+        back: _saving ? null : _confirmExit,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                children: [
+                  if (_error != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: c.dangerSoft,
+                        borderRadius: corners,
                       ),
-                    ),
-                  ),
-                  gap,
-                ],
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: c.surface,
-                    borderRadius: corners,
-                    border: Border.all(color: c.border),
-                  ),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: hasPhoto && _rawPhotoBytes != null
-                            ? _adjustPhoto
-                            : null,
-                        child: ProductAvatar(
-                          imageKey: _imageKey,
-                          radius: 32,
-                          iconSize: 34,
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: c.danger,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              t('Product photo', 'Larawan ng paninda'),
-                              style: context.strongStyle.copyWith(fontSize: 14),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                  ),
-                                  onPressed: _saving || _pickingPhoto
-                                      ? null
-                                      : () => _pickPhoto(PhotoSource.camera),
-                                  icon: const Icon(
-                                    Icons.camera_alt_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(t('Camera', 'Camera')),
+                    ),
+                    gap,
+                  ],
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: corners,
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          onTap: hasPhoto && _rawPhotoBytes != null
+                              ? _adjustPhoto
+                              : null,
+                          child: ProductAvatar(
+                            imageKey: _imageKey,
+                            radius: 32,
+                            iconSize: 34,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                t('Product photo', 'Larawan ng paninda'),
+                                style: context.strongStyle.copyWith(
+                                  fontSize: 14,
                                 ),
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                  ),
-                                  onPressed: _saving || _pickingPhoto
-                                      ? null
-                                      : () => _pickPhoto(PhotoSource.gallery),
-                                  icon: const Icon(
-                                    Icons.photo_library_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(t('Gallery', 'Gallery')),
-                                ),
-                                if (hasPhoto && _rawPhotoBytes != null)
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
                                   OutlinedButton.icon(
                                     style: OutlinedButton.styleFrom(
                                       visualDensity: VisualDensity.compact,
@@ -368,198 +384,234 @@ class _EditProductPageState extends State<EditProductPage> {
                                     ),
                                     onPressed: _saving || _pickingPhoto
                                         ? null
-                                        : _adjustPhoto,
-                                    icon: const Icon(Icons.crop, size: 16),
-                                    label: Text(t('Adjust', 'Ayusin')),
-                                  ),
-                                if (hasPhoto)
-                                  TextButton.icon(
-                                    style: TextButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      foregroundColor: c.danger,
-                                    ),
-                                    onPressed: _saving
-                                        ? null
-                                        : () => setState(() {
-                                            _imageKey = null;
-                                            _rawPhotoBytes = null;
-                                          }),
+                                        : () => _pickPhoto(PhotoSource.camera),
                                     icon: const Icon(
-                                      Icons.delete_outline,
+                                      Icons.camera_alt_outlined,
                                       size: 16,
                                     ),
-                                    label: Text(t('Remove', 'Alisin')),
+                                    label: Text(t('Camera', 'Camera')),
                                   ),
-                              ],
-                            ),
-                          ],
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                    ),
+                                    onPressed: _saving || _pickingPhoto
+                                        ? null
+                                        : () => _pickPhoto(PhotoSource.gallery),
+                                    icon: const Icon(
+                                      Icons.photo_library_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text(t('Gallery', 'Gallery')),
+                                  ),
+                                  if (hasPhoto && _rawPhotoBytes != null)
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                      ),
+                                      onPressed: _saving || _pickingPhoto
+                                          ? null
+                                          : _adjustPhoto,
+                                      icon: const Icon(Icons.crop, size: 16),
+                                      label: Text(t('Adjust', 'Ayusin')),
+                                    ),
+                                  if (hasPhoto)
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        foregroundColor: c.danger,
+                                      ),
+                                      onPressed: _saving
+                                          ? null
+                                          : () => setState(() {
+                                              _imageKey = null;
+                                              _rawPhotoBytes = null;
+                                            }),
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        size: 16,
+                                      ),
+                                      label: Text(t('Remove', 'Alisin')),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('edit-product-name'),
+                    controller: _name,
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: t('Product name', 'Pangalan ng paninda'),
+                    ),
+                  ),
+                  gap,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: InputDecorator(
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 14,
+                            ),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String?>(
+                              key: const ValueKey('edit-product-category'),
+                              isExpanded: true,
+                              isDense: true,
+                              hint: Text(
+                                t('Choose Category', 'Pumili ng kategorya'),
+                                style: TextStyle(color: c.textSecondary),
+                              ),
+                              value: _categories.contains(_selectedCategory)
+                                  ? _selectedCategory
+                                  : null,
+                              items: [
+                                DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text(
+                                    t('Choose Category', 'Pumili ng kategorya'),
+                                    style: TextStyle(color: c.textSecondary),
+                                  ),
+                                ),
+                                for (final cat in _categories)
+                                  DropdownMenuItem<String?>(
+                                    value: cat,
+                                    child: Text(
+                                      cat,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                DropdownMenuItem<String?>(
+                                  value: _kAddCategorySentinel,
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.add_circle_outline,
+                                        size: 18,
+                                        color: c.primary,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          t(
+                                            'Add new category...',
+                                            'Magdagdag ng kategorya...',
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: c.primaryStrong,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              onChanged: _saving ? null : _onCategorySelected,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: t('Manage categories', 'Ayusin ang kategorya'),
+                        onPressed: _saving ? null : _openCategoriesManager,
+                        icon: Icon(Icons.tune, color: c.primary),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('edit-product-name'),
-                  controller: _name,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: t('Product name', 'Pangalan ng paninda'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                gap,
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 14,
-                          ),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String?>(
-                            key: const ValueKey('edit-product-category'),
-                            isExpanded: true,
-                            isDense: true,
-                            hint: Text(
-                              t('Choose Category', 'Pumili ng kategorya'),
-                              style: TextStyle(color: c.textSecondary),
-                            ),
-                            value: _categories.contains(_selectedCategory)
-                                ? _selectedCategory
-                                : null,
-                            items: [
-                              DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text(
-                                  t('Choose Category', 'Pumili ng kategorya'),
-                                  style: TextStyle(color: c.textSecondary),
-                                ),
-                              ),
-                              for (final cat in _categories)
-                                DropdownMenuItem<String?>(
-                                  value: cat,
-                                  child: Text(
-                                    cat,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              DropdownMenuItem<String?>(
-                                value: _kAddCategorySentinel,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.add_circle_outline,
-                                      size: 18,
-                                      color: c.primary,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        t(
-                                          'Add new category...',
-                                          'Magdagdag ng kategorya...',
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: c.primaryStrong,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                            onChanged: _saving ? null : _onCategorySelected,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: t('Manage categories', 'Ayusin ang kategorya'),
-                      onPressed: _saving ? null : _openCategoriesManager,
-                      icon: Icon(Icons.tune, color: c.primary),
-                    ),
-                  ],
-                ),
-                gap,
-                TextField(
-                  key: const ValueKey('edit-product-barcode'),
-                  controller: _barcode,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: t('Barcode (optional)', 'Barcode (opsyonal)'),
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      key: const ValueKey('scan-edit-product-barcode'),
-                      tooltip: t('Scan barcode', 'I-scan ang barcode'),
-                      icon: Icon(Icons.qr_code_scanner, color: c.primary),
-                      onPressed: _saving ? null : _scanBarcode,
-                    ),
-                  ),
-                ),
-                if (widget.product.tracked) ...[
                   gap,
                   TextField(
-                    key: const ValueKey('edit-product-threshold'),
-                    controller: _threshold,
-                    keyboardType: TextInputType.number,
+                    key: const ValueKey('edit-product-barcode'),
+                    controller: _barcode,
+                    textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
-                      labelText: t(
-                        'Low-stock alert threshold (optional)',
-                        'Babala kapag mababa ang stock (opsyonal)',
+                      labelText: t('Barcode (optional)', 'Barcode (opsyonal)'),
+                      suffixIcon: IconButton(
+                        key: const ValueKey('scan-edit-product-barcode'),
+                        tooltip: t('Scan barcode', 'I-scan ang barcode'),
+                        icon: Icon(Icons.qr_code_scanner, color: c.primary),
+                        onPressed: _saving ? null : _scanBarcode,
                       ),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
-                ],
-                gap,
-                Text(t('Icon (optional)', 'Larawan (opsyonal)'), style: strong),
-                gap,
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final key in productIcons)
-                      ChoiceChip(
-                        avatar: Icon(productVisual(key).icon, size: 18),
-                        label: Text(key),
-                        selected: _imageKey == key,
-                        onSelected: (selected) =>
-                            setState(() => _imageKey = selected ? key : null),
+                  if (widget.product.tracked) ...[
+                    gap,
+                    TextField(
+                      key: const ValueKey('edit-product-threshold'),
+                      controller: _threshold,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: t(
+                          'Low-stock alert threshold (optional)',
+                          'Babala kapag mababa ang stock (opsyonal)',
+                        ),
                       ),
+                    ),
                   ],
-                ),
-                gap,
-                SwitchListTile(
-                  key: const ValueKey('edit-product-favorite'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(t('Favorite item', 'Paboritong paninda')),
-                  value: _favorite,
-                  onChanged: (v) => setState(() => _favorite = v),
-                ),
-              ],
+                  gap,
+                  Text(
+                    t('Icon (optional)', 'Larawan (opsyonal)'),
+                    style: strong,
+                  ),
+                  gap,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final key in productIcons)
+                        ChoiceChip(
+                          avatar: Icon(productVisual(key).icon, size: 18),
+                          label: Text(key),
+                          selected: _imageKey == key,
+                          onSelected: (selected) =>
+                              setState(() => _imageKey = selected ? key : null),
+                        ),
+                    ],
+                  ),
+                  gap,
+                  SwitchListTile(
+                    key: const ValueKey('edit-product-favorite'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(t('Favorite item', 'Paboritong paninda')),
+                    value: _favorite,
+                    onChanged: (v) => setState(() => _favorite = v),
+                  ),
+                ],
+              ),
             ),
-          ),
-          gap,
-          FilledButton(
-            key: const ValueKey('save-edited-product'),
-            onPressed: _saving ? null : _save,
-            child: Text(
-              _saving
-                  ? t('Saving...', 'Sine-save...')
-                  : t('Save Changes', 'I-save ang pagbabago'),
+            gap,
+            FilledButton(
+              key: const ValueKey('save-edited-product'),
+              onPressed: _saving ? null : _save,
+              child: Text(
+                _saving
+                    ? t('Saving...', 'Sine-save...')
+                    : t('Save Changes', 'I-save ang pagbabago'),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

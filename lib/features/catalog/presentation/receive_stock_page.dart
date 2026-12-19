@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -142,8 +142,8 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                     gap,
                     Text(
                       dialogError!,
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -162,8 +162,8 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                         'New cost: ${pesos(w.newCostPerPiece)}/pc',
                         'Bagong puhunan: ${pesos(w.newCostPerPiece)}/pc',
                       ),
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -194,7 +194,6 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                           'Bagong presyo (opsyonal)',
                         ),
                         hintText: decimalAmount(w.currentSellingPrice),
-                        border: const OutlineInputBorder(),
                       ),
                     ),
                   ],
@@ -277,299 +276,341 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
     }
   }
 
+  Future<void> _confirmExit() async {
+    if (_saving) return;
+    if (_lines.isEmpty) {
+      Navigator.pop(context);
+      return;
+    }
+    final t = Language.of(context);
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          t('Discard stock receipt?', 'Itapon ang listahan ng restock?'),
+        ),
+        content: Text(
+          t(
+            'You have ${_lines.length} unsaved item(s) in this purchase.',
+            'May ${_lines.length} hindi pa naka-save na paninda sa restock na ito.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(t('Keep editing', 'Ituloy')),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-discard-receive-stock'),
+            style: dialogConfirmButtonStyle(dialog),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(t('Discard', 'Itapon')),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) {
+      Navigator.pop(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
-    return DemoPage(
-      title: t('Receive Stock', 'Mag-restock'),
-      activeTab: AppTab.products,
-      showBottomNav: false,
-      back: _saving ? null : () => Navigator.maybePop(context),
-      child: FutureBuilder<List<StoreProduct>>(
-        future: _productsFuture,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: FilledButton(
-                onPressed: () => setState(() {
-                  _productsFuture = widget.workspace.listProducts();
-                }),
-                child: Text(t('Retry', 'Subukang muli')),
-              ),
-            );
-          }
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final products = snapshot.data ?? const [];
-          _syncSelection(products);
-          if (products.isEmpty) {
-            return Center(
-              child: Text(
-                t(
-                  'Add a product first before receiving stock.',
-                  'Magdagdag muna ng paninda bago mag-restock.',
+    return PopScope(
+      canPop: _lines.isEmpty && !_saving,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmExit();
+      },
+      child: DemoPage(
+        title: t('Receive Stock', 'Mag-restock'),
+        activeTab: AppTab.products,
+        showBottomNav: false,
+        back: _saving ? null : _confirmExit,
+        child: FutureBuilder<List<StoreProduct>>(
+          future: _productsFuture,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: FilledButton(
+                  onPressed: () => setState(() {
+                    _productsFuture = widget.workspace.listProducts();
+                  }),
+                  child: Text(t('Retry', 'Subukang muli')),
                 ),
-                textAlign: TextAlign.center,
-              ),
-            );
-          }
+              );
+            }
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final products = snapshot.data ?? const [];
+            _syncSelection(products);
+            if (products.isEmpty) {
+              return Center(
+                child: Text(
+                  t(
+                    'Add a product first before receiving stock.',
+                    'Magdagdag muna ng paninda bago mag-restock.',
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              );
+            }
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: ListView(
-                  children: [
-                    TextField(
-                      key: const ValueKey('purchase-supplier'),
-                      controller: _supplier,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        labelText: t(
-                          'Supplier (optional)',
-                          'Supplier (opsyonal)',
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ListView(
+                    children: [
+                      TextField(
+                        key: const ValueKey('purchase-supplier'),
+                        controller: _supplier,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: t(
+                            'Supplier (optional)',
+                            'Supplier (opsyonal)',
+                          ),
                         ),
-                        border: const OutlineInputBorder(),
                       ),
-                    ),
-                    gap,
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        for (final m in const [
-                          PaymentMethod.cash,
-                          PaymentMethod.gcash,
-                          PaymentMethod.maya,
-                        ])
-                          ChoiceChip(
-                            key: ValueKey('purchase-method-${m.name}'),
-                            label: Text(switch (m) {
-                              PaymentMethod.cash => 'Cash',
-                              PaymentMethod.gcash => 'GCash',
-                              PaymentMethod.maya => 'Maya',
-                              PaymentMethod.utang => 'Utang',
-                            }),
-                            selected: _method == m,
-                            onSelected: (_) => setState(() => _method = m),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: context.colors.surface,
-                        borderRadius: corners,
-                        border: Border.all(color: context.colors.border),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      gap,
+                      Wrap(
+                        spacing: 6,
                         children: [
-                          Text(
-                            t('Add item to receipt', 'Magdagdag ng paninda'),
-                            style: context.strongStyle,
-                          ),
-                          gap,
-                          DropdownButtonFormField<String>(
-                            key: const ValueKey('purchase-product'),
-                            initialValue: _selectedProduct?.id,
-                            decoration: InputDecoration(
-                              isDense: true,
-                              labelText: t('Product', 'Paninda'),
-                              border: const OutlineInputBorder(),
+                          for (final m in const [
+                            PaymentMethod.cash,
+                            PaymentMethod.gcash,
+                            PaymentMethod.maya,
+                          ])
+                            ChoiceChip(
+                              key: ValueKey('purchase-method-${m.name}'),
+                              label: Text(switch (m) {
+                                PaymentMethod.cash => 'Cash',
+                                PaymentMethod.gcash => 'GCash',
+                                PaymentMethod.maya => 'Maya',
+                                PaymentMethod.utang => 'Utang',
+                              }),
+                              selected: _method == m,
+                              onSelected: (_) => setState(() => _method = m),
                             ),
-                            items: [
-                              for (final p in products)
-                                DropdownMenuItem(
-                                  value: p.id,
-                                  child: Text(p.name),
-                                ),
-                            ],
-                            onChanged: (id) {
-                              if (id == null) return;
-                              final next = products.firstWhere(
-                                (p) => p.id == id,
-                              );
-                              setState(() {
-                                _selectedProduct = next;
-                                _selectedUnit = next.allUnits.first;
-                                _lineError = null;
-                              });
-                            },
-                          ),
-                          gap,
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              for (final u in _selectedProduct!.allUnits)
-                                ChoiceChip(
-                                  key: ValueKey('purchase-unit-${u.label}'),
-                                  label: Text(
-                                    u.isBase
-                                        ? u.label
-                                        : '${u.label} (${u.piecesPerUnit})',
-                                  ),
-                                  selected: _selectedUnit?.id == u.id,
-                                  onSelected: (_) =>
-                                      setState(() => _selectedUnit = u),
-                                ),
-                            ],
-                          ),
-                          gap,
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  key: const ValueKey('purchase-qty'),
-                                  controller: _quantity,
-                                  keyboardType: TextInputType.number,
-                                  decoration: InputDecoration(
-                                    isDense: true,
-                                    labelText: t('Qty', 'Dami'),
-                                    border: const OutlineInputBorder(),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                flex: 2,
-                                child: TextField(
-                                  key: const ValueKey('purchase-cost'),
-                                  controller: _cost,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  decoration: InputDecoration(
-                                    isDense: true,
-                                    labelText: _costIsTotal
-                                        ? t('Line total (₱)', 'Kabuuan (₱)')
-                                        : t(
-                                            'Cost / unit (₱)',
-                                            'Presyo/unit (₱)',
-                                          ),
-                                    border: const OutlineInputBorder(),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              ChoiceChip(
-                                key: const ValueKey('cost-mode-unit'),
-                                visualDensity: VisualDensity.compact,
-                                label: Text(t('Per unit', 'Bawat unit')),
-                                selected: !_costIsTotal,
-                                onSelected: (_) =>
-                                    setState(() => _costIsTotal = false),
-                              ),
-                              ChoiceChip(
-                                key: const ValueKey('cost-mode-total'),
-                                visualDensity: VisualDensity.compact,
-                                label: Text(t('Line total', 'Kabuuang halaga')),
-                                selected: _costIsTotal,
-                                onSelected: (_) =>
-                                    setState(() => _costIsTotal = true),
-                              ),
-                            ],
-                          ),
-                          if (_lineError != null) ...[
-                            gap,
-                            Text(
-                              _lineError!,
-                              style: const TextStyle(
-                                color: error,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                          gap,
-                          OutlinedButton.icon(
-                            key: const ValueKey('add-purchase-line'),
-                            onPressed: _addLine,
-                            icon: const Icon(Icons.add),
-                            label: Text(t('Add line', 'Idagdag')),
-                          ),
                         ],
                       ),
-                    ),
-                    if (_saveError != null) ...[
-                      gap,
-                      Text(
-                        _saveError!,
-                        style: const TextStyle(
-                          color: error,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                    if (_lines.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      Text(t('Receipt lines', 'Mga bibilhin'), style: strong),
-                      gap,
-                      for (final (i, line) in _lines.indexed)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: context.colors.surface,
+                          borderRadius: corners,
+                          border: Border.all(color: context.colors.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              t('Add item to receipt', 'Magdagdag ng paninda'),
+                              style: context.strongStyle,
                             ),
-                            decoration: BoxDecoration(
-                              color: context.colors.primarySoft,
-                              borderRadius: corners,
+                            gap,
+                            DropdownButtonFormField<String>(
+                              key: const ValueKey('purchase-product'),
+                              initialValue: _selectedProduct?.id,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                labelText: t('Product', 'Paninda'),
+                              ),
+                              items: [
+                                for (final p in products)
+                                  DropdownMenuItem(
+                                    value: p.id,
+                                    child: Text(p.name),
+                                  ),
+                              ],
+                              onChanged: (id) {
+                                if (id == null) return;
+                                final next = products.firstWhere(
+                                  (p) => p.id == id,
+                                );
+                                setState(() {
+                                  _selectedProduct = next;
+                                  _selectedUnit = next.allUnits.first;
+                                  _lineError = null;
+                                });
+                              },
                             ),
-                            child: Row(
+                            gap,
+                            Wrap(
+                              spacing: 6,
+                              children: [
+                                for (final u in _selectedProduct!.allUnits)
+                                  ChoiceChip(
+                                    key: ValueKey('purchase-unit-${u.label}'),
+                                    label: Text(
+                                      u.isBase
+                                          ? u.label
+                                          : '${u.label} (${u.piecesPerUnit})',
+                                    ),
+                                    selected: _selectedUnit?.id == u.id,
+                                    onSelected: (_) =>
+                                        setState(() => _selectedUnit = u),
+                                  ),
+                              ],
+                            ),
+                            gap,
+                            Row(
                               children: [
                                 Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '${line.input.quantity} × ${line.product.name} (${line.unit.label})',
-                                        style: context.strongStyle,
-                                      ),
-                                      Text(
-                                        '${line.input.quantity * line.unit.piecesPerUnit} ${t("pcs", "piraso")} · ${pesos(line.input.costTotal)}',
-                                      ),
-                                    ],
+                                  child: TextField(
+                                    key: const ValueKey('purchase-qty'),
+                                    controller: _quantity,
+                                    keyboardType: TextInputType.number,
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      labelText: t('Qty', 'Dami'),
+                                    ),
                                   ),
                                 ),
-                                IconButton(
-                                  tooltip: t('Remove', 'Alisin'),
-                                  onPressed: () =>
-                                      setState(() => _lines.removeAt(i)),
-                                  icon: const Icon(Icons.close),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 2,
+                                  child: TextField(
+                                    key: const ValueKey('purchase-cost'),
+                                    controller: _cost,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      labelText: _costIsTotal
+                                          ? t('Line total (₱)', 'Kabuuan (₱)')
+                                          : t(
+                                              'Cost / unit (₱)',
+                                              'Presyo/unit (₱)',
+                                            ),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              children: [
+                                ChoiceChip(
+                                  key: const ValueKey('cost-mode-unit'),
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(t('Per unit', 'Bawat unit')),
+                                  selected: !_costIsTotal,
+                                  onSelected: (_) =>
+                                      setState(() => _costIsTotal = false),
+                                ),
+                                ChoiceChip(
+                                  key: const ValueKey('cost-mode-total'),
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    t('Line total', 'Kabuuang halaga'),
+                                  ),
+                                  selected: _costIsTotal,
+                                  onSelected: (_) =>
+                                      setState(() => _costIsTotal = true),
+                                ),
+                              ],
+                            ),
+                            if (_lineError != null) ...[
+                              gap,
+                              Text(
+                                _lineError!,
+                                style: TextStyle(
+                                  color: context.colors.danger,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                            gap,
+                            OutlinedButton.icon(
+                              key: const ValueKey('add-purchase-line'),
+                              onPressed: _addLine,
+                              icon: const Icon(Icons.add),
+                              label: Text(t('Add line', 'Idagdag')),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_saveError != null) ...[
+                        gap,
+                        Text(
+                          _saveError!,
+                          style: TextStyle(
+                            color: context.colors.danger,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
+                      ],
+                      if (_lines.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(t('Receipt lines', 'Mga bibilhin'), style: strong),
+                        gap,
+                        for (final (i, line) in _lines.indexed)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: context.colors.primarySoft,
+                                borderRadius: corners,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${line.input.quantity} × ${line.product.name} (${line.unit.label})',
+                                          style: context.strongStyle,
+                                        ),
+                                        Text(
+                                          '${line.input.quantity * line.unit.piecesPerUnit} ${t("pcs", "piraso")} · ${pesos(line.input.costTotal)}',
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: t('Remove', 'Alisin'),
+                                    onPressed: () =>
+                                        setState(() => _lines.removeAt(i)),
+                                    icon: const Icon(Icons.close),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     ],
+                  ),
+                ),
+                gap,
+                Row(
+                  children: [
+                    Expanded(child: Text(t.total, style: strong)),
+                    MoneyText(pesos(_grandTotal)),
                   ],
                 ),
-              ),
-              gap,
-              Row(
-                children: [
-                  Expanded(child: Text(t.total, style: strong)),
-                  MoneyText(pesos(_grandTotal)),
-                ],
-              ),
-              gap,
-              FilledButton(
-                key: const ValueKey('save-purchase'),
-                onPressed: _saving || _lines.isEmpty ? null : _save,
-                child: Text(t('Save Purchase', 'I-save ang bili')),
-              ),
-            ],
-          );
-        },
+                gap,
+                FilledButton(
+                  key: const ValueKey('save-purchase'),
+                  onPressed: _saving || _lines.isEmpty ? null : _save,
+                  child: Text(t('Save Purchase', 'I-save ang bili')),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

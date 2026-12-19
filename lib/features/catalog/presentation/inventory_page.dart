@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -207,20 +207,19 @@ class _InventoryPageState extends State<InventoryPage> {
                   const SizedBox(height: 8),
                   Expanded(
                     child: visible.isEmpty
-                        ? Center(
-                            child: Text(
-                              _filter == InventoryFilter.attention
-                                  ? t(
-                                      'No low or out-of-stock items right now.',
-                                      'Walang kulang o ubos na stock ngayon.',
-                                    )
-                                  : t(
-                                      'No stock-tracked products yet. Enable stock tracking in Products to manage inventory here.',
-                                      'Wala pang panindang may stock tracking. I-on ito sa Products.',
-                                    ),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: c.textSecondary),
-                            ),
+                        ? SariEmptyState(
+                            icon: _filter == InventoryFilter.attention
+                                ? Icons.check_circle_outline_rounded
+                                : Icons.warehouse_outlined,
+                            title: _filter == InventoryFilter.attention
+                                ? t(
+                                    'No low or out-of-stock items right now.',
+                                    'Walang kulang o ubos na stock ngayon.',
+                                  )
+                                : t(
+                                    'No stock-tracked products yet. Enable stock tracking in Products to manage inventory here.',
+                                    'Wala pang panindang may stock tracking. I-on ito sa Products.',
+                                  ),
                           )
                         : ListView.separated(
                             padding: const EdgeInsets.only(bottom: 24),
@@ -347,11 +346,14 @@ class _InventoryToolbarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = selected
         ? (dangerAccent ? c.danger : c.primary)
         : (accent ? c.primarySoft : c.surface);
     final fg = selected
-        ? Colors.white
+        ? (dangerAccent
+              ? (isDark ? const Color(0xFF450A0A) : Colors.white)
+              : c.onPrimary)
         : (accent
               ? c.primaryStrong
               : (dangerAccent ? c.danger : c.textPrimary));
@@ -368,8 +370,8 @@ class _InventoryToolbarButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: borderColor),

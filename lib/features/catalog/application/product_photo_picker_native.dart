@@ -11,6 +11,32 @@ import 'product_photo_picker.dart';
 ProductPhotoPicker createPlatformProductPhotoPicker() =>
     NativeProductPhotoPicker();
 
+Future<void> deletePlatformLocalProductPhoto(String? imageKey) async {
+  if (imageKey == null || !imageKey.startsWith('file:')) return;
+  try {
+    final filePath = imageKey.substring('file:'.length);
+    if (!filePath.contains('product_photos')) return;
+    final file = File(filePath);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  } catch (_) {
+    // Best-effort local photo cleanup.
+  }
+}
+
+Future<void> clearAllPlatformLocalProductPhotos() async {
+  try {
+    final docs = await getApplicationDocumentsDirectory();
+    final photosDir = Directory(p.join(docs.path, 'product_photos'));
+    if (await photosDir.exists()) {
+      await photosDir.delete(recursive: true);
+    }
+  } catch (_) {
+    // Best-effort local photo cleanup (e.g., unit tests without path_provider).
+  }
+}
+
 class NativeProductPhotoPicker implements ProductPhotoPicker {
   NativeProductPhotoPicker({ImagePicker? picker})
     : _picker = picker ?? ImagePicker();

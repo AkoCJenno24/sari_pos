@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
@@ -37,7 +37,7 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   late final CloudGateway _gateway =
-      widget.cloudGateway ?? SimulatedCloudGateway();
+      widget.cloudGateway ?? const UnavailableCloudGateway();
   StoreWorkspace? get _workspace => widget.checkout.store is StoreWorkspace
       ? widget.checkout.store as StoreWorkspace
       : null;
@@ -171,29 +171,18 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   String? _validatePassword(Language t, String raw) {
-    if (_isRegister) {
-      final eval = evaluatePassword(raw);
-      if (eval.isTooLong) {
-        return t(
-          'Password must be at most $kMaxPasswordLength characters.',
-          'Hanggang $kMaxPasswordLength letra lang ang password.',
-        );
-      }
-      if (!eval.isAcceptableForRegistration) {
-        return t(
-          'Use at least 8 characters with a letter and a number.',
-          'Gumamit ng 8+ letra na may titik at numero.',
-        );
-      }
-      return null;
-    }
-    if (raw.isEmpty) {
-      return t('Please enter your password.', 'Ilagay ang iyong password.');
-    }
-    if (raw.length < 6) {
+    if (!_isRegister) return null;
+    final eval = evaluatePassword(raw);
+    if (eval.isTooLong) {
       return t(
-        'Password must be at least 6 characters.',
-        'Ang password ay dapat hindi bababa sa 6 na letra.',
+        'Password must be at most $kMaxPasswordLength characters.',
+        'Hanggang $kMaxPasswordLength letra lang ang password.',
+      );
+    }
+    if (!eval.isAcceptableForRegistration) {
+      return t(
+        'Use at least 8 characters with a letter and a number.',
+        'Gumamit ng 8+ letra na may titik at numero.',
       );
     }
     return null;
@@ -215,11 +204,11 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _onPasswordFocusChange() {
-    if (!_passwordFocus.hasFocus && mounted) {
+    if (!_passwordFocus.hasFocus && mounted && _isRegister) {
       final t = Language.of(context);
       setState(() {
         _passwordError = _validatePassword(t, _password.text);
-        if (_isRegister && _confirmPassword.text.isNotEmpty) {
+        if (_confirmPassword.text.isNotEmpty) {
           _confirmError = _validateConfirm(t, _confirmPassword.text);
         }
       });
@@ -353,7 +342,6 @@ class _LoginPageState extends State<LoginPage> {
               onChanged: (v) => draftEmail = v,
               decoration: InputDecoration(
                 labelText: t('Email address', 'Email'),
-                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -365,6 +353,7 @@ class _LoginPageState extends State<LoginPage> {
           ),
           FilledButton(
             key: const ValueKey('forgot-password-send'),
+            style: dialogConfirmButtonStyle(context),
             onPressed: () => Navigator.pop(dialog, draftEmail.trim()),
             child: Text(t('Send Reset Link', 'Ipadala ang Link')),
           ),
@@ -427,8 +416,9 @@ class _LoginPageState extends State<LoginPage> {
                   Container(
                     key: const ValueKey('auth-hero-card'),
                     decoration: BoxDecoration(
-                      color: context.colors.primary,
+                      color: context.colors.heroBg,
                       borderRadius: corners,
+                      boxShadow: context.cardShadow,
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -443,9 +433,10 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: context.colors.onPrimary,
+                              fontFamily: kFontHeading,
+                              color: context.colors.onHero,
                               fontSize: 24,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
@@ -464,8 +455,8 @@ class _LoginPageState extends State<LoginPage> {
                                   ),
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: context.colors.onPrimary.withValues(
-                                alpha: 0.88,
+                              color: context.colors.onHero.withValues(
+                                alpha: 0.9,
                               ),
                               fontSize: 15,
                             ),
@@ -524,7 +515,6 @@ class _LoginPageState extends State<LoginPage> {
                     decoration: InputDecoration(
                       labelText: t('Email address', 'Email'),
                       errorText: _emailError,
-                      border: const OutlineInputBorder(),
                       filled: true,
                       fillColor: context.colors.surface,
                     ),
@@ -542,7 +532,9 @@ class _LoginPageState extends State<LoginPage> {
                       setState(() {
                         if (v.isEmpty) _obscurePassword = true;
                         if (_passwordError != null) {
-                          _passwordError = _validatePassword(t, v);
+                          _passwordError = _isRegister
+                              ? _validatePassword(t, v)
+                              : null;
                         }
                         if (_isRegister &&
                             (_confirmError != null ||
@@ -558,7 +550,6 @@ class _LoginPageState extends State<LoginPage> {
                     decoration: InputDecoration(
                       labelText: t('Password', 'Password'),
                       errorText: _passwordError,
-                      border: const OutlineInputBorder(),
                       filled: true,
                       fillColor: context.colors.surface,
                       suffixIcon: _password.text.isEmpty
@@ -609,7 +600,6 @@ class _LoginPageState extends State<LoginPage> {
                           'Kumpirmahin ang password',
                         ),
                         errorText: _confirmError,
-                        border: const OutlineInputBorder(),
                         filled: true,
                         fillColor: context.colors.surface,
                         suffixIcon: _confirmPassword.text.isEmpty
@@ -716,7 +706,7 @@ class _LoginPageState extends State<LoginPage> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            'Develop by JhenX with ',
+                            'Developed by JhenX with ',
                             style: TextStyle(
                               color: context.colors.textSecondary,
                               fontSize: 12,
@@ -998,7 +988,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
                       labelText: t('Your Name', 'Iyong Pangalan'),
-                      border: const OutlineInputBorder(),
                       filled: true,
                       fillColor: context.colors.surface,
                     ),
@@ -1011,7 +1000,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     onSubmitted: (_) => _done(),
                     decoration: InputDecoration(
                       labelText: t('Store Name', 'Pangalan ng Tindahan'),
-                      border: const OutlineInputBorder(),
                       filled: true,
                       fillColor: context.colors.surface,
                     ),

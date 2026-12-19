@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
@@ -312,7 +312,7 @@ class _ProductPhotoCropPageState extends State<ProductPhotoCropPage> {
                       ? null
                       : () => _resetTransform(_viewportSize!),
                   icon: const Icon(Icons.restart_alt, size: 18),
-                  label: Text(t('Reset', 'Reset')),
+                  label: Text(t('Reset', 'I-reset')),
                 ),
               ),
               const SizedBox(width: 6),

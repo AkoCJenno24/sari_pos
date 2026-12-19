@@ -91,7 +91,7 @@ class ProductAnalyticsRow {
 
   bool get isLowStock =>
       availableStock != null &&
-      ((lowStockThreshold != null && availableStock! <= lowStockThreshold!) ||
+      ((lowStockThreshold != null && availableStock! < lowStockThreshold!) ||
           availableStock! < 0);
 }
 

@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/design.dart';
@@ -10,7 +10,9 @@ import 'features/catalog/application/barcode_scanner.dart';
 import 'features/catalog/application/native_barcode_scanner.dart';
 import 'features/checkout/application/checkout.dart';
 import 'features/checkout/application/sale_store.dart';
+import 'features/cloud/application/billing_service.dart';
 import 'features/cloud/application/cloud_gateway.dart';
+import 'features/cloud/application/play_billing_service.dart';
 import 'features/security/application/native_biometric_authenticator.dart';
 import 'features/security/domain/owner_lock.dart';
 import 'infrastructure/database/open_native.dart'
@@ -23,10 +25,14 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    debugPrint('SariPOS FlutterError: ${details.exceptionAsString()}');
+    if (kDebugMode) {
+      debugPrint('SariPOS FlutterError: ${details.exceptionAsString()}');
+    }
   };
   PlatformDispatcher.instance.onError = (error, stack) {
-    debugPrint('SariPOS PlatformError: $error');
+    if (kDebugMode) {
+      debugPrint('SariPOS PlatformError: $error');
+    }
     return true;
   };
   CloudGateway cloudGateway = const UnavailableCloudGateway();
@@ -42,6 +48,7 @@ Future<void> main() async {
       // while failing closed on cloud actions instead of mocking accounts.
     }
   }
+  appBillingService = PlayBillingService();
   final savedDarkMode = await loadDarkModePreference();
   final savedFilipino = await loadFilipinoPreference();
   runApp(
@@ -94,6 +101,7 @@ class _SariPosState extends State<SariPos> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Sari POS',
+    restorationScopeId: 'sari_pos',
     debugShowCheckedModeBanner: false,
     theme: lightTheme,
     darkTheme: darkTheme,

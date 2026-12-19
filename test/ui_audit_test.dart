@@ -1,6 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:sari_pos/app/design.dart';
 import 'package:sari_pos/features/catalog/domain/product.dart';
 import 'package:sari_pos/features/checkout/domain/sale.dart';
@@ -39,6 +39,13 @@ void main() {
       expect(find.byKey(const ValueKey('nav-customers')), findsOneWidget);
       expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
       expect(find.byKey(const ValueKey('fab-new-sale')), findsOneWidget);
+      expect(find.byIcon(Icons.point_of_sale_rounded), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('dashboard-analytics-cue')),
+        findsOneWidget,
+      );
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Suki'), findsOneWidget);
 
       // Tap connectivity indicator cleanly without errors.
       await tester.tap(find.byKey(const ValueKey('connectivity-indicator')));
@@ -51,7 +58,8 @@ void main() {
       // 3. Global bottom bar navigation: Products -> Add Product (bottom nav hidden).
       await tester.tap(find.byKey(const ValueKey('nav-products')));
       await tester.pumpAndSettle();
-      expect(find.text('Products'), findsOneWidget);
+      expect(find.text('Products'), findsWidgets);
+      expect(find.byTooltip('Back'), findsOneWidget);
       expect(find.byKey(const ValueKey('fab-new-sale')), findsOneWidget);
       expect(find.byKey(const ValueKey('add-product-button')), findsOneWidget);
       expect(
@@ -82,7 +90,8 @@ void main() {
       // 5. Global bottom bar: Settings -> toggle Dark Mode and verify ThemeData.
       await tester.tap(find.byKey(const ValueKey('nav-settings')));
       await tester.pumpAndSettle();
-      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Settings'), findsWidgets);
+      expect(find.byTooltip('Back'), findsOneWidget);
       expect(find.byKey(const ValueKey('fab-new-sale')), findsOneWidget);
 
       await tester.scrollUntilVisible(
@@ -99,6 +108,9 @@ void main() {
       expect(scaffoldContext.colors.background, const Color(0xff0f172a));
       expect(scaffoldContext.colors.surface, const Color(0xff1e293b));
       expect(scaffoldContext.colors.primary, const Color(0xff10b981));
+      expect(scaffoldContext.colors.heroBg, const Color(0xff065f46));
+      expect(scaffoldContext.colors.onHero, const Color(0xfff8fafc));
+      expect(scaffoldContext.colors.textMuted, const Color(0xff94a3b8));
 
       // 6. Global bottom bar: Home returns to Dashboard cleanly in Dark Mode.
       await tester.tap(find.byKey(const ValueKey('nav-dashboard')));
@@ -180,15 +192,15 @@ void main() {
       throwsA(SaleCorrectionConflict.hasReturns),
     );
 
-    // Report productSales must exclude the voided sale (only 2 pcs / ₱50 from sale 2, not 4 pcs / ₱100).
+    // Report productSales must exclude the voided sale AND deduct the 1 returned item (1 pc / ₱25 net from sale 2).
     final report = await sales.buildReport(
       const ReportDateRange(startDate: '2026-12-16', endDate: '2026-12-16'),
       isPremium: true,
     );
     expect(report.productSales.length, 1);
     expect(report.productSales.first.productName, 'Sardines');
-    expect(report.productSales.first.piecesSold, 2);
-    expect(report.productSales.first.revenue, 5000);
+    expect(report.productSales.first.piecesSold, 1);
+    expect(report.productSales.first.revenue, 2500);
   });
 
   test(

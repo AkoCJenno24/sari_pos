@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
@@ -69,10 +69,7 @@ class _OfflineBarcodeDialogState extends State<_OfflineBarcodeDialog> {
             autofocus: true,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: t('Barcode', 'Barcode'),
-              border: const OutlineInputBorder(),
-            ),
+            decoration: InputDecoration(labelText: t('Barcode', 'Barcode')),
           ),
         ],
       ),

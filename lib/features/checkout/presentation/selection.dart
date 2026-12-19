@@ -1,4 +1,5 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -485,6 +486,7 @@ class _Tile extends StatelessWidget {
       ),
     );
     if (chosen == null) return;
+    HapticFeedback.lightImpact();
     if (chosen.isBase) {
       checkout.add(product.toSaleProduct());
     } else {
@@ -516,6 +518,7 @@ class _Tile extends StatelessWidget {
         child: InkWell(
           borderRadius: corners,
           onTap: () {
+            HapticFeedback.lightImpact();
             if (product.hasPackUnits) {
               _pickUnit(context);
             } else {
@@ -534,18 +537,20 @@ class _Tile extends StatelessWidget {
                         Icon(Icons.star, color: c.warning, size: 18)
                       else
                         const SizedBox(width: 18),
-                      Container(
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
                           color: q > 0 ? c.primary : c.badgeBg,
-                          borderRadius: corners,
+                          borderRadius: innerCorners,
                         ),
                         child: Text(
                           q > 0 ? '× $q' : '+',
                           style: context.strongStyle.copyWith(
+                            fontSize: 15,
                             color: q > 0 ? c.onPrimary : c.badgeFg,
                           ),
                         ),

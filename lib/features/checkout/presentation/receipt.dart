@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -40,25 +40,46 @@ class Receipt extends StatelessWidget {
             Expanded(
               child: ListView(
                 children: [
-                  const SizedBox(height: 24),
-                  if (saved != null)
+                  const SizedBox(height: 20),
+                  Center(
+                    child: Container(
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.check_circle_rounded,
+                        size: 52,
+                        color: highlightColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    t('Sale complete', 'Tapos na ang benta'),
+                    style: context.titleStyle,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (saved != null) ...[
+                    const SizedBox(height: 4),
                     Text(
                       '${t("Saved on device", "Naka-save sa device")} #${saved.sequence}',
                       textAlign: TextAlign.center,
+                      style: context.captionStyle,
                     ),
-                  Icon(Icons.check_circle, size: 56, color: c.primary),
-                  gap,
-                  Text(
-                    t('Sale complete', 'Tapos na ang benta'),
-                    style: context.strongStyle,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 20),
+                  ],
+                  const SizedBox(height: 18),
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       color: cardBg,
                       borderRadius: corners,
+                      border: Border.all(
+                        color: highlightColor.withValues(alpha: 0.22),
+                      ),
+                      boxShadow: context.cardShadow,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,30 +168,43 @@ class Receipt extends StatelessWidget {
                               color: highlightColor,
                             ),
                           ),
-                          const Divider(),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: _DashedDivider(
+                              color: highlightColor.withValues(alpha: 0.3),
+                            ),
+                          ),
                           for (final entry in [
                             (t.total, total),
                             (t.cash, received),
                           ])
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    entry.$1,
-                                    style: const TextStyle(fontSize: 16),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      entry.$1,
+                                      style: const TextStyle(fontSize: 15),
+                                    ),
                                   ),
-                                ),
-                                Flexible(
-                                  child: MoneyText(
-                                    pesos(entry.$2),
-                                    style: context.strongStyle,
+                                  Flexible(
+                                    child: MoneyText(
+                                      pesos(entry.$2),
+                                      style: context.strongStyle,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                         ],
                         if (!sale.isEmpty) ...[
-                          const Divider(),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: _DashedDivider(
+                              color: highlightColor.withValues(alpha: 0.3),
+                            ),
+                          ),
                           for (final line in sale.items.entries)
                             Text(
                               '${line.value} × ${line.key.name} · ${pesos(line.key.price * line.value)}',
@@ -217,4 +251,25 @@ class Receipt extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DashedDivider extends StatelessWidget {
+  const _DashedDivider({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const dashWidth = 6.0;
+      const dashSpace = 4.0;
+      final count = (constraints.maxWidth / (dashWidth + dashSpace)).floor();
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: List.generate(
+          count > 0 ? count : 1,
+          (_) => Container(width: dashWidth, height: 1, color: color),
+        ),
+      );
+    },
+  );
 }

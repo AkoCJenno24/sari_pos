@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -49,7 +49,7 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
 
   String _reasonLabel(Language t, StockAdjustmentReason reason) =>
       switch (reason) {
-        StockAdjustmentReason.expired => t('Expired', 'Expired'),
+        StockAdjustmentReason.expired => t('Expired', 'Paso / Expired'),
         StockAdjustmentReason.damaged => t('Damaged / Broken', 'Sira / Basag'),
         StockAdjustmentReason.missing => t('Missing', 'Nawawala'),
         StockAdjustmentReason.countCorrection => t(
@@ -195,7 +195,6 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
                             'Aktwal na bilang (piraso)',
                           )
                         : t('Pieces to remove', 'Bilang na aalisin'),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 gap,
@@ -205,15 +204,14 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 if (_error != null) ...[
                   gap,
                   Text(
                     _error!,
-                    style: const TextStyle(
-                      color: error,
+                    style: TextStyle(
+                      color: context.colors.danger,
                       fontWeight: FontWeight.bold,
                     ),
                   ),

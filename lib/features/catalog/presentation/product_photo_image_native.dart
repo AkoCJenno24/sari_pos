@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 Widget? buildLocalProductPhoto(String path, {required double size}) {
   final file = File(path);

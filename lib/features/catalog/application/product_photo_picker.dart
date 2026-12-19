@@ -35,3 +35,9 @@ class UnavailableProductPhotoPicker implements ProductPhotoPicker {
 
 ProductPhotoPicker createDefaultProductPhotoPicker() =>
     createPlatformProductPhotoPicker();
+
+Future<void> deleteLocalProductPhoto(String? imageKey) =>
+    deletePlatformLocalProductPhoto(imageKey);
+
+Future<void> clearAllLocalProductPhotos() =>
+    clearAllPlatformLocalProductPhotos();

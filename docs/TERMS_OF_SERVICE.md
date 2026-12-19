@@ -23,7 +23,7 @@ Sari POS provides offline-first point-of-sale, inventory tracking, customer *uta
 ## 4. Account Security & Deletion
 
 - Keep your login password and optional Owner Lock PIN confidential.
-- You may permanently delete your cloud account and backups at any time from **Settings → Delete Account**.
+- You may permanently delete your cloud account and backups at any time from **Settings → User Profile → Delete Account**.
 
 ## 5. Limitation of Liability
 
@@ -31,4 +31,4 @@ Sari POS is provided "as is" without warranty of any kind. To the maximum extent
 
 ## 6. Contact
 
-Questions about these terms? Contact **support@saripos.ph** *(replace with your real support email before publishing)*.
+Questions about these terms? Contact **support@saripos.ph**.

@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -8,6 +8,7 @@ import '../../catalog/application/store_workspace.dart';
 import '../../checkout/application/checkout.dart';
 import '../../checkout/domain/sale.dart';
 import '../../checkout/presentation/selection.dart';
+import '../../history/domain/phase3_extensions.dart';
 import '../domain/customer.dart';
 
 class CustomersPage extends StatefulWidget {
@@ -28,12 +29,85 @@ class CustomersPage extends StatefulWidget {
 
 class _CustomersPageState extends State<CustomersPage> {
   late Future<List<CustomerAccount>> _customersFuture = widget.workspace
-      .listCustomers();
+      .listCustomers(includeArchived: true);
 
   void _reload() {
     setState(() {
-      _customersFuture = widget.workspace.listCustomers();
+      _customersFuture = widget.workspace.listCustomers(includeArchived: true);
     });
+  }
+
+  Future<void> _showArchivedSheet(List<CustomerAccount> archived) async {
+    final t = Language.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                t('Archived Customers', 'Mga naka-archive na suki'),
+                style: context.strongStyle.copyWith(fontSize: 17),
+              ),
+              const SizedBox(height: 10),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: archived.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final c = archived[i];
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.colors.surface,
+                        borderRadius: corners,
+                        border: Border.all(color: context.colors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(c.nickname, style: context.strongStyle),
+                          ),
+                          FilledButton.tonal(
+                            key: ValueKey('restore-customer-${c.nickname}'),
+                            onPressed: () async {
+                              await widget.workspace.restoreCustomer(c.id);
+                              if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    t(
+                                      'Restored ${c.nickname}.',
+                                      'Naibalik si ${c.nickname}.',
+                                    ),
+                                  ),
+                                ),
+                              );
+                              _reload();
+                            },
+                            child: Text(t('Restore', 'Ibalik')),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -75,20 +149,59 @@ class _CustomersPageState extends State<CustomersPage> {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
-          final customers = snapshot.data ?? const [];
+          final allCustomers = snapshot.data ?? const [];
+          final customers = [
+            for (final c in allCustomers)
+              if (c.archivedAt == null) c,
+          ];
+          final archived = [
+            for (final c in allCustomers)
+              if (c.archivedAt != null) c,
+          ];
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (archived.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const ValueKey('show-archived-customers'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: () => _showArchivedSheet(archived),
+                    icon: const Icon(Icons.archive_outlined, size: 16),
+                    label: Text(
+                      t(
+                        'Archived (${archived.length})',
+                        'Naka-archive (${archived.length})',
+                      ),
+                    ),
+                  ),
+                ),
               Expanded(
                 child: customers.isEmpty
-                    ? Center(
-                        child: Text(
-                          t(
-                            'No customers yet. Add a suki using just a nickname.',
-                            'Wala pang suki. Magdagdag gamit ang palayaw lang.',
-                          ),
-                          textAlign: TextAlign.center,
+                    ? SariEmptyState(
+                        icon: Icons.people_outline_rounded,
+                        title: t(
+                          'No customers yet. Add a suki using just a nickname.',
+                          'Wala pang suki. Magdagdag gamit ang palayaw lang.',
                         ),
+                        subtitle: t(
+                          'Track utang balances and repayments offline.',
+                          'Subaybayan ang utang at bayad kahit offline.',
+                        ),
+                        actionLabel: t('Add Customer', 'Magdagdag ng suki'),
+                        onAction: () async {
+                          final added = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute<bool>(
+                              builder: (_) => AddCustomerPage(widget.workspace),
+                            ),
+                          );
+                          if (added == true && mounted) _reload();
+                        },
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.only(top: 4, bottom: 56),
@@ -271,105 +384,146 @@ class _AddCustomerPageState extends State<AddCustomerPage> {
     }
   }
 
+  bool get _hasUnsavedInput =>
+      _nickname.text.trim().isNotEmpty ||
+      _mobile.text.trim().isNotEmpty ||
+      _address.text.trim().isNotEmpty ||
+      _notes.text.trim().isNotEmpty ||
+      _limit.text.trim().isNotEmpty;
+
+  Future<void> _confirmExit() async {
+    if (_saving) return;
+    if (!_hasUnsavedInput) {
+      Navigator.pop(context);
+      return;
+    }
+    final t = Language.of(context);
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(t('Discard new customer?', 'Itapon ang bagong suki?')),
+        content: Text(
+          t(
+            'The customer details you entered have not been saved.',
+            'Hindi pa naka-save ang mga detalye ng suki na inilagay mo.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(t('Keep editing', 'Ituloy')),
+          ),
+          FilledButton(
+            style: dialogConfirmButtonStyle(dialog),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(t('Discard', 'Itapon')),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
-    return DemoPage(
-      title: t('Add Customer', 'Magdagdag ng suki'),
-      activeTab: AppTab.customers,
-      showBottomNav: false,
-      back: _saving ? null : () => Navigator.maybePop(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: ListView(
-              children: [
-                Text(
-                  t(
-                    'Only a nickname is required. All other details are optional.',
-                    'Palayaw lang ang kailangan. Opsyonal ang iba pang detalye.',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_error != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: context.colors.dangerSoft,
-                      borderRadius: corners,
+    return PopScope(
+      canPop: !_saving && !_hasUnsavedInput,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmExit();
+      },
+      child: DemoPage(
+        title: t('Add Customer', 'Magdagdag ng suki'),
+        activeTab: AppTab.customers,
+        showBottomNav: false,
+        back: _saving ? null : _confirmExit,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: ListView(
+                children: [
+                  Text(
+                    t(
+                      'Only a nickname is required. All other details are optional.',
+                      'Palayaw lang ang kailangan. Opsyonal ang iba pang detalye.',
                     ),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: context.colors.danger,
-                        fontWeight: FontWeight.bold,
+                  ),
+                  const SizedBox(height: 12),
+                  if (_error != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: context.colors.dangerSoft,
+                        borderRadius: corners,
+                      ),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: context.colors.danger,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    gap,
+                  ],
+                  TextField(
+                    key: const ValueKey('customer-nickname'),
+                    controller: _nickname,
+                    decoration: InputDecoration(
+                      labelText: t('Nickname', 'Palayaw'),
+                    ),
+                  ),
+                  gap,
+                  TextField(
+                    key: const ValueKey('customer-mobile'),
+                    controller: _mobile,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      labelText: t('Mobile (optional)', 'Numero (opsyonal)'),
+                    ),
+                  ),
+                  gap,
+                  TextField(
+                    key: const ValueKey('customer-address'),
+                    controller: _address,
+                    decoration: InputDecoration(
+                      labelText: t('Address (optional)', 'Tirahan (opsyonal)'),
+                    ),
+                  ),
+                  gap,
+                  TextField(
+                    key: const ValueKey('customer-limit'),
+                    controller: _limit,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: t(
+                        'Credit limit (₱, optional)',
+                        'Limit ng utang (₱, opsyonal)',
                       ),
                     ),
                   ),
                   gap,
-                ],
-                TextField(
-                  key: const ValueKey('customer-nickname'),
-                  controller: _nickname,
-                  decoration: InputDecoration(
-                    labelText: t('Nickname', 'Palayaw'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                gap,
-                TextField(
-                  key: const ValueKey('customer-mobile'),
-                  controller: _mobile,
-                  keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(
-                    labelText: t('Mobile (optional)', 'Numero (opsyonal)'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                gap,
-                TextField(
-                  key: const ValueKey('customer-address'),
-                  controller: _address,
-                  decoration: InputDecoration(
-                    labelText: t('Address (optional)', 'Tirahan (opsyonal)'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                gap,
-                TextField(
-                  key: const ValueKey('customer-limit'),
-                  controller: _limit,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: t(
-                      'Credit limit (₱, optional)',
-                      'Limit ng utang (₱, opsyonal)',
+                  TextField(
+                    key: const ValueKey('customer-notes'),
+                    controller: _notes,
+                    decoration: InputDecoration(
+                      labelText: t('Notes (optional)', 'Tala (opsyonal)'),
                     ),
-                    border: const OutlineInputBorder(),
                   ),
-                ),
-                gap,
-                TextField(
-                  key: const ValueKey('customer-notes'),
-                  controller: _notes,
-                  decoration: InputDecoration(
-                    labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          gap,
-          FilledButton(
-            key: const ValueKey('save-customer'),
-            onPressed: _saving ? null : _save,
-            child: Text(t('Save Customer', 'I-save ang suki')),
-          ),
-        ],
+            gap,
+            FilledButton(
+              key: const ValueKey('save-customer'),
+              onPressed: _saving ? null : _save,
+              child: Text(t('Save Customer', 'I-save ang suki')),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -400,6 +554,8 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
   late CustomerAccount _customer = widget.initialCustomer;
   late Future<List<DebtActivityRecord>> _activityFuture = widget.workspace
       .listCustomerActivity(widget.initialCustomer.id);
+  late Future<List<DigitalRefundRecord>> _refundsFuture = widget.workspace
+      .listDigitalRefunds(customerId: widget.initialCustomer.id);
 
   ManualDebtEntryType? _entryType;
   DebtCorrectionReason? _correctionReason;
@@ -415,13 +571,149 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
   }
 
   Future<void> _reload() async {
-    final all = await widget.workspace.listCustomers();
+    final all = await widget.workspace.listCustomers(includeArchived: true);
     final updated = all.where((c) => c.id == _customer.id).firstOrNull;
     if (!mounted) return;
     setState(() {
       if (updated != null) _customer = updated;
       _activityFuture = widget.workspace.listCustomerActivity(_customer.id);
+      _refundsFuture = widget.workspace.listDigitalRefunds(
+        customerId: _customer.id,
+      );
     });
+  }
+
+  Future<void> _deleteOrArchiveCustomer() async {
+    if (_saving) return;
+    final t = Language.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(
+          t('Delete or archive customer?', 'Burahin o i-archive ang suki?'),
+        ),
+        content: Text(
+          t(
+            'Unused customers are deleted permanently. Customers with transaction history are archived once their utang balance is zero.',
+            'Permanenteng buburahin ang suking walang transaksyon. Ia-archive naman ang may history kapag zero na ang utang.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(t('Cancel', 'Kanselahin')),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm-delete-or-archive-customer'),
+            style: dialogConfirmButtonStyle(dialog),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(t('Continue', 'Ituloy')),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await widget.workspace.deleteCustomer(_customer.id);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              'Deleted ${_customer.nickname}.',
+              'Nabura si ${_customer.nickname}.',
+            ),
+          ),
+        ),
+      );
+      Navigator.pop(context);
+    } on ArchiveConflict catch (e) {
+      if (e == ArchiveConflict.inUseCannotDelete) {
+        try {
+          await widget.workspace.archiveCustomer(_customer.id);
+          if (!mounted) return;
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                t(
+                  'Archived ${_customer.nickname}.',
+                  'Naka-archive na si ${_customer.nickname}.',
+                ),
+              ),
+            ),
+          );
+          Navigator.pop(context);
+        } on ArchiveConflict {
+          if (!mounted) return;
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                t(
+                  'Settle remaining utang balance before archiving.',
+                  'Bayaran muna ang natitirang utang bago mag-archive.',
+                ),
+              ),
+            ),
+          );
+        }
+      } else {
+        if (!mounted) return;
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              t(
+                'Settle remaining utang balance before deleting or archiving.',
+                'Bayaran muna ang natitirang utang bago burahin o i-archive.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _settleDigitalRefund(DigitalRefundRecord refund) async {
+    if (_saving) return;
+    final t = Language.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _saving = true);
+    try {
+      await widget.workspace.settleDigitalRefund(
+        DigitalRefundSettlementInput(
+          refundOperationId: refund.refundOperationId,
+        ),
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              'Marked ${pesos(refund.amountDue)} ${refund.method.toUpperCase()} refund settled.',
+              'Naitalang naibalik ang ${pesos(refund.amountDue)} ${refund.method.toUpperCase()} sukli.',
+            ),
+          ),
+        ),
+      );
+      await _reload();
+    } on RefundConflict {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              'This digital refund was already settled.',
+              'Naitala nang naibalik ang sukling ito.',
+            ),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   String _reasonLabel(Language t, DebtCorrectionReason reason) =>
@@ -534,7 +826,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: t('Amount received (₱)', 'Natanggap (₱)'),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                   if (preview != null) ...[
@@ -562,7 +853,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                           'Reference (optional)',
                           'Reference (opsyonal)',
                         ),
-                        border: const OutlineInputBorder(),
                       ),
                     ),
                     CheckboxListTile(
@@ -583,8 +873,8 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                     gap,
                     Text(
                       dialogError!,
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -709,15 +999,14 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 if (dialogError != null) ...[
                   gap,
                   Text(
                     dialogError!,
-                    style: const TextStyle(
-                      color: error,
+                    style: TextStyle(
+                      color: context.colors.danger,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -936,6 +1225,12 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       activeTab: AppTab.customers,
       showBottomNav: false,
       back: _saving ? null : () => Navigator.maybePop(context),
+      trailing: IconButton(
+        key: const ValueKey('delete-or-archive-customer'),
+        tooltip: t('Delete or archive', 'Burahin o i-archive'),
+        onPressed: _saving ? null : _deleteOrArchiveCustomer,
+        icon: Icon(Icons.delete_outline, color: context.colors.danger),
+      ),
       child: ListView(
         children: [
           Container(
@@ -980,6 +1275,63 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
             ),
           ),
           const SizedBox(height: 12),
+          FutureBuilder<List<DigitalRefundRecord>>(
+            future: _refundsFuture,
+            builder: (context, snapshot) {
+              final pending = (snapshot.data ?? const [])
+                  .where((r) => !r.settled)
+                  .toList();
+              if (pending.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: context.colors.warningSoft,
+                    borderRadius: corners,
+                    border: Border.all(
+                      color: context.colors.warning.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        t(
+                          'Pending digital overpayment refunds',
+                          'Mga kailangang ibalik na digital sukli',
+                        ),
+                        style: context.strongStyle,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final r in pending)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${r.method.toUpperCase()} · ${pesos(r.amountDue)} (${r.businessDate})',
+                                ),
+                              ),
+                              FilledButton.tonal(
+                                key: ValueKey(
+                                  'settle-refund-${r.refundOperationId}',
+                                ),
+                                onPressed: _saving
+                                    ? null
+                                    : () => _settleDigitalRefund(r),
+                                child: Text(t('Mark Settled', 'Nabayaran na')),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -1077,7 +1429,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: t('Amount (₱)', 'Halaga (₱)'),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                   gap,
@@ -1087,7 +1438,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                     decoration: InputDecoration(
                       isDense: true,
                       labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                 ],
@@ -1095,8 +1445,8 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                   gap,
                   Text(
                     _error!,
-                    style: const TextStyle(
-                      color: error,
+                    style: TextStyle(
+                      color: context.colors.danger,
                       fontWeight: FontWeight.bold,
                     ),
                   ),

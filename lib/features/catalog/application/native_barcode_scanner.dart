@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../app/design.dart';
@@ -59,7 +59,7 @@ class _CameraBarcodePageState extends State<_CameraBarcodePage> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: teal,
+        backgroundColor: context.colors.heroBg,
         foregroundColor: Colors.white,
         title: Text(t('Scan barcode', 'I-scan ang barcode')),
         actions: [
@@ -67,8 +67,12 @@ class _CameraBarcodePageState extends State<_CameraBarcodePage> {
             tooltip: t('Flashlight', 'Ilaw'),
             icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
             onPressed: () async {
-              await _controller.toggleTorch();
-              if (mounted) setState(() => _torchOn = !_torchOn);
+              try {
+                await _controller.toggleTorch();
+                if (mounted) setState(() => _torchOn = !_torchOn);
+              } catch (_) {
+                // Device may lack a camera flash or torch control.
+              }
             },
           ),
           TextButton(

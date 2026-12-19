@@ -15,6 +15,10 @@ SaleStore openStore() => LocalSales(
       final directory = await getApplicationSupportDirectory();
       return NativeDatabase.createInBackground(
         File(path.join(directory.path, 'sari_pos.sqlite')),
+        setup: (rawDb) {
+          rawDb.execute('PRAGMA journal_mode = WAL;');
+          rawDb.execute('PRAGMA busy_timeout = 5000;');
+        },
       );
     }),
     seedDemoData: false,

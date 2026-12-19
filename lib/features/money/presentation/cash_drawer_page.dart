@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -328,7 +328,6 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                               isDense: true,
                               labelText: t('Opening cash (₱)', 'Panukli (₱)'),
                               hintText: '0.00',
-                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ),
@@ -356,7 +355,6 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                                 'Closing count (₱)',
                                 'Huling bilang (₱)',
                               ),
-                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ),
@@ -439,14 +437,13 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                           decoration: InputDecoration(
                             isDense: true,
                             labelText: t('Product', 'Paninda'),
-                            border: const OutlineInputBorder(),
                           ),
                           items: [
                             for (final p in trackedProducts)
                               DropdownMenuItem(
                                 value: p.id,
                                 child: Text(
-                                  '${p.name} (${p.available ?? 0} pcs)',
+                                  '${p.name} (${p.available ?? 0} ${t('pcs', 'piraso')})',
                                 ),
                               ),
                           ],
@@ -461,7 +458,6 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                           decoration: InputDecoration(
                             isDense: true,
                             labelText: t('Pieces consumed', 'Pirasong kinuha'),
-                            border: const OutlineInputBorder(),
                           ),
                         ),
                       ],
@@ -475,7 +471,6 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                         decoration: InputDecoration(
                           isDense: true,
                           labelText: t('Amount (₱)', 'Halaga (₱)'),
-                          border: const OutlineInputBorder(),
                         ),
                       ),
                     gap,
@@ -485,15 +480,14 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
                       decoration: InputDecoration(
                         isDense: true,
                         labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                        border: const OutlineInputBorder(),
                       ),
                     ),
                     if (_ownerError != null) ...[
                       gap,
                       Text(
                         _ownerError!,
-                        style: const TextStyle(
-                          color: error,
+                        style: TextStyle(
+                          color: context.colors.danger,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

@@ -3950,4 +3950,243 @@ void main() {
       throwsA(ProductConflict.duplicateBarcode),
     );
   });
+
+  test('AUD-001 & AUD-007: returns deduct COGS/profit/analytics accurately and untracked returns skip stock_moves', () async {
+    final db = StoreDatabase(NativeDatabase.memory(), seedDemoData: false);
+    final now = DateTime.utc(2026, 12, 18, 2, 0); // 10:00 PHT
+    final store = LocalSales(db, clock: () => now);
+    addTearDown(store.close);
+
+    final tracked = await store.addProduct(
+      const NewProductInput(
+        name: 'Tracked Coffee',
+        price: 10000,
+        tracked: true,
+        openingStock: 5,
+        unitCost: 7000,
+      ),
+    );
+    final untracked = await store.addProduct(
+      const NewProductInput(
+        name: 'Untracked Candy',
+        price: 5000,
+        tracked: false,
+      ),
+    );
+
+    // 1. Sell 1 tracked item (₱100 rev, ₱70 cost -> ₱30 profit) and return resalable.
+    final s1Id = ids.v4();
+    await store.save(
+      s1Id,
+      Sale.empty().adjust(tracked.toSaleProduct()).exactAmount(),
+    );
+    final d1 = (await store.getSaleDetail(s1Id))!;
+    await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: s1Id,
+        lines: [
+          ReturnLineInput(
+            saleLineId: d1.lines.single.id,
+            quantity: 1,
+            reason: ReturnItemReason.customerChangedMind,
+            resalable: true,
+          ),
+        ],
+      ),
+    );
+    const today = ReportDateRange(
+      preset: ReportPreset.today,
+      startDate: '2026-12-18',
+      endDate: '2026-12-18',
+    );
+    final rep1 = await store.buildReport(today, isPremium: true);
+    final sum1 = await store.dailySummary();
+    final ana1 = await store.buildAnalytics(today, isPremium: true);
+    expect(rep1.salesTotal, 0);
+    expect(rep1.knownCogs, 0);
+    expect(rep1.knownGrossProfit, 0);
+    expect(rep1.productSales, isEmpty);
+    expect(sum1.salesTotal, 0);
+    expect(sum1.knownProfit, 0);
+    expect(ana1.salesTotal, 0);
+    expect(ana1.knownProfit, 0);
+    expect(ana1.productPerformance, isEmpty);
+
+    // 2. Sell 1 tracked item (₱100 rev, ₱70 cost) and return DAMAGED -> ₱0 sales, ₱70 COGS, -₱70 gross profit.
+    final s2Id = ids.v4();
+    await store.save(
+      s2Id,
+      Sale.empty().adjust(tracked.toSaleProduct()).exactAmount(),
+    );
+    final d2 = (await store.getSaleDetail(s2Id))!;
+    await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: s2Id,
+        lines: [
+          ReturnLineInput(
+            saleLineId: d2.lines.single.id,
+            quantity: 1,
+            reason: ReturnItemReason.damaged,
+            resalable: false,
+          ),
+        ],
+      ),
+    );
+    final rep2 = await store.buildReport(today, isPremium: true);
+    expect(rep2.salesTotal, 0);
+    expect(rep2.knownCogs, 7000);
+    expect(rep2.knownGrossProfit, -7000);
+
+    // 3. Sell 1 untracked item (₱50 unknown cost) and return resalable -> 0 stock_moves & 0 unknownCostSales.
+    final s3Id = ids.v4();
+    await store.save(
+      s3Id,
+      Sale.empty().adjust(untracked.toSaleProduct()).exactAmount(),
+    );
+    final d3 = (await store.getSaleDetail(s3Id))!;
+    await store.returnSale(
+      ReturnSaleInput(
+        saleOperationId: s3Id,
+        lines: [
+          ReturnLineInput(
+            saleLineId: d3.lines.single.id,
+            quantity: 1,
+            reason: ReturnItemReason.wrongItem,
+            resalable: true,
+          ),
+        ],
+      ),
+    );
+    final untrackedMoves = await db
+        .customSelect(
+          "SELECT COUNT(*) AS c FROM stock_moves WHERE product_id = '${untracked.id}'",
+        )
+        .getSingle();
+    expect(untrackedMoves.read<int>('c'), 0);
+    final rep3 = await store.buildReport(today, isPremium: true);
+    expect(rep3.unknownCostSales, 0);
+  });
+
+  test('AUD-006, AUD-008 & AUD-011: signOut wipes local tables, idle autoSync skips duplicate upload, restore blocks SQLi columns', () async {
+    final db = StoreDatabase(NativeDatabase.memory(), seedDemoData: false);
+    final now = DateTime.utc(2026, 12, 18, 2, 0); // 10:00 PHT
+    final store = LocalSales(db, clock: () => now);
+    addTearDown(store.close);
+
+    final gateway = SimulatedCloudGateway(online: true);
+    final binding = await store.registerOnlineAccount(
+      gateway: gateway,
+      email: 'audit@saripos.ph',
+      storeName: 'Audit Store',
+      password: 'Password123',
+    );
+    await store.completeStoreSetup(gateway: gateway);
+    await store.addProduct(
+      const NewProductInput(name: 'Sardines', price: 2500, tracked: false),
+    );
+
+    // AUD-008: First autoSync uploads; second idle autoSync on same PHT day returns null.
+    final firstSync = await store.autoSyncIfEligible(
+      gateway,
+      recordDailyPoint: true,
+    );
+    expect(firstSync, isNotNull);
+    final idleSync = await store.autoSyncIfEligible(
+      gateway,
+      recordDailyPoint: true,
+    );
+    expect(idleSync, isNull);
+
+    // AUD-011: Crafted snapshot with malicious column name rejected even with valid SHA-256.
+    final maliciousTables = <String, List<Map<String, Object?>>>{
+      'stores': [
+        {
+          'id) VALUES (1); DROP TABLE stores; --': 'x',
+          'singleton': 1,
+          'name': 'evil',
+        },
+      ],
+    };
+    final malicious = StoreSnapshot(
+      versionId: 'v-evil',
+      ownerId: binding.ownerId,
+      storeId: binding.storeId,
+      schemaVersion: db.schemaVersion,
+      throughSeq: 1,
+      createdAt: now.millisecondsSinceEpoch,
+      tables: maliciousTables,
+      manifestHash: StoreSnapshot.computeManifestHash(
+        schemaVersion: db.schemaVersion,
+        throughSeq: 1,
+        tables: maliciousTables,
+      ),
+    );
+    await expectLater(
+      () => store.restoreFromPayload(
+        malicious.toJsonString(),
+        expectedOwnerId: binding.ownerId,
+      ),
+      throwsA(BackupConflict.invalidSnapshotFormat),
+    );
+
+    // AUD-006: signOutAccount wipes all local business tables & app_settings while preserving stores singleton.
+    await store.signOutAccount(gateway: gateway);
+    expect(await store.getAccountBinding(), isNull);
+    expect(await store.listProducts(), isEmpty);
+    final settingsCount = await db
+        .customSelect('SELECT COUNT(*) AS c FROM app_settings')
+        .getSingle();
+    expect(settingsCount.read<int>('c'), 0);
+    final storesCount = await db
+        .customSelect('SELECT COUNT(*) AS c FROM stores')
+        .getSingle();
+    expect(storesCount.read<int>('c'), 1);
+  });
+
+  test('AUD-022 & AUD-023: custom categories/colors survive cloud restore and opening unitCost persists in latestPieceCost', () async {
+    final db1 = StoreDatabase(NativeDatabase.memory(), seedDemoData: false);
+    final now = DateTime.utc(2026, 12, 18, 2, 0);
+    final store1 = LocalSales(db1, clock: () => now);
+    addTearDown(store1.close);
+
+    final gateway = SimulatedCloudGateway(online: true);
+    await store1.registerOnlineAccount(
+      gateway: gateway,
+      email: 'cat@saripos.ph',
+      storeName: 'Cat Store',
+      password: 'Password123',
+    );
+    await store1.addProductCategory('Frozen Goods', colorKey: 'violet');
+    final prod = await store1.addProduct(
+      const NewProductInput(
+        name: 'Hotdog',
+        price: 1800,
+        tracked: true,
+        openingStock: 4,
+        unitCost: 1000,
+        category: 'Frozen Goods',
+      ),
+    );
+    // Opening unitCost must persist in latestPieceCost after reload.
+    final reloaded = (await store1.listProducts()).singleWhere(
+      (p) => p.id == prod.id,
+    );
+    expect(reloaded.latestPieceCost, 1000);
+
+    await store1.backupNow(gateway);
+
+    // Restore onto a fresh database and verify custom category + color survived.
+    final db2 = StoreDatabase(NativeDatabase.memory(), seedDemoData: false);
+    final store2 = LocalSales(db2, clock: () => now);
+    addTearDown(store2.close);
+    await store2.restoreFromCloud(
+      gateway: gateway,
+      email: 'cat@saripos.ph',
+      password: 'Password123',
+    );
+    final cats = await store2.listProductCategories();
+    final frozen = cats.where((c) => c.name == 'Frozen Goods').firstOrNull;
+    expect(frozen, isNotNull);
+    expect(frozen!.colorKey, 'violet');
+  });
 }

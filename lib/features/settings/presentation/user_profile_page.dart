@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../l10n/language.dart';
@@ -91,7 +91,6 @@ class _UserProfilePageState extends State<UserProfilePage> {
           onChanged: (v) => draftName = v,
           decoration: InputDecoration(
             labelText: t('Your Name', 'Iyong Pangalan'),
-            border: const OutlineInputBorder(),
           ),
         ),
         actions: [
@@ -268,27 +267,26 @@ class _UserProfilePageState extends State<UserProfilePage> {
       builder: (dialog) => StatefulBuilder(
         builder: (dialog, setDialogState) => AlertDialog(
           title: Text(t('Delete Account Permanently?', 'Burahin ang Account?')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                t(
-                  'This permanently deletes your Sari POS cloud account and all cloud backups. This cannot be undone. Type DELETE to confirm.',
-                  'Permanenteng buburahin nito ang iyong cloud account at lahat ng cloud backup. Hindi na ito maibabalik. I-type ang DELETE para kumpirmahin.',
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t(
+                    'This permanently deletes your Sari POS cloud account and all cloud backups. This cannot be undone. Type DELETE to confirm.',
+                    'Permanenteng buburahin nito ang iyong cloud account at lahat ng cloud backup. Hindi na ito maibabalik. I-type ang DELETE para kumpirmahin.',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('delete-account-confirm-input'),
-                autofocus: true,
-                onChanged: (v) => setDialogState(() => typed = v.trim()),
-                decoration: const InputDecoration(
-                  hintText: 'DELETE',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('delete-account-confirm-input'),
+                  autofocus: true,
+                  onChanged: (v) => setDialogState(() => typed = v.trim()),
+                  decoration: const InputDecoration(hintText: 'DELETE'),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -297,8 +295,13 @@ class _UserProfilePageState extends State<UserProfilePage> {
             ),
             FilledButton(
               key: const ValueKey('confirm-delete-account-button'),
-              style: FilledButton.styleFrom(
-                backgroundColor: context.colors.danger,
+              style: dialogConfirmButtonStyle(dialog).copyWith(
+                backgroundColor: WidgetStatePropertyAll(context.colors.danger),
+                foregroundColor: WidgetStatePropertyAll(
+                  Theme.of(dialog).brightness == Brightness.dark
+                      ? const Color(0xFF450A0A)
+                      : Colors.white,
+                ),
               ),
               onPressed: typed.toUpperCase() == 'DELETE'
                   ? () => Navigator.pop(dialog, true)

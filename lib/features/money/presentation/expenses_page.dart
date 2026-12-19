@@ -1,9 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
 import '../../../l10n/language.dart';
 import '../../catalog/application/store_workspace.dart';
+import '../../history/domain/phase3_extensions.dart';
 import '../domain/cash_and_expenses.dart';
 
 class ExpensesPage extends StatefulWidget {
@@ -89,6 +90,161 @@ class _ExpensesPageState extends State<ExpensesPage> {
     }
   }
 
+  String _correctionReasonLabel(Language t, ExpenseCorrectionReason reason) =>
+      switch (reason) {
+        ExpenseCorrectionReason.wrongAmount => t(
+          'Wrong amount',
+          'Maling halaga',
+        ),
+        ExpenseCorrectionReason.wrongCategory => t(
+          'Wrong category',
+          'Maling kategorya',
+        ),
+        ExpenseCorrectionReason.wrongMethod => t(
+          'Wrong payment method',
+          'Maling paraan ng bayad',
+        ),
+        ExpenseCorrectionReason.duplicateEntry => t(
+          'Duplicate entry',
+          'Dobleng entry',
+        ),
+      };
+
+  Future<void> _showCorrectExpenseDialog(ExpenseRecord item) async {
+    if (_saving) return;
+    final t = Language.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    ExpenseCorrectionReason? reason;
+    var notes = '';
+    String? dialogErr;
+    var submitting = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(
+            t(
+              'Correct Expense #${item.sequence}',
+              'Itama ang Gastos #${item.sequence}',
+            ),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  t(
+                    'Reverses ${pesos(item.amount)} (${item.category}) while keeping the original entry in history.',
+                    'Ibabalik ang ${pesos(item.amount)} (${item.category}) habang nakatago pa rin ang orihinal sa history.',
+                  ),
+                ),
+                gap,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final r in ExpenseCorrectionReason.values)
+                      ChoiceChip(
+                        key: ValueKey('expense-corr-reason-${r.code}'),
+                        label: Text(_correctionReasonLabel(t, r)),
+                        selected: reason == r,
+                        onSelected: (_) => setDialogState(() {
+                          reason = r;
+                          dialogErr = null;
+                        }),
+                      ),
+                  ],
+                ),
+                gap,
+                TextFormField(
+                  onChanged: (v) => notes = v,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: t('Notes (optional)', 'Tala (opsyonal)'),
+                  ),
+                ),
+                if (dialogErr != null) ...[
+                  gap,
+                  Text(
+                    dialogErr!,
+                    style: TextStyle(color: context.colors.danger),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dialog, false),
+              child: Text(t('Cancel', 'Kanselahin')),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-correct-expense'),
+              style: dialogConfirmButtonStyle(dialog),
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      if (reason == null) {
+                        setDialogState(() {
+                          dialogErr = t(
+                            'Select a correction reason.',
+                            'Pumili ng dahilan ng pagtatama.',
+                          );
+                        });
+                        return;
+                      }
+                      setDialogState(() => submitting = true);
+                      try {
+                        await widget.workspace.correctExpense(
+                          ExpenseCorrectionInput(
+                            expenseOperationId: item.operationId,
+                            reason: reason,
+                            notes: notes.trim().isEmpty ? null : notes.trim(),
+                          ),
+                        );
+                        if (dialog.mounted) Navigator.pop(dialog, true);
+                      } on StateError {
+                        setDialogState(() {
+                          submitting = false;
+                          dialogErr = t(
+                            'This expense was already corrected.',
+                            'Naitama na ang gastos na ito.',
+                          );
+                        });
+                      } catch (_) {
+                        setDialogState(() {
+                          submitting = false;
+                          dialogErr = t(
+                            'Could not correct expense. Retry.',
+                            'Hindi naitama ang gastos. Subukang muli.',
+                          );
+                        });
+                      }
+                    },
+              child: Text(t('Reverse Expense', 'Ibalik ang gastos')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && mounted) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            t(
+              'Expense #${item.sequence} reversed.',
+              'Naibalik ang gastos #${item.sequence}.',
+            ),
+          ),
+        ),
+      );
+      setState(() {
+        _historyFuture = widget.workspace.listExpenses();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
@@ -132,7 +288,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: t('Amount (₱)', 'Halaga (₱)'),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 gap,
@@ -183,7 +338,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 if (_error != null) ...[
@@ -212,12 +366,19 @@ class _ExpensesPageState extends State<ExpensesPage> {
             future: _historyFuture,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: SariLoadingView(),
+                );
               }
               final items = snapshot.data ?? const [];
               if (items.isEmpty) {
-                return Text(
-                  t('No expenses recorded yet.', 'Wala pang naitalang gastos.'),
+                return SariEmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  title: t(
+                    'No expenses recorded yet.',
+                    'Wala pang naitalang gastos.',
+                  ),
                 );
               }
               return Column(
@@ -258,6 +419,18 @@ class _ExpensesPageState extends State<ExpensesPage> {
                               pesos(item.amount),
                               style: context.strongStyle.copyWith(
                                 color: context.colors.danger,
+                              ),
+                            ),
+                            IconButton(
+                              key: ValueKey(
+                                'correct-expense-${item.operationId}',
+                              ),
+                              tooltip: t('Correct expense', 'Itama ang gastos'),
+                              onPressed: () => _showCorrectExpenseDialog(item),
+                              icon: Icon(
+                                Icons.undo_rounded,
+                                size: 20,
+                                color: context.colors.textSecondary,
                               ),
                             ),
                           ],

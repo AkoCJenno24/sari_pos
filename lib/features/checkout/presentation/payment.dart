@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -90,6 +90,7 @@ Future<void> _handleShortage(
         ),
         FilledButton(
           key: const ValueKey('shortage-sell-anyway'),
+          style: dialogConfirmButtonStyle(dialog),
           onPressed: () => Navigator.pop(dialog, _ShortageChoice.sellAnyway),
           child: Text(t('Sell Anyway', 'Ibenta pa rin')),
         ),
@@ -106,6 +107,7 @@ Future<void> _handleShortage(
         item.productId: TextEditingController(text: '${item.requested}'),
     };
     String? err;
+    var saving = false;
     try {
       final updated = await showDialog<bool>(
         context: context,
@@ -130,7 +132,6 @@ Future<void> _handleShortage(
                       decoration: InputDecoration(
                         isDense: true,
                         labelText: t('Actual count (pcs)', 'Aktwal na bilang'),
-                        border: const OutlineInputBorder(),
                       ),
                     ),
                     gap,
@@ -138,8 +139,8 @@ Future<void> _handleShortage(
                   if (err != null)
                     Text(
                       err!,
-                      style: const TextStyle(
-                        color: error,
+                      style: TextStyle(
+                        color: context.colors.danger,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -153,34 +154,44 @@ Future<void> _handleShortage(
               ),
               FilledButton(
                 key: const ValueKey('confirm-update-stock'),
-                onPressed: () async {
-                  final inputs = <StockAdjustmentInput>[];
-                  for (final item in shortages) {
-                    final parsed = validateCountCorrectionInput(
-                      productId: item.productId,
-                      newCountText: controllers[item.productId]!.text,
-                      currentAvailable: item.available,
-                    );
-                    if (parsed.error ==
-                        StockAdjustmentValidationError.zeroChange) {
-                      continue;
-                    }
-                    if (parsed.error != null) {
-                      setDialogState(() {
-                        err = t(
-                          'Enter a valid whole number (0 or more).',
-                          'Maglagay ng buong numero (0 pataas).',
-                        );
-                      });
-                      return;
-                    }
-                    inputs.add(parsed.value!);
-                  }
-                  for (final input in inputs) {
-                    await workspace.recordStockAdjustment(input);
-                  }
-                  if (dialog.mounted) Navigator.pop(dialog, true);
-                },
+                style: dialogConfirmButtonStyle(context),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final inputs = <StockAdjustmentInput>[];
+                        for (final item in shortages) {
+                          final parsed = validateCountCorrectionInput(
+                            productId: item.productId,
+                            newCountText: controllers[item.productId]!.text,
+                            currentAvailable: item.available,
+                          );
+                          if (parsed.error ==
+                              StockAdjustmentValidationError.zeroChange) {
+                            continue;
+                          }
+                          if (parsed.error != null) {
+                            setDialogState(() {
+                              err = t(
+                                'Enter a valid whole number (0 or more).',
+                                'Maglagay ng buong numero (0 pataas).',
+                              );
+                            });
+                            return;
+                          }
+                          inputs.add(parsed.value!);
+                        }
+                        setDialogState(() => saving = true);
+                        try {
+                          for (final input in inputs) {
+                            await workspace.recordStockAdjustment(input);
+                          }
+                          if (dialog.mounted) Navigator.pop(dialog, true);
+                        } finally {
+                          if (dialog.mounted) {
+                            setDialogState(() => saving = false);
+                          }
+                        }
+                      },
                 child: Text(t('Save Stock', 'I-save ang stock')),
               ),
             ],
@@ -770,7 +781,6 @@ class Payment extends StatelessWidget {
                       'Amount paid via $methodLabel (₱)',
                       'Halagang bayad sa $methodLabel (₱)',
                     ),
-                    border: const OutlineInputBorder(),
                   ),
                 ),
                 gap,
@@ -804,7 +814,6 @@ class Payment extends StatelessWidget {
                     'Reference number (optional)',
                     'Reference number (opsyonal)',
                   ),
-                  border: const OutlineInputBorder(),
                 ),
               ),
               CheckboxListTile(

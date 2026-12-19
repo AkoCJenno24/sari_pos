@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sari_pos/app/design.dart';
 import 'package:sari_pos/core/sync_activity.dart';
@@ -2485,7 +2485,9 @@ void main() {
       addTearDown(tester.view.reset);
 
       final workspace = FakeWorkspace();
-      await tester.pumpWidget(SariPos(store: workspace));
+      await tester.pumpWidget(
+        SariPos(store: workspace, cloudGateway: SimulatedCloudGateway()),
+      );
       await tester.pumpAndSettle();
 
       await openSettingsItem(tester, 'shortcut-backup');
@@ -2547,7 +2549,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('auth-footer')), findsOneWidget);
-      expect(find.text('Develop by JhenX with '), findsOneWidget);
+      expect(find.text('Developed by JhenX with '), findsOneWidget);
       expect(find.byIcon(Icons.favorite), findsOneWidget);
       expect(find.text('v1.0.0'), findsOneWidget);
 
@@ -3210,6 +3212,32 @@ void main() {
         findsNothing,
       );
 
+      // 2b. On Login mode, blurring an empty or short password shows NO client-side validation error.
+      await tester.tap(find.byKey(const ValueKey('auth-password')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('auth-email')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('auth-password')))
+            .decoration
+            ?.errorText,
+        isNull,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        '123',
+      );
+      await tester.tap(find.byKey(const ValueKey('auth-email')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('auth-password')))
+            .decoration
+            ?.errorText,
+        isNull,
+      );
+
       // 3. Wrong login credentials -> inline error directly under Password textbox (not top banner).
       await tester.enterText(
         find.byKey(const ValueKey('auth-email')),
@@ -3230,7 +3258,22 @@ void main() {
         'Invalid email or password. Please try again.',
       );
 
-      // 4. Switch to Register -> strength indicator appears & updates Weak -> Fair -> Good -> Strong.
+      // Editing password on Login clears the server credential error immediately.
+      await tester.enterText(
+        find.byKey(const ValueKey('auth-password')),
+        '123',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('auth-password')))
+            .decoration
+            ?.errorText,
+        isNull,
+      );
+
+      // 4. Switch to Register -> strength indicator appears & updates Weak -> Fair -> Good -> Strong,
+      // and on-blur password verification remains active on Register.
       await tester.tap(find.byKey(const ValueKey('auth-toggle-mode')));
       await tester.pumpAndSettle();
       expect(
@@ -3244,6 +3287,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Weak'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('auth-confirm-password')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('auth-password')))
+            .decoration
+            ?.errorText,
+        'Use at least 8 characters with a letter and a number.',
+      );
 
       await tester.enterText(
         find.byKey(const ValueKey('auth-password')),

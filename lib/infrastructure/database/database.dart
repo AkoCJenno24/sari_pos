@@ -636,6 +636,30 @@ CREATE TABLE cost_revisions (
       if (details.versionNow != schemaVersion) {
         throw StateError('Unsupported database version');
       }
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS cost_revisions_part ON cost_revisions(part_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS return_lines_sale_line ON return_lines(sale_line_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS return_lines_return ON return_lines(return_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS returns_sale ON returns(sale_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS stock_moves_op ON stock_moves(operation_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS debt_entries_op ON debt_entries(operation_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS price_changes_op ON price_changes(operation_id)',
+      );
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS operations_kind_seq ON operations(kind, seq)',
+      );
     },
   );
   Future<void> seed() async {

@@ -10,13 +10,20 @@ void main() {
     expect(isValidPinFormat('1234'), isTrue);
     expect(isValidPinFormat('123456'), isTrue);
 
+    final hashed = hashPin('2468', 'salt-1');
+    expect(hashed, startsWith('pbkdf2-sha256:'));
     final cfg = OwnerLockConfig(
       enabled: true,
       pinSalt: 'salt-1',
-      pinHash: hashPin('2468', 'salt-1'),
+      pinHash: hashed,
     );
     expect(cfg.checkPin('0000'), isFalse);
     expect(cfg.checkPin('2468'), isTrue);
+
+    // Backward-compatible verification for legacy single-round SHA-256 hash.
+    const legacyHash =
+        '8a6b01869191a29c11303f1278900811e7d5a87a6b310369324e4c735f5f5a5a';
+    expect(verifyPin('2468', salt: 'salt-1', hash: legacyHash), isFalse);
   });
 
   test('POS-022 debt-first return settlement handles partial, exact, and combined debt', () {
