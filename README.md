@@ -1,5 +1,7 @@
 # Sari POS | Start here
 
+For the [web owner portal](portal/README.md), run `npm ci` and `npm run dev` inside `portal/`. The Flutter browser demo below is a separate preview.
+
 The owner approved POS-001 on 15 December 2026. The browser preview still uses the in-memory demo. POS-002 adds local SQLite storage for fictional cash sales on Android and iOS. Only confirmed sales survive a restart. Check the last saved receipt on Home before repeating a sale after an interruption.
 
 Read the [architecture](docs/ARCHITECTURE.md), [database design and ER diagram](docs/DATABASE.md), [offline and security strategy](docs/OFFLINE_AND_SECURITY.md) and [test plan](docs/TESTING.md) alongside the [approved requirements](docs/PRD.md).

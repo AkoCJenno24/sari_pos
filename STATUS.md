@@ -5,6 +5,30 @@ Next | Generate `android/upload-keystore.jks` + `android/key.properties`, host `
 POS-001 owner acceptance | Approved 15 December 2026.
 POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December 2026 (verified on physical itel S688LN, Android 15, live Supabase `sari-pos` release APK).
 
+## 2026-12-19 | Web Inventory page (POS-031 preview)
+
+- Added the authenticated Inventory route, linked stock summary filters, multi-item receiving with pack conversion and supplier cost review, tracking setup, losses, count corrections and movement history. Products and Dashboard share the session ledger. Known losses affect operating profit. Cash purchases affect simulated drawer movement. The sample dashboard treats expenses as cash.
+- Portal lint and production build passed. All 18 portal tests passed with simulated authentication, including 320–1440 px layouts, inventory filters, receiving, cancellation, history, pricing, payment effects and exact centavo allocation. Flutter analysis found no issues and all 170 Flutter tests passed.
+- Inventory resets on refresh or sign-out. No Flutter or Supabase changes. Owner acceptance remains pending. Next, review receiving and adjustments with fictional data before connecting any store records.
+
+## 2026-12-19 | Web Products page (POS-031 preview)
+
+- Enabled authenticated navigation between Dashboard and Products. Added 24 active and two archived sample products, card and table views, search, sorting, pagination, favorites, image previews, product editing, archive, restore and guarded deletion. The dashboard shares stock alerts with this in-memory catalog. Reload and sign-out reset changes.
+- Portal production build and lint passed. All 13 portal tests passed with simulated authentication, including five viewport widths from 320 to 1440 px, form validation, image handling, catalog lifecycle, navigation, alert updates and reset. Flutter analysis found no issues and all 170 tests passed.
+- Owner review is pending. The catalog does not sync or persist. Existing costs and stock counts are read-only. Next, review the catalog UX and define inventory operations before connecting store data.
+
+## 2026-12-19 | Owner dashboard preview (POS-031)
+
+- Replaced the signed-in welcome screen with a responsive shadcn/ui dashboard. The authenticated store name comes from the existing owner lookup. Sales, payment mix, operating profit, expenses, utang, recent transactions and stock use labeled fictional data. No phone backups, Flutter code or database schemas changed.
+- Portal build and lint passed. All eight portal tests passed, covering calculations, Manila dates, missing costs, store retry, login, session restoration, sign-out, filters, chart hover, sidebar and mobile drawer. Chrome checked widths of 320, 375, 768, 1024 and 1440 px. Flutter analysis found no issues and all 170 Flutter tests passed.
+- Owner review and live account verification remain pending. Other sidebar destinations are disabled. Before showing real figures, establish an owner-scoped reporting source and reconcile the same period with mobile.
+
+## 2026-12-19 | Web owner portal login (POS-031 first increment)
+
+- Added a separate [React and Vite portal](portal/README.md) with shadcn/ui, existing owner email/password sign-in, session restoration, owner-scoped store lookup, mobile setup guidance and browser-local sign-out. Flutter and Supabase schemas are unchanged.
+- Portal lint and production build passed. Six Chrome tests passed with simulated Supabase responses, including keyboard and validation behavior, four viewport widths (320, 375, 768 and 1440 px), error messages, duplicate submission prevention, reload and local sign-out. Flutter analysis found no issues and all 170 tests passed.
+- Next, verify a fictional owner against live Supabase and confirm phone session continuity after browser logout. Owner acceptance remains pending. Reporting, multi-device sync and deployment remain outside this increment.
+
 ## 2026-12-18 | Track D — Google Play Billing Prep (`in_app_purchase` + `verify-play-purchase` Edge Function) (`AUD-035`)
 
 - Added `in_app_purchase: ^3.2.0` to [pubspec.yaml](pubspec.yaml) and built injectable `BillingService`, `UnavailableBillingService`, `SimulatedBillingService` ([billing_service.dart](lib/features/cloud/application/billing_service.dart), canonical product ID `sari_pos_premium_monthly`), and production `PlayBillingService` ([play_billing_service.dart](lib/features/cloud/application/play_billing_service.dart), wired in [main.dart](lib/main.dart)).
