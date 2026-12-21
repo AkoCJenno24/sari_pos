@@ -1,4 +1,12 @@
-import { useState, lazy, Suspense, useSyncExternalStore } from "react";
+import {
+  useState,
+  useEffect,
+  lazy,
+  Suspense,
+  useSyncExternalStore,
+} from "react";
+import { defaults } from "./settings/preferences";
+const SettingsPage = lazy(() => import("./settings/SettingsPage"));
 import {
   Store,
   LayoutDashboard,
@@ -6,12 +14,15 @@ import {
   Boxes,
   Users,
   ReceiptText,
+  History,
   ChartNoAxesCombined,
   FileText,
   Settings,
   LogOut,
   ChevronDown,
   FlaskConical,
+  X,
+  UserRound,
 } from "lucide-react";
 import {
   SidebarProvider,
@@ -41,6 +52,13 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { createLedger, withCatalog } from "./inventory/ledger";
+import { seedAccounts } from "./customers/accounts";
+import { seedExpenses } from "./expenses/records";
+const Expenses = lazy(() => import("./expenses/Expenses"));
+const Sales = lazy(() => import("./sales/Sales"));
+const Reports = lazy(() => import("./reports/Reports"));
+const Analytics = lazy(() => import("./analytics/Analytics"));
+const Customers = lazy(() => import("./customers/Customers"));
 const Inventory = lazy(() => import("./inventory/Inventory"));
 import type { Period } from "./dashboard/data";
 import Dashboard from "./dashboard/Dashboard";
@@ -51,6 +69,12 @@ function subscribe(update: () => void) {
   return () => window.removeEventListener("popstate", update);
 }
 function route() {
+  if (location.pathname.replace(/\/$/, "") === "/settings") return "Settings";
+  if (location.pathname.replace(/\/$/, "") === "/analytics") return "Analytics";
+  if (location.pathname.replace(/\/$/, "") === "/reports") return "Reports";
+  if (location.pathname.replace(/\/$/, "") === "/sales") return "Sales";
+  if (location.pathname.replace(/\/$/, "") === "/expenses") return "Expenses";
+  if (location.pathname.replace(/\/$/, "") === "/customers") return "Customers";
   if (location.pathname.replace(/\/$/, "") === "/inventory") return "Inventory";
   return location.pathname.replace(/\/$/, "") === "/products"
     ? "Products"
@@ -81,14 +105,17 @@ const groups = [
   [
     "Insights",
     [
+      ["Sales", History],
       ["Reports", FileText],
       ["Analytics", ChartNoAxesCombined],
     ],
   ],
 ] as const;
 
+const navStyle =
+  "h-11 gap-3 data-active:bg-emerald-100 data-active:text-emerald-900 dark:data-active:bg-emerald-950 dark:data-active:text-emerald-200";
 function Navigation({ page }: { page: string }) {
-  const { setOpenMobile } = useSidebar();
+  const { setOpenMobile, isMobile } = useSidebar();
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-16 justify-center border-b">
@@ -99,27 +126,35 @@ function Navigation({ page }: { page: string }) {
           <span className="whitespace-nowrap group-data-[collapsible=icon]:hidden">
             Sari POS
           </span>
+          {isMobile && (
+            <button
+              aria-label="Close navigation"
+              className="ml-auto grid size-11 place-items-center rounded-lg hover:bg-muted"
+              onClick={() => setOpenMobile(false)}
+            >
+              <X className="size-5" />
+            </button>
+          )}
         </div>
       </SidebarHeader>
-      <SidebarContent className="gap-1 pt-2">
+      <SidebarContent
+        role="navigation"
+        aria-label="Portal pages"
+        className="gap-1 pt-2 group-data-[collapsible=icon]:overflow-y-auto"
+      >
         {groups.map(([title, items]) => (
           <SidebarGroup key={title}>
             <SidebarGroupLabel>{title}</SidebarGroupLabel>
             <SidebarMenu>
               {items.map(([name, Icon]) => {
-                const enabled =
-                  name === "Dashboard" ||
-                  name === "Products" ||
-                  name === "Inventory";
                 const active = name === page;
                 return (
                   <SidebarMenuItem key={name}>
                     <SidebarMenuButton
-                      tooltip={enabled ? name : undefined}
-                      disabled={!enabled}
+                      tooltip={name}
                       aria-current={active ? "page" : undefined}
                       isActive={active}
-                      className="h-10 gap-3 data-active:bg-emerald-100/70 data-active:text-emerald-800"
+                      className={navStyle}
                       onClick={() => {
                         setOpenMobile(false);
                         navigate(name);
@@ -136,7 +171,16 @@ function Navigation({ page }: { page: string }) {
         ))}
       </SidebarContent>
       <SidebarFooter className="border-t">
-        <SidebarMenuButton disabled className="h-10">
+        <SidebarMenuButton
+          tooltip="Settings"
+          isActive={page === "Settings"}
+          aria-current={page === "Settings" ? "page" : undefined}
+          className={navStyle}
+          onClick={() => {
+            setOpenMobile(false);
+            navigate("Settings");
+          }}
+        >
           <Settings />
           <span>Settings</span>
         </SidebarMenuButton>
@@ -145,39 +189,82 @@ function Navigation({ page }: { page: string }) {
   );
 }
 
+function PageLoading({ page }: { page: string }) {
+  return (
+    <div role="status" className="grid gap-4">
+      <span className="text-sm text-muted-foreground">Loading {page}…</span>
+      <Skeleton className="h-11 w-48" />
+      <Skeleton className="h-56" />
+    </div>
+  );
+}
 type Props = {
+  email?: string;
   store: string | undefined;
   signOut: () => void;
   leaving: boolean;
   logoutFailed: boolean;
 };
 export default function Portal({
+  email,
   store,
   signOut,
   leaving,
   logoutFailed,
 }: Props) {
+  const [preferences, update] = useState(defaults);
+  const displayName = preferences.name || store;
+  useEffect(() => {
+    if (!preferences.dark) return;
+    const root = document.documentElement;
+    root.classList.add("dark");
+    return () => root.classList.remove("dark");
+  }, [preferences.dark]);
   const [period, setPeriod] = useState<Period>(7);
   const [now] = useState(() => new Date());
+  const [accounts, setAccounts] = useState(() => seedAccounts(now));
+  const [expenses, setExpenses] = useState(() => seedExpenses(now));
   const [ledger, setLedger] = useState(() => createLedger(now.getTime()));
   const page = useSyncExternalStore(subscribe, route);
+  useEffect(() => {
+    const original = document.title;
+    document.title = page + " · Sari POS";
+    return () => {
+      document.title = original;
+    };
+  }, [page]);
+  const snapshot = Math.max(
+    now.getTime(),
+    ...expenses.map((e) => e.correction?.at ?? e.at),
+    ledger.moves[0]?.at ?? 0,
+    ...accounts.map((a) => a.history[0]?.at ?? 0),
+  );
   return (
     <TooltipProvider>
-      <SidebarProvider>
+      <SidebarProvider className="md:max-lg:[--sidebar-width:13rem]!">
+        <a
+          href="#page-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-background focus:p-3"
+        >
+          Skip to content
+        </a>
         <Navigation page={page} />
-        <Toaster theme="light" position="bottom-center" />
+        <Toaster
+          theme={preferences.dark ? "dark" : "light"}
+          position="bottom-center"
+        />
         <SidebarInset className="min-w-0 bg-muted/30">
           <header className="sticky top-0 z-10 flex h-16 items-center gap-2 border-b bg-background px-3 sm:gap-4 sm:px-6">
-            <SidebarTrigger className="size-9 shrink-0" />
+            <SidebarTrigger className="size-11 shrink-0" />
             <Separator
               orientation="vertical"
               className="self-center! data-vertical:h-5"
             />
             <span
-              title={store}
+              title={displayName}
               className="min-w-0 truncate text-sm font-medium"
             >
-              {store ?? "Owner portal"}
+              {displayName ?? "Owner portal"}
             </span>
             <Badge
               variant="outline"
@@ -189,17 +276,21 @@ export default function Portal({
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label="Owner menu"
-                className="flex shrink-0 items-center gap-2 rounded-full outline-offset-4"
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full outline-offset-4"
               >
-                <Avatar>
+                <Avatar aria-hidden="true">
                   <AvatarFallback className="bg-emerald-100 text-sm font-semibold text-emerald-800">
-                    {store?.[0]?.toUpperCase() ?? "O"}
+                    <UserRound className="size-4" />
                   </AvatarFallback>
                 </Avatar>
                 <span className="hidden text-sm sm:block">Owner</span>
                 <ChevronDown className="hidden size-4 sm:block" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onClick={() => navigate("Settings")}>
+                  <Settings />
+                  Settings
+                </DropdownMenuItem>
                 <DropdownMenuItem disabled={leaving} onClick={signOut}>
                   <LogOut />
                   Sign out
@@ -207,7 +298,14 @@ export default function Portal({
               </DropdownMenuContent>
             </DropdownMenu>
           </header>
-          <div className="mx-auto flex w-full max-w-[1560px] flex-col gap-5 p-4 tabular-nums sm:p-6 xl:gap-6 xl:p-8">
+          <div
+            id="page-content"
+            tabIndex={-1}
+            className="mx-auto flex w-full max-w-[1560px] flex-col gap-5 p-4 tabular-nums sm:p-6 xl:gap-6 xl:p-8"
+          >
+            <span role="status" className="sr-only">
+              {page} page
+            </span>
             {logoutFailed && (
               <p role="alert">Couldn’t sign out. Please try again.</p>
             )}
@@ -222,8 +320,19 @@ export default function Portal({
                 </div>
                 <Skeleton className="h-80" />
               </div>
+            ) : page === "Settings" ? (
+              <Suspense fallback={<PageLoading page={page} />}>
+                <SettingsPage
+                  store={store}
+                  email={email}
+                  preferences={preferences}
+                  update={update}
+                  signOut={signOut}
+                  leaving={leaving}
+                />
+              </Suspense>
             ) : page === "Products" ? (
-              <Suspense fallback={<Skeleton className="h-72" />}>
+              <Suspense fallback={<PageLoading page={page} />}>
                 <Products
                   items={ledger.items}
                   setItems={(change) => {
@@ -240,13 +349,49 @@ export default function Portal({
                   }}
                 />
               </Suspense>
+            ) : page === "Analytics" ? (
+              <Suspense fallback={<PageLoading page={page} />}>
+                <Analytics
+                  snapshot={snapshot}
+                  accounts={accounts}
+                  expenses={expenses}
+                  ledger={ledger}
+                  period={period}
+                  setPeriod={setPeriod}
+                />
+              </Suspense>
+            ) : page === "Reports" ? (
+              <Suspense fallback={<PageLoading page={page} />}>
+                <Reports
+                  snapshot={snapshot}
+                  accounts={accounts}
+                  expenses={expenses}
+                  ledger={ledger}
+                  period={period}
+                />
+              </Suspense>
+            ) : page === "Sales" ? (
+              <Suspense fallback={<PageLoading page={page} />}>
+                <Sales snapshot={snapshot} period={period} />
+              </Suspense>
+            ) : page === "Expenses" ? (
+              <Suspense fallback={<PageLoading page={page} />}>
+                <Expenses records={expenses} commit={setExpenses} />
+              </Suspense>
+            ) : page === "Customers" ? (
+              <Suspense fallback={<PageLoading page={page} />}>
+                <Customers accounts={accounts} commit={setAccounts} />
+              </Suspense>
             ) : page === "Inventory" ? (
-              <Suspense fallback={<Skeleton className="h-72" />}>
+              <Suspense fallback={<PageLoading page={page} />}>
                 <Inventory ledger={ledger} commit={setLedger} />
               </Suspense>
             ) : (
               <Dashboard
-                now={now}
+                expenses={expenses}
+                accounts={accounts}
+                snapshot={snapshot}
+                viewSales={() => navigate("Sales")}
                 ledger={ledger}
                 period={period}
                 setPeriod={setPeriod}

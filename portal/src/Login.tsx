@@ -134,6 +134,7 @@ export function Login() {
               <InputGroupAddon align="inline-end">
                 <InputGroupButton
                   size="icon-sm"
+                  className="size-10"
                   aria-label={visible ? "Hide password" : "Show password"}
                   onClick={() => show(!visible)}
                 >
@@ -150,7 +151,7 @@ export function Login() {
               <AlertDescription>{failure}</AlertDescription>
             </Alert>
           )}
-          <Button type="submit" disabled={pending} className="mt-1 h-11 w-full">
+          <Button type="submit" disabled={pending} className="mt-1 h-11 w-full bg-emerald-700 text-white hover:bg-emerald-800">
             {pending ? (
               <>
                 <Spinner />

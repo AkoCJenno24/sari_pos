@@ -78,17 +78,17 @@ export function Metrics({ data }: { data: Overview }) {
     ["Outstanding utang", Users, data.outstanding, null],
   ] as const;
   return (
-    <div className="grid gap-3 min-[370px]:grid-cols-2 lg:gap-5 xl:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 lg:gap-5 xl:grid-cols-4">
       {cards.map(([name, Icon, value, delta]) => (
-        <Card key={name} className="gap-2 p-4 xl:p-5">
-          <div className="flex items-center justify-between gap-1 text-sm font-medium text-muted-foreground max-sm:min-h-10 max-sm:items-start">
+        <Card key={name} className="min-w-0 gap-2 p-3 sm:p-5">
+          <div className="flex min-h-10 items-center justify-between gap-1 text-xs font-medium text-muted-foreground sm:text-sm">
             <h2>{name}</h2>
             <Icon className="size-4 shrink-0" />
           </div>
-          <p className="text-xl font-semibold tracking-tight sm:text-2xl 2xl:text-[1.7rem]">
+          <p className="text-lg font-semibold tracking-tight wrap-anywhere sm:text-2xl">
             {pesos(value)}
           </p>
-          <div className="mt-auto text-xs text-muted-foreground">
+          <div className="mt-auto text-xs wrap-anywhere text-muted-foreground">
             {name === "Total sales" && (
               <p className="mb-1">
                 Cash movement {pesos(current.drawerMovement)}
@@ -126,13 +126,25 @@ export function Metrics({ data }: { data: Overview }) {
   );
 }
 
-export function Details({ data }: { data: Overview }) {
+export function Details({
+  data,
+  viewSales,
+}: {
+  data: Overview;
+  viewSales: () => void;
+}) {
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1.85fr)_minmax(320px,1fr)] xl:gap-6">
       <Card className="min-w-0 gap-3 sm:[--card-spacing:1.25rem]">
         <CardHeader>
-          <CardTitle>
+          <CardTitle className="flex flex-wrap items-center justify-between gap-2">
             <h2>Recent transactions</h2>
+            <button
+              onClick={viewSales}
+              className="min-h-10 text-sm font-medium text-emerald-700 hover:underline"
+            >
+              View sales →
+            </button>
           </CardTitle>
         </CardHeader>
         <CardContent>

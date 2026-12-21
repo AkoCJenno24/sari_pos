@@ -267,7 +267,7 @@ export default function Products({
           </p>
         </div>
         <Button
-          className="col-start-2 row-start-1 h-10 px-4"
+          className="col-start-2 row-start-1 h-11 bg-emerald-700 px-4 text-white hover:bg-emerald-800"
           onClick={() => setModal({ action: "add" })}
         >
           <Plus />
@@ -446,25 +446,27 @@ export default function Products({
                 key={p.id}
                 className="group relative gap-0 py-0 transition-shadow hover:shadow-md focus-within:ring-2"
               >
-                <button
-                  className="flex h-full min-w-0 flex-col text-left"
-                  aria-label={"View " + p.name}
-                  onClick={() => setModal({ action: "details", p })}
-                >
+                <div className="flex h-full min-w-0 flex-col text-left">
                   <div className="aspect-square w-full overflow-hidden">
                     <Artwork {...p} />
                   </div>
                   <div className="flex w-full flex-1 flex-col items-start gap-1.5 p-3 sm:p-4">
                     <CategoryTag category={p.category} />
                     <h2 className="mb-auto line-clamp-2 font-medium wrap-anywhere sm:text-base">
-                      {p.name}
+                      <button
+                        className="text-left after:absolute after:inset-0"
+                        onClick={() => setModal({ action: "details", p })}
+                      >
+                        <span className="sr-only">View </span>
+                        {p.name}
+                      </button>
                     </h2>
                     <span className="w-full text-lg font-semibold tracking-tight wrap-anywhere">
                       {pesos(p.price)}
                     </span>
                     <Stock p={p} />
                   </div>
-                </button>
+                </div>
                 <div className="absolute top-1.5 left-1.5 sm:top-2 sm:left-2">
                   {favorite(p)}
                 </div>

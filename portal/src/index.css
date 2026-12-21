@@ -83,7 +83,7 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.51 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -107,6 +107,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -140,7 +141,48 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Keep standalone status text legible on dark cards. Tinted badges retain their own contrast. */
+.dark :is(.text-emerald-700, .text-emerald-800):not([class*="bg-emerald-"]) {
+  color: var(--color-emerald-300);
+}
+.dark :is(.text-amber-700, .text-amber-800):not([class*="bg-amber-"]) {
+  color: var(--color-amber-300);
+}
+.dark :is(.text-red-600, .text-red-700):not([class*="bg-red-"]) {
+  color: var(--color-red-300);
+}
+
+/* Leave room for all nine destinations above Settings on short screens. */
+@media (max-height: 680px) {
+  [data-sidebar="content"] {
+    gap: 0;
+    padding-top: 0;
+  }
+  [data-sidebar="group"] {
+    padding-block: 0.25rem;
+  }
+  [data-sidebar="group-label"] {
+    display: none;
+  }
+}
+
 @layer base {
+  :is(button, a, select, input, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-emerald-600);
+    outline-offset: 2px;
+  }
+  html {
+    scroll-padding-block: 5rem 1rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
   * {
     @apply border-border outline-ring/50;
   }

@@ -5,6 +5,49 @@ Next | Generate `android/upload-keystore.jks` + `android/key.properties`, host `
 POS-001 owner acceptance | Approved 15 December 2026.
 POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December 2026 (verified on physical itel S688LN, Android 15, live Supabase `sari-pos` release APK).
 
+## 2026-12-21 | Web portal Phase 2 design review (POS-031)
+
+- Reviewed all ten screens. Updated compact phone navigation, tablet sidebar width, dashboard cards, dark selections, contrast and primary actions. Added a skip link, page titles, chart groups, accessible product names, clearer loading and empty states, and links between fields and validation messages.
+- Portal lint and production build passed. All 38 portal tests passed using simulated authentication, including automated axe and overflow checks at 320, 768 and 1440 px. Checked light and dark signed-in screens, light login, compact navigation and an invalid payment. Verified all 59 images in the [offline review gallery](portal/test-results/portal-review.html). See [regeneration instructions](portal/README.md#verify). Flutter analysis reported 38 existing deprecation notices. All 170 Flutter tests passed.
+- No backend integration or business rule changes. Owner acceptance remains pending. Next, review the gallery and check keyboard, screen reader and touch use on physical devices before deciding whether to start Phase 3.
+
+## 2026-12-21 | Web Settings (POS-031 preview)
+
+- Added Settings from the sidebar and owner menu. Store name and light or dark theme changes last for this tab until refresh or sign-out. English and Filipino apply only to the receipt preview. Owner account uses the masked session email, registered store and existing browser sign-out.
+- Subscription comparison, manual backup success and retry, PIN and biometric controls are simulations. No account writes, uploads, billing, device protection or backend changes.
+- Portal lint, production build and all 34 portal tests passed with simulated authentication. Checked 320–1440 px layouts and reran both Settings tests after refining narrow phone spacing. All 170 Flutter tests passed. Flutter analysis reported 38 existing deprecation notices.
+- All ten planned Phase 1 screens are built. Owner acceptance remains pending. Next, review [Settings](portal/README.md#settings) and start Phase 2 with a cross-page phone and desktop design review, including contrast in both themes.
+
+## 2026-12-21 | Web Analytics (POS-031 preview)
+
+- Added Analytics with daily sales and operating profit comparisons, transaction counts, average sales, hourly activity in Manila time, product rankings by units or revenue and payment shares. Dashboard shares the selected period. Reports and Analytics share product totals. Missing costs trigger a warning and suppress profit percentage comparisons.
+- Portal lint, production build and all 32 portal tests passed with simulated authentication. Checked 320–1440 px layouts, chart controls, empty data and reconciliation with Dashboard and Reports. All 170 Flutter tests passed. Flutter analysis reported 38 existing deprecation notices.
+- Sample receipt costs are available only at sale level. No product profit ranking, real data integration or backend changes. Owner acceptance pending. Review the [analytics walkthrough](portal/README.md#analytics) and continue Phase 1 with Settings.
+
+## 2026-12-21 | Web Reports (POS-031 preview)
+
+- Added eight reports with Manila presets and custom dates. Dashboard and Reports share the session data. Inventory and utang show current balances. The free preview covers the current and previous calendar months. PDF and CSV previews retain date limits and warnings about unknown costs.
+- Portal lint, production build and all 30 portal tests passed with simulated sign-in. Verified dashboard reconciliation, year boundaries, two full calendar months and layouts from 320 to 1440 px. Reran all three report tests after adding desktop sales bars. All 170 Flutter tests passed. Flutter analysis reported 38 existing deprecation notices.
+- Fictional data only. Export previews do not create or share files. No backend changes. Owner acceptance pending. Review the [reports walkthrough](portal/README.md#reports) and continue Phase 1 with Analytics.
+
+## 2026-12-21 | Web Sales and transaction history (POS-031 preview)
+
+- Added Sales under Insights and a dashboard link carrying the selected period. Search sample receipts by number or item and filter by method and status. Receipt details show original quantities, prices, partial and full refunds, and void reasons. Filtered net sales exclude refunded and voided amounts.
+- Portal lint and production build passed. All 27 portal tests passed with simulated authentication, including 320–1440 px layouts, receipt arithmetic and dashboard reconciliation. All three sales tests passed again after fixing mobile refund amount wrapping. All 170 Flutter tests passed. Flutter analysis reported 38 existing deprecation notices.
+- Read-only fictional receipts use fixed sample item prices. No stock, payment or backend changes. Owner acceptance pending. Review the [sales walkthrough](portal/README.md#sales) and continue Phase 1 with Reports.
+
+## 2026-12-21 | Web Expenses (POS-031 preview)
+
+- Added Expenses with period totals, category breakdown, searchable history, Cash, GCash and Maya entries and corrections requiring a reason. Corrected entries remain visible. Dashboard operating profit reflects all active expenses and only cash expenses reduce drawer movement.
+- Portal lint and production build passed. All 24 portal tests passed with simulated authentication, including 320–1440 px layouts, the ₱30 cash and ₱40 GCash example, corrections and dashboard navigation. All 170 Flutter tests passed. Flutter analysis reported 38 existing deprecation notices.
+- Fictional data resets on refresh or sign-out. No backend changes. Owner acceptance pending. Review the [expense walkthrough](portal/README.md#expenses) before continuing Phase 1 with Sales History.
+
+## 2026-12-21 | Web Customers and Utang (POS-031 preview)
+
+- Added a searchable directory, balance filters, nickname creation and editing, account history and simulated Cash, GCash and Maya collections. Dashboard balances and cash movement reflect collections without increasing sales or profit.
+- Portal lint and production build passed. All 21 portal tests passed with simulated authentication. Checked widths from 320 to 1440 px and reviewed screenshots at both ends. Flutter analysis reported 38 deprecation notices in unchanged files. Flutter passed 167 tests before a localhost socket error prevented product_test.dart from loading. Its three tests passed separately on retry.
+- Sample accounts use opening balances. Changes reset on refresh or sign-out. No backend changes or real transfers. Owner acceptance pending. Review the [collection walkthrough](portal/README.md#customers) and continue Phase 1 with Expenses.
+
 ## 2026-12-19 | Web Inventory page (POS-031 preview)
 
 - Added the authenticated Inventory route, linked stock summary filters, multi-item receiving with pack conversion and supplier cost review, tracking setup, losses, count corrections and movement history. Products and Dashboard share the session ledger. Known losses affect operating profit. Cash purchases affect simulated drawer movement. The sample dashboard treats expenses as cash.

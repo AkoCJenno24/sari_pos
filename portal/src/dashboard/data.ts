@@ -13,8 +13,10 @@ export type Day = {
   date: string;
   sales: Sale[];
   expenses: number;
+  cashExpenses?: number;
   losses: number;
   cashPurchases?: number;
+  cashCollections?: number;
   unknownLoss?: boolean;
 };
 export type StoreData = {
@@ -49,7 +51,8 @@ export function sampleData(
 ): StoreData {
   const today = Date.parse(businessDate(now));
   const minuteNow = Math.floor((now.getTime() + 8 * 3600000 - today) / 60000);
-  const days = Array.from({ length: 60 }, (_, i) => {
+  // Two full calendar months can span 62 days.
+  const days = Array.from({ length: 62 }, (_, i) => {
     const count = [24, 18, 23, 14, 19, 13, 16, 17, 14, 19, 12, 15, 14, 11][
       i % 14
     ];
@@ -85,7 +88,7 @@ export function sampleData(
   };
 }
 
-function totals(days: Day[]) {
+export function totals(days: Day[]) {
   const mix = { Cash: 0, GCash: 0, Maya: 0, Utang: 0 };
   let sales = 0,
     profit = 0,
@@ -104,8 +107,9 @@ function totals(days: Day[]) {
     }
   }
   const drawerMovement =
-    mix.Cash -
-    expenses -
+    mix.Cash +
+    days.reduce((sum, d) => sum + (d.cashCollections ?? 0), 0) -
+    days.reduce((sum, d) => sum + (d.cashExpenses ?? d.expenses), 0) -
     days.reduce((total, d) => total + (d.cashPurchases ?? 0), 0);
   return {
     drawerMovement,

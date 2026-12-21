@@ -13,6 +13,7 @@ import {
   Search,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
+import { NoMatches } from "@/components/NoMatches";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -192,7 +193,7 @@ export default function Inventory({
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            className="h-10"
+            className="h-11"
             disabled={!tracked.length}
             onClick={() => open({ kind: "adjust" })}
           >
@@ -200,7 +201,7 @@ export default function Inventory({
             Adjust stock
           </Button>
           <Button
-            className="h-10"
+            className="h-11 bg-emerald-700 text-white hover:bg-emerald-800"
             disabled={!tracked.length}
             onClick={() => open({ kind: "receive" })}
           >
@@ -316,11 +317,8 @@ export default function Inventory({
             </div>
           </div>
           {matches.length === 0 ? (
-            <Card className="items-center p-8">
-              <p>No matching products.</p>
-              <Button variant="outline" onClick={() => filter("")}>
-                Clear filters
-              </Button>
+            <Card className="py-0">
+              <NoMatches items="products" reset={() => filter("")} />
             </Card>
           ) : (
             <>

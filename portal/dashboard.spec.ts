@@ -94,7 +94,7 @@ test("dashboard navigation, filters, chart and store recovery", async ({
   await expect(
     page.getByRole("heading", { name: "Sales overview" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Customers" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Customers" })).toBeEnabled();
   const toggle = page.getByRole("button", {
     name: "Toggle Sidebar",
     exact: true,

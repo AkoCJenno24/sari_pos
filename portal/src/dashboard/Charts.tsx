@@ -59,6 +59,7 @@ export default function Charts({ data }: { data: Overview }) {
             config={trend}
             className="aspect-auto h-[245px] w-full sm:h-[280px]"
             aria-label="Sales compared with previous period"
+            role="group"
           >
             <AreaChart
               data={points}

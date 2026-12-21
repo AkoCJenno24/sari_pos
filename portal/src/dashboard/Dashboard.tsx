@@ -1,8 +1,7 @@
 import { useMemo, lazy, Suspense } from "react";
 import { CalendarDays } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { applyMovements, type Ledger } from "../inventory/ledger";
-import { dashboardStock } from "../products/catalog";
+import { sessionData, type SessionData } from "./session";
 import {
   Select,
   SelectTrigger,
@@ -10,7 +9,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { overview, sampleData, dateLabel, type Period } from "./data";
+import { overview, dateLabel, type Period } from "./data";
 import { Metrics, Details } from "./Panels";
 
 const Charts = lazy(() => import("./Charts"));
@@ -21,24 +20,22 @@ const ranges = [
   { value: 30, label: "Last 30 days" },
 ] as const;
 export default function Dashboard({
-  now,
+  expenses,
+  accounts,
+  snapshot,
+  viewSales,
   ledger,
   period,
   setPeriod,
-}: {
-  now: Date;
-  ledger: Ledger;
+}: SessionData & {
+  viewSales: () => void;
   period: Period;
   setPeriod: (period: Period) => void;
 }) {
   const data = useMemo(() => {
-    const sample = sampleData(
-      new Date(Math.max(now.getTime(), ledger.moves[0]?.at ?? 0)),
-      dashboardStock(ledger.items),
-    );
-    applyMovements(sample.days, ledger.moves);
+    const sample = sessionData({ snapshot, ledger, accounts, expenses });
     return overview(sample, period);
-  }, [now, ledger, period]);
+  }, [snapshot, ledger, period, accounts, expenses]);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -78,7 +75,7 @@ export default function Dashboard({
       <Suspense fallback={<Skeleton className="h-88" />}>
         <Charts data={data} />
       </Suspense>
-      <Details data={data} />
+      <Details data={data} viewSales={viewSales} />
     </>
   );
 }

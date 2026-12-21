@@ -16,7 +16,7 @@ const Login = lazy(() =>
 );
 
 const Portal = lazy(() => import("./Portal"));
-function Welcome({ ownerId }: { ownerId: string }) {
+function Welcome({ ownerId, email }: { ownerId: string; email?: string }) {
   const [store, setStore] = useState<string | null>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
@@ -53,6 +53,7 @@ function Welcome({ ownerId }: { ownerId: string }) {
         }
       >
         <Portal
+          email={email}
           store={store}
           signOut={signOut}
           leaving={leaving}
@@ -99,16 +100,19 @@ function Welcome({ ownerId }: { ownerId: string }) {
 }
 
 export default function App() {
-  const [owner, setOwner] = useState<string | null>();
+  const [owner, setOwner] = useState<{ id: string; email?: string } | null>();
   useEffect(() => {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setOwner(session?.user.id ?? null);
+      setOwner(
+        session ? { id: session.user.id, email: session.user.email } : null,
+      );
     });
     return () => subscription.unsubscribe();
   }, []);
-  if (owner) return <Welcome key={owner} ownerId={owner} />;
+  if (owner)
+    return <Welcome key={owner.id} ownerId={owner.id} email={owner.email} />;
   return (
     <main className="flex min-h-svh items-center justify-center bg-muted/40 px-4 py-8">
       <div className="flex w-full max-w-sm flex-col gap-6">
