@@ -6,6 +6,7 @@ import '../../../l10n/language.dart';
 import '../application/store_workspace.dart';
 import '../domain/product.dart';
 import '../domain/stock_adjustment.dart';
+import 'product_icons.dart';
 
 class StockAdjustmentPage extends StatefulWidget {
   const StockAdjustmentPage(this.workspace, this.initialProduct, {super.key});
@@ -135,151 +136,340 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
     }
   }
 
+  bool get _hasUnsavedInput =>
+      _quantity.text.trim().isNotEmpty || _notes.text.trim().isNotEmpty;
+
+  Future<void> _confirmExit() async {
+    if (_saving) return;
+    if (!_hasUnsavedInput) {
+      Navigator.pop(context, _changed);
+      return;
+    }
+    final t = Language.of(context);
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(t('Discard adjustment?', 'Itapon ang pagbabago?')),
+        content: Text(
+          t(
+            'Your stock adjustment has not been saved.',
+            'Hindi pa naka-save ang pagbabago sa stock.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(t('Keep editing', 'Ituloy')),
+          ),
+          FilledButton(
+            style: dialogConfirmButtonStyle(dialog),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(t('Discard', 'Itapon')),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.pop(context, _changed);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
+    final c = context.colors;
     final isCount = _reason == StockAdjustmentReason.countCorrection;
-    return DemoPage(
-      title: t('Adjust Stock', 'Ayusin ang stock'),
-      activeTab: AppTab.products,
-      showBottomNav: false,
-      back: _saving ? null : () => Navigator.pop(context, _changed),
-      child: ListView(
-        children: [
-          Text(
-            '${_product.name} · ${t("On hand", "Stock")}: ${_product.available ?? 0} ${t("pcs", "piraso")}',
-            style: context.strongStyle,
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: context.colors.surface,
-              borderRadius: corners,
-              border: Border.all(color: context.colors.border),
+    final available = _product.available ?? 0;
+    final isOutOrNegative = _product.isOutOfStock;
+    final isLowOnly = _product.isLowStockOnly;
+    final pillBg = isOutOrNegative
+        ? c.dangerSoft
+        : (isLowOnly ? c.warningSoft : c.elevatedSurface);
+    final pillFg = isOutOrNegative
+        ? c.danger
+        : (isLowOnly ? c.warning : c.textPrimary);
+
+    final previewValidation = _reason == null
+        ? null
+        : (isCount
+              ? validateCountCorrectionInput(
+                  productId: _product.id,
+                  newCountText: _quantity.text,
+                  currentAvailable: available,
+                  notes: _notes.text,
+                )
+              : validateLossAdjustmentInput(
+                  productId: _product.id,
+                  reason: _reason,
+                  quantityText: _quantity.text,
+                  currentAvailable: available,
+                  notes: _notes.text,
+                ));
+    final previewInput = previewValidation?.value;
+
+    return PopScope(
+      canPop: !_saving && !_hasUnsavedInput,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmExit();
+      },
+      child: DemoPage(
+        title: t('Adjust Stock', 'Ayusin ang stock'),
+        activeTab: AppTab.products,
+        showBottomNav: false,
+        back: _saving ? null : _confirmExit,
+        child: ListView(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: corners,
+                border: Border.all(color: c.border),
+              ),
+              child: Row(
+                children: [
+                  ProductAvatar(
+                    imageKey: _product.imageKey,
+                    radius: 18,
+                    iconSize: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _product.name,
+                          style: context.strongStyle.copyWith(fontSize: 15),
+                        ),
+                        Text(
+                          _product.hasMissingCost
+                              ? t('Missing cost', 'Walang puhunan')
+                              : (_product.movingAverageCost != null
+                                    ? '${t("Avg cost", "Puhunan")}: ${pesos(_product.movingAverageCost!)}/${t("pc", "piraso")}'
+                                    : t(
+                                        'On hand: $available pcs',
+                                        'Stock: $available piraso',
+                                      )),
+                          style: TextStyle(
+                            color: _product.hasMissingCost
+                                ? c.warning
+                                : c.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: _product.hasMissingCost
+                                ? FontWeight.w700
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: pillBg,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '$available ${t("pcs", "piraso")}',
+                      style: TextStyle(
+                        color: pillFg,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  t('Reason (required)', 'Dahilan (kailangan)'),
-                  style: context.strongStyle,
-                ),
-                gap,
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: corners,
+                border: Border.all(color: c.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    t('Reason (required)', 'Dahilan (kailangan)'),
+                    style: context.strongStyle,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final reason in StockAdjustmentReason.values)
+                        ChoiceChip(
+                          key: ValueKey('adj-reason-${reason.code}'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(_reasonLabel(t, reason)),
+                          selected: _reason == reason,
+                          onSelected: (_) => setState(() {
+                            _reason = reason;
+                            _error = null;
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    key: const ValueKey('adj-qty'),
+                    controller: _quantity,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() => _error = null),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: isCount
+                          ? t(
+                              'Actual counted pieces',
+                              'Aktwal na bilang (piraso)',
+                            )
+                          : t('Pieces to remove', 'Bilang na aalisin'),
+                    ),
+                  ),
+                  if (previewInput != null) ...[
+                    const SizedBox(height: 6),
+                    Builder(
+                      builder: (context) {
+                        final resulting = available + previewInput.piecesDelta;
+                        final deltaStr = previewInput.piecesDelta > 0
+                            ? '+${previewInput.piecesDelta}'
+                            : '${previewInput.piecesDelta}';
+                        final estLoss =
+                            previewInput.reason.isLoss &&
+                                _product.movingAverageCost != null
+                            ? (-previewInput.piecesDelta) *
+                                  _product.movingAverageCost!
+                            : null;
+                        return Container(
+                          key: const ValueKey('adj-preview'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: previewInput.reason.isLoss
+                                ? c.dangerSoft
+                                : c.primarySoft,
+                            borderRadius: innerCorners,
+                          ),
+                          child: Text(
+                            estLoss != null
+                                ? t(
+                                    'Change: $deltaStr pcs · New stock: $resulting pcs · Est. loss ~${pesos(estLoss)}',
+                                    'Pagbabago: $deltaStr piraso · Bagong stock: $resulting · Lugi ~${pesos(estLoss)}',
+                                  )
+                                : t(
+                                    'Change: $deltaStr pcs · New stock: $resulting pcs',
+                                    'Pagbabago: $deltaStr piraso · Bagong stock: $resulting piraso',
+                                  ),
+                            style: TextStyle(
+                              color: previewInput.reason.isLoss
+                                  ? c.danger
+                                  : c.primaryStrong,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  TextField(
+                    key: const ValueKey('adj-notes'),
+                    controller: _notes,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: t('Notes (optional)', 'Tala (opsyonal)'),
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _error!,
+                      style: TextStyle(
+                        color: c.danger,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    key: const ValueKey('save-adjustment'),
+                    onPressed: _saving ? null : _save,
+                    child: Text(t('Save Adjustment', 'I-save ang pagbabago')),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(t('Adjustment history', 'Kasaysayan ng stock'), style: strong),
+            gap,
+            FutureBuilder<List<StockAdjustmentRecord>>(
+              future: _historyFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final history = snapshot.data ?? const [];
+                if (history.isEmpty) {
+                  return Text(
+                    t(
+                      'No stock adjustments yet.',
+                      'Wala pang pagbabago sa stock.',
+                    ),
+                    style: TextStyle(color: c.textSecondary),
+                  );
+                }
+                return Column(
                   children: [
-                    for (final reason in StockAdjustmentReason.values)
-                      ChoiceChip(
-                        key: ValueKey('adj-reason-${reason.code}'),
-                        label: Text(_reasonLabel(t, reason)),
-                        selected: _reason == reason,
-                        onSelected: (_) => setState(() {
-                          _reason = reason;
-                          _error = null;
-                        }),
+                    for (final record in history)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: record.reason.isLoss
+                                ? c.dangerSoft
+                                : c.primarySoft,
+                            borderRadius: corners,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '#${record.sequence} · ${_reasonLabel(t, record.reason)} (${record.piecesDelta > 0 ? '+${record.piecesDelta}' : '${record.piecesDelta}'} ${t("pcs", "piraso")})',
+                                style: context.strongStyle,
+                              ),
+                              if (record.lossAmount > 0)
+                                Text(
+                                  '${t("Inventory loss", "Lugi sa stock")}: ${pesos(record.lossAmount)}',
+                                  style: TextStyle(
+                                    color: c.danger,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              if (record.notes != null) Text(record.notes!),
+                            ],
+                          ),
+                        ),
                       ),
                   ],
-                ),
-                gap,
-                TextField(
-                  key: const ValueKey('adj-qty'),
-                  controller: _quantity,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: isCount
-                        ? t(
-                            'Actual counted pieces',
-                            'Aktwal na bilang (piraso)',
-                          )
-                        : t('Pieces to remove', 'Bilang na aalisin'),
-                  ),
-                ),
-                gap,
-                TextField(
-                  key: const ValueKey('adj-notes'),
-                  controller: _notes,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                  ),
-                ),
-                if (_error != null) ...[
-                  gap,
-                  Text(
-                    _error!,
-                    style: TextStyle(
-                      color: context.colors.danger,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-                gap,
-                FilledButton(
-                  key: const ValueKey('save-adjustment'),
-                  onPressed: _saving ? null : _save,
-                  child: Text(t('Save Adjustment', 'I-save ang pagbabago')),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(t('Adjustment history', 'Kasaysayan ng stock'), style: strong),
-          gap,
-          FutureBuilder<List<StockAdjustmentRecord>>(
-            future: _historyFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final history = snapshot.data ?? const [];
-              if (history.isEmpty) {
-                return Text(
-                  t(
-                    'No stock adjustments yet.',
-                    'Wala pang pagbabago sa stock.',
-                  ),
                 );
-              }
-              return Column(
-                children: [
-                  for (final record in history)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: context.colors.primarySoft,
-                          borderRadius: corners,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '#${record.sequence} · ${_reasonLabel(t, record.reason)} (${record.piecesDelta > 0 ? '+${record.piecesDelta}' : '${record.piecesDelta}'} ${t("pcs", "piraso")})',
-                              style: context.strongStyle,
-                            ),
-                            if (record.lossAmount > 0)
-                              Text(
-                                '${t("Inventory loss", "Lugi sa stock")}: ${pesos(record.lossAmount)}',
-                                style: TextStyle(
-                                  color: context.colors.danger,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            if (record.notes != null) Text(record.notes!),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ],
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

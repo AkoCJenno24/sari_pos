@@ -377,6 +377,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                       gap,
                       Wrap(
                         spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           for (final m in const [
                             PaymentMethod.cash,
@@ -385,6 +386,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                           ])
                             ChoiceChip(
                               key: ValueKey('purchase-method-${m.name}'),
+                              visualDensity: VisualDensity.compact,
                               label: Text(switch (m) {
                                 PaymentMethod.cash => 'Cash',
                                 PaymentMethod.gcash => 'GCash',
@@ -396,9 +398,9 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 6),
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: context.colors.surface,
                           borderRadius: corners,
@@ -407,11 +409,32 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              t('Add item to receipt', 'Magdagdag ng paninda'),
-                              style: context.strongStyle,
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    t(
+                                      'Add item to receipt',
+                                      'Magdagdag ng paninda',
+                                    ),
+                                    style: context.strongStyle,
+                                  ),
+                                ),
+                                if (_selectedProduct != null &&
+                                    _selectedProduct!.tracked)
+                                  Text(
+                                    _selectedProduct!.latestPieceCost != null
+                                        ? '${_selectedProduct!.available ?? 0} ${t("pcs", "piraso")} · ${pesos(_selectedProduct!.latestPieceCost!)}/pc'
+                                        : '${_selectedProduct!.available ?? 0} ${t("pcs", "piraso")}',
+                                    style: TextStyle(
+                                      color: context.colors.textSecondary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                              ],
                             ),
-                            gap,
+                            const SizedBox(height: 6),
                             DropdownButtonFormField<String>(
                               key: const ValueKey('purchase-product'),
                               initialValue: _selectedProduct?.id,
@@ -438,17 +461,18 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                 });
                               },
                             ),
-                            gap,
+                            const SizedBox(height: 6),
                             Wrap(
                               spacing: 6,
                               children: [
                                 for (final u in _selectedProduct!.allUnits)
                                   ChoiceChip(
                                     key: ValueKey('purchase-unit-${u.label}'),
+                                    visualDensity: VisualDensity.compact,
                                     label: Text(
                                       u.isBase
                                           ? u.label
-                                          : '${u.label} (${u.piecesPerUnit})',
+                                          : '${u.label} (${u.piecesPerUnit} pcs)',
                                     ),
                                     selected: _selectedUnit?.id == u.id,
                                     onSelected: (_) =>
@@ -456,7 +480,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                   ),
                               ],
                             ),
-                            gap,
+                            const SizedBox(height: 6),
                             Row(
                               children: [
                                 Expanded(
@@ -464,6 +488,8 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                     key: const ValueKey('purchase-qty'),
                                     controller: _quantity,
                                     keyboardType: TextInputType.number,
+                                    onChanged: (_) =>
+                                        setState(() => _lineError = null),
                                     decoration: InputDecoration(
                                       isDense: true,
                                       labelText: t('Qty', 'Dami'),
@@ -480,6 +506,8 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                         const TextInputType.numberWithOptions(
                                           decimal: true,
                                         ),
+                                    onChanged: (_) =>
+                                        setState(() => _lineError = null),
                                     decoration: InputDecoration(
                                       isDense: true,
                                       labelText: _costIsTotal
@@ -493,7 +521,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 4),
                             Wrap(
                               spacing: 6,
                               children: [
@@ -517,8 +545,57 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                 ),
                               ],
                             ),
+                            if (_selectedUnit != null)
+                              Builder(
+                                builder: (context) {
+                                  final preview = validatePurchaseLineInput(
+                                    unitId: _selectedUnit!.id,
+                                    quantityText: _quantity.text,
+                                    costText: _cost.text,
+                                    costIsTotal: _costIsTotal,
+                                  );
+                                  final val = preview.value;
+                                  if (val == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final totalPieces =
+                                      val.quantity *
+                                      _selectedUnit!.piecesPerUnit;
+                                  final pieceCost = CostFraction(
+                                    costTotal: val.costTotal,
+                                    pieces: totalPieces,
+                                  ).roundedPerPiece;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: Container(
+                                      key: const ValueKey(
+                                        'purchase-line-preview',
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: context.colors.primarySoft,
+                                        borderRadius: innerCorners,
+                                      ),
+                                      child: Text(
+                                        t(
+                                          '= $totalPieces pcs · ~${pesos(pieceCost)}/pc · Total ${pesos(val.costTotal)}',
+                                          '= $totalPieces piraso · ~${pesos(pieceCost)}/piraso · Kabuuan ${pesos(val.costTotal)}',
+                                        ),
+                                        style: TextStyle(
+                                          color: context.colors.primaryStrong,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                             if (_lineError != null) ...[
-                              gap,
+                              const SizedBox(height: 6),
                               Text(
                                 _lineError!,
                                 style: TextStyle(
@@ -527,7 +604,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                 ),
                               ),
                             ],
-                            gap,
+                            const SizedBox(height: 6),
                             OutlinedButton.icon(
                               key: const ValueKey('add-purchase-line'),
                               onPressed: _addLine,
@@ -575,7 +652,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                           style: context.strongStyle,
                                         ),
                                         Text(
-                                          '${line.input.quantity * line.unit.piecesPerUnit} ${t("pcs", "piraso")} · ${pesos(line.input.costTotal)}',
+                                          '${line.input.quantity * line.unit.piecesPerUnit} ${t("pcs", "piraso")} · ~${pesos(CostFraction(costTotal: line.input.costTotal, pieces: line.input.quantity * line.unit.piecesPerUnit).roundedPerPiece)}/${t("pc", "piraso")} · ${pesos(line.input.costTotal)}',
                                         ),
                                       ],
                                     ),
@@ -595,17 +672,47 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                   ),
                 ),
                 gap,
-                Row(
-                  children: [
-                    Expanded(child: Text(t.total, style: strong)),
-                    MoneyText(pesos(_grandTotal)),
-                  ],
-                ),
-                gap,
-                FilledButton(
-                  key: const ValueKey('save-purchase'),
-                  onPressed: _saving || _lines.isEmpty ? null : _save,
-                  child: Text(t('Save Purchase', 'I-save ang bili')),
+                SafeArea(
+                  top: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(t.total, style: strong),
+                                Text(
+                                  _method == PaymentMethod.cash
+                                      ? t(
+                                          'Deducts from cash drawer',
+                                          'Ibawas sa cash drawer',
+                                        )
+                                      : t(
+                                          'No cash drawer change',
+                                          'Walang bawas sa drawer',
+                                        ),
+                                  style: TextStyle(
+                                    color: context.colors.textSecondary,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          MoneyText(pesos(_grandTotal)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      FilledButton(
+                        key: const ValueKey('save-purchase'),
+                        onPressed: _saving || _lines.isEmpty ? null : _save,
+                        child: Text(t('Save Purchase', 'I-save ang bili')),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             );

@@ -16,6 +16,7 @@ class Receipt extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Language.of(context);
     final c = context.colors;
+    final compact = MediaQuery.sizeOf(context).height < 650;
     final saved = checkout.lastReceipt;
     final total = saved?.total ?? sale.total;
     final received = saved?.received ?? sale.received!;
@@ -40,18 +41,18 @@ class Receipt extends StatelessWidget {
             Expanded(
               child: ListView(
                 children: [
-                  const SizedBox(height: 20),
+                  SizedBox(height: compact ? 8 : 20),
                   Center(
                     child: Container(
-                      width: 76,
-                      height: 76,
+                      width: compact ? 48 : 64,
+                      height: compact ? 48 : 64,
                       decoration: BoxDecoration(
                         color: cardBg,
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
                         Icons.check_circle_rounded,
-                        size: 52,
+                        size: compact ? 36 : 46,
                         color: highlightColor,
                       ),
                     ),
@@ -70,9 +71,9 @@ class Receipt extends StatelessWidget {
                       style: context.captionStyle,
                     ),
                   ],
-                  const SizedBox(height: 18),
+                  SizedBox(height: compact ? 10 : 18),
                   Container(
-                    padding: const EdgeInsets.all(20),
+                    padding: EdgeInsets.all(compact ? 12 : 18),
                     decoration: BoxDecoration(
                       color: cardBg,
                       borderRadius: corners,
@@ -198,53 +199,80 @@ class Receipt extends StatelessWidget {
                               ),
                             ),
                         ],
-                        if (!sale.isEmpty) ...[
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            child: _DashedDivider(
-                              color: highlightColor.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          for (final line in sale.items.entries)
-                            Text(
-                              '${line.value} × ${line.key.name} · ${pesos(line.key.price * line.value)}',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                          for (final line in sale.unitItems.entries)
-                            Text(
-                              '${line.value} × ${line.key.displayName} · ${pesos(line.key.price * line.value)}',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                          for (final line in sale.quickItems.entries)
-                            Text(
-                              '${line.value} × ${line.key.name ?? t("Quick Sale", "Mabilisang benta")} · ${pesos(line.key.price * line.value)}',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: c.textPrimary,
-                              ),
-                            ),
-                        ],
+
+                        if (sale.isPartialUtang &&
+                            sale.isWallet &&
+                            sale.reference.trim().isNotEmpty)
+                          Text('Reference: ${sale.reference.trim()}'),
                       ],
                     ),
                   ),
+                  if (!sale.isEmpty) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      t('Items sold', 'Mga binenta'),
+                      style: context.strongStyle,
+                    ),
+                    gap,
+                    Container(
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: corners,
+                        border: Border.all(color: c.border),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final line in [
+                            for (final e in sale.items.entries)
+                              (e.value, e.key.name, e.key.price),
+                            for (final e in sale.unitItems.entries)
+                              (e.value, e.key.displayName, e.key.price),
+                            for (final e in sale.quickItems.entries)
+                              (
+                                e.value,
+                                e.key.name ??
+                                    t('Quick Sale', 'Mabilisang benta'),
+                                e.key.price,
+                              ),
+                          ])
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Text(
+                                '${line.$1} × ${line.$2} · ${pesos(line.$3 * line.$1)}',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    gap,
+                  ],
                 ],
               ),
             ),
-            FilledButton(onPressed: onNewSale, child: Text(t.newSale)),
+            FilledButton.icon(
+              onPressed: onNewSale,
+              icon: const Icon(Icons.add),
+              label: Text(t.newSale),
+            ),
             gap,
-            OutlinedButton(
+            OutlinedButton.icon(
+              icon: const Icon(Icons.home_outlined),
               style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: () {
                 checkout.reset();
                 Navigator.popUntil(context, (route) => route.isFirst);
               },
-              child: Text(t('Back to Dashboard', 'Bumalik sa Simula')),
+              label: Text(t('Back to Dashboard', 'Bumalik sa Simula')),
             ),
           ],
         ),

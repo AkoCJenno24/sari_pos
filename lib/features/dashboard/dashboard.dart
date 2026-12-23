@@ -12,6 +12,7 @@ import '../analytics/presentation/analytics_page.dart';
 import '../catalog/application/barcode_scanner.dart';
 import '../catalog/application/store_workspace.dart';
 import '../catalog/presentation/inventory_page.dart';
+import '../catalog/presentation/receive_stock_page.dart';
 import '../catalog/presentation/products_page.dart';
 import '../checkout/application/checkout.dart';
 import '../checkout/presentation/selection.dart';
@@ -174,35 +175,29 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       );
       if (mounted) _refresh();
     },
-    onSettings: (navContext) async {
-      final ws = _workspace;
-      if (ws == null) {
-        _showComingSoon(
-          navContext,
-          'Settings are unavailable in browser preview.',
-          'Walang lokal na database sa browser preview.',
-        );
-        return;
-      }
+    onMore: (navContext) async {
       final nav = Navigator.of(navContext);
       nav.popUntil((r) => r.isFirst);
-      await nav.push<bool>(
-        _instantTabRoute<bool>(
-          SettingsPage(
-            ws,
-            gateway: _gateway,
-            biometric: widget.biometric,
-            onLockNow: () {
-              if (mounted) setState(() => _locked = true);
+      await nav.push(
+        _instantTabRoute<void>(
+          Builder(
+            builder: (pageContext) {
+              final t = Language.of(pageContext);
+              return DemoPage(
+                title: t('More', 'Iba pa'),
+                activeTab: AppTab.more,
+                back: () => Navigator.pop(pageContext),
+                child: ListTileTheme(
+                  data: ListTileTheme.of(pageContext)
+                      .copyWith(minTileHeight: 48),
+                  child: _storeMenu(context, _workspace),
+                ),
+              );
             },
-            onSignedOut: widget.onSignedOut,
           ),
         ),
       );
-      final cfg = await ws.getOwnerLockConfig();
-      if (!mounted) return;
-      setState(() => _lockConfig = cfg);
-      _refresh();
+      if (mounted) _refresh();
     },
   );
 
@@ -233,15 +228,17 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }
   }
 
-  String _greeting(Language t) {
-    final hour = DateTime.now().hour;
-    final base = hour < 12
-        ? t('Good morning', 'Magandang umaga')
-        : hour < 18
-        ? t('Good afternoon', 'Magandang hapon')
-        : t('Good evening', 'Magandang gabi');
-    final owner = _account?.ownerName.trim() ?? '';
-    return owner.isNotEmpty ? '$base, $owner!' : '$base!';
+  String _businessDate(Language t, String date) {
+    final day = DateTime.tryParse(date) ?? DateTime.now();
+    final weekdays = t(
+      'Mon Tue Wed Thu Fri Sat Sun',
+      'Lun Mar Miy Huw Biy Sab Lin',
+    ).split(' ');
+    final months = t(
+      'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec',
+      'Ene Peb Mar Abr May Hun Hul Ago Set Okt Nob Dis',
+    ).split(' ');
+    return '${weekdays[day.weekday - 1]}, ${months[day.month - 1]} ${day.day}, ${day.year}';
   }
 
   @override
@@ -558,7 +555,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildDrawer(BuildContext context, StoreWorkspace? workspace) {
+  Widget _storeMenu(BuildContext context, StoreWorkspace? workspace) {
     final t = Language.of(context);
     final c = context.colors;
     Future<void> openRoute(Widget page) async {
@@ -570,267 +567,252 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       if (mounted) _refresh();
     }
 
-    return Drawer(
-      child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: c.primarySoft,
-                      borderRadius: corners,
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: c.primarySoft,
+                  borderRadius: corners,
+                ),
+                child: Icon(Icons.storefront, color: c.primary, size: 28),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (_account?.storeName.trim().isNotEmpty ?? false)
+                          ? _account!.storeName.trim()
+                          : 'Sari POS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                    child: Icon(Icons.storefront, color: c.primary, size: 28),
+                    Text(
+                      t('Store ledger', 'Talaan ng tindahan'),
+                      style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+                    ),
+                    if (workspace != null && _entitlement != null) ...[
+                      const SizedBox(height: 6),
+                      _buildSubscriptionBadge(
+                        context,
+                        _entitlement!,
+                        onTap: () => openRoute(
+                          SubscriptionPlanPage(workspace, gateway: _gateway),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        _drawerSection(context, t('STORE', 'TINDAHAN')),
+        if (workspace != null)
+          ListTile(
+            key: const ValueKey('shortcut-products'),
+            leading: Icon(Icons.inventory_2_outlined, color: c.primary),
+            title: Text(
+              t('Products', 'Paninda'),
+              style: context.strongStyle.copyWith(fontSize: 16),
+            ),
+            trailing: (_productCount ?? 0) > 0
+                ? _buildCountBadge(
+                    context,
+                    _productCount!,
+                    key: const ValueKey('drawer-products-count'),
+                  )
+                : null,
+            onTap: () =>
+                openRoute(ProductsPage(workspace, scanner: widget.scanner)),
+          ),
+        if (workspace != null)
+          ListTile(
+            key: const ValueKey('shortcut-inventory'),
+            leading: Icon(Icons.warehouse_outlined, color: c.primary),
+            title: Text(
+              t('Inventory', 'Imbentaryo'),
+              style: context.strongStyle.copyWith(fontSize: 16),
+            ),
+            trailing: (_inventoryAttentionCount ?? 0) > 0
+                ? _buildCountBadge(
+                    context,
+                    _inventoryAttentionCount!,
+                    key: const ValueKey('drawer-inventory-attention-count'),
+                    danger: true,
+                  )
+                : null,
+            onTap: () => openRoute(InventoryPage(workspace)),
+          ),
+        ListTile(
+          key: const ValueKey('shortcut-utang'),
+          leading: Icon(Icons.people_outline, color: c.primary),
+          title: Text(
+            t('Customers', 'Mga Suki'),
+            style: context.strongStyle.copyWith(fontSize: 16),
+          ),
+          trailing: workspace != null && (_customerCount ?? 0) > 0
+              ? _buildCountBadge(
+                  context,
+                  _customerCount!,
+                  key: const ValueKey('drawer-customers-count'),
+                )
+              : null,
+          onTap: workspace == null
+              ? () {
+                  Navigator.pop(context);
+                  _showComingSoon(
+                    context,
+                    'Customer accounts are unavailable in browser preview.',
+                    'Walang lokal na database sa browser preview.',
+                  );
+                }
+              : () => openRoute(
+                  CustomersPage(
+                    workspace,
+                    checkout: checkout,
+                    scanner: widget.scanner,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+        ),
+        ListTile(
+          key: const ValueKey('shortcut-expenses'),
+          leading: Icon(Icons.receipt_long_outlined, color: c.primary),
+          title: Text(
+            t('Expenses', 'Gastos'),
+            style: context.strongStyle.copyWith(fontSize: 16),
+          ),
+          onTap: workspace == null
+              ? () {
+                  Navigator.pop(context);
+                  _showComingSoon(
+                    context,
+                    'Expense recording is unavailable in browser preview.',
+                    'Walang lokal na database sa browser preview.',
+                  );
+                }
+              : () => openRoute(ExpensesPage(workspace)),
+        ),
+        if (workspace != null)
+          ListTile(
+            key: const ValueKey('shortcut-drawer'),
+            leading: Icon(
+              Icons.account_balance_wallet_outlined,
+              color: c.primary,
+            ),
+            title: Text(
+              t('Cash Drawer', 'Cash Drawer'),
+              style: context.strongStyle.copyWith(fontSize: 16),
+            ),
+            onTap: () => openRoute(CashDrawerPage(workspace)),
+          ),
+        const Divider(height: 16),
+        _drawerSection(context, t('RECORDS', 'MGA ULAT')),
+        if (workspace != null)
+          ListTile(
+            key: const ValueKey('shortcut-analytics'),
+            leading: Icon(Icons.insights_outlined, color: c.primary),
+            title: Text(
+              t('Analytics', 'Analytics'),
+              style: context.strongStyle.copyWith(fontSize: 16),
+            ),
+            trailing: (_entitlement != null && !_entitlement!.isPremium)
+                ? Container(
+                    key: const ValueKey('drawer-analytics-premium-badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.badgeBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
+                        Icon(Icons.lock_outline, size: 11, color: c.badgeFg),
+                        const SizedBox(width: 3),
                         Text(
-                          (_account?.storeName.trim().isNotEmpty ?? false)
-                              ? _account!.storeName.trim()
-                              : 'Sari POS',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          t('Premium', 'Premium'),
                           style: TextStyle(
-                            color: c.textPrimary,
-                            fontSize: 20,
+                            color: c.badgeFg,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Text(
-                          t('Store ledger', 'Talaan ng tindahan'),
-                          style: TextStyle(
-                            color: c.textSecondary,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                        if (workspace != null && _entitlement != null) ...[
-                          const SizedBox(height: 6),
-                          _buildSubscriptionBadge(
-                            context,
-                            _entitlement!,
-                            onTap: () => openRoute(
-                              SubscriptionPlanPage(
-                                workspace,
-                                gateway: _gateway,
-                              ),
-                            ),
-                          ),
-                        ],
                       ],
                     ),
+                  )
+                : null,
+            onTap: () => openRoute(AnalyticsPage(workspace, gateway: _gateway)),
+          ),
+        if (workspace != null)
+          ListTile(
+            key: const ValueKey('shortcut-reports'),
+            leading: Icon(Icons.bar_chart_outlined, color: c.primary),
+            title: Text(
+              t('Reports', 'Mga Ulat'),
+              style: context.strongStyle.copyWith(fontSize: 16),
+            ),
+            onTap: () => openRoute(ReportsPage(workspace)),
+          ),
+        if (workspace != null)
+          ListTile(
+            key: const ValueKey('shortcut-history'),
+            leading: Icon(Icons.history, color: c.primary),
+            title: Text(
+              t('History', 'Kasaysayan'),
+              style: context.strongStyle.copyWith(fontSize: 16),
+            ),
+            onTap: () => openRoute(HistoryPage(workspace)),
+          ),
+        const Divider(height: 16),
+        _drawerSection(context, t('APP', 'APP')),
+        if (workspace != null)
+          ListTile(
+            key: const ValueKey('shortcut-settings'),
+            leading: Icon(Icons.settings_outlined, color: c.primary),
+            title: Text(
+              t('Settings', 'Mga Setting'),
+              style: context.strongStyle.copyWith(fontSize: 16),
+            ),
+            onTap: () async {
+              Navigator.pop(context);
+              await Navigator.push<bool>(
+                context,
+                MaterialPageRoute<bool>(
+                  builder: (_) => SettingsPage(
+                    workspace,
+                    gateway: _gateway,
+                    biometric: widget.biometric,
+                    onLockNow: () {
+                      if (mounted) setState(() => _locked = true);
+                    },
+                    onSignedOut: widget.onSignedOut,
                   ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            _drawerSection(context, t('STORE', 'TINDAHAN')),
-            if (workspace != null)
-              ListTile(
-                key: const ValueKey('shortcut-products'),
-                leading: Icon(Icons.inventory_2_outlined, color: c.primary),
-                title: Text(
-                  t('Products', 'Paninda'),
-                  style: context.strongStyle.copyWith(fontSize: 16),
                 ),
-                trailing: (_productCount ?? 0) > 0
-                    ? _buildCountBadge(
-                        context,
-                        _productCount!,
-                        key: const ValueKey('drawer-products-count'),
-                      )
-                    : null,
-                onTap: () =>
-                    openRoute(ProductsPage(workspace, scanner: widget.scanner)),
-              ),
-            if (workspace != null)
-              ListTile(
-                key: const ValueKey('shortcut-inventory'),
-                leading: Icon(Icons.warehouse_outlined, color: c.primary),
-                title: Text(
-                  t('Inventory', 'Imbentaryo'),
-                  style: context.strongStyle.copyWith(fontSize: 16),
-                ),
-                trailing: (_inventoryAttentionCount ?? 0) > 0
-                    ? _buildCountBadge(
-                        context,
-                        _inventoryAttentionCount!,
-                        key: const ValueKey('drawer-inventory-attention-count'),
-                        danger: true,
-                      )
-                    : null,
-                onTap: () => openRoute(InventoryPage(workspace)),
-              ),
-            ListTile(
-              key: const ValueKey('shortcut-utang'),
-              leading: Icon(Icons.people_outline, color: c.primary),
-              title: Text(
-                t('Customers', 'Mga Suki'),
-                style: context.strongStyle.copyWith(fontSize: 16),
-              ),
-              trailing: workspace != null && (_customerCount ?? 0) > 0
-                  ? _buildCountBadge(
-                      context,
-                      _customerCount!,
-                      key: const ValueKey('drawer-customers-count'),
-                    )
-                  : null,
-              onTap: workspace == null
-                  ? () {
-                      Navigator.pop(context);
-                      _showComingSoon(
-                        context,
-                        'Customer accounts are unavailable in browser preview.',
-                        'Walang lokal na database sa browser preview.',
-                      );
-                    }
-                  : () => openRoute(
-                      CustomersPage(
-                        workspace,
-                        checkout: checkout,
-                        scanner: widget.scanner,
-                      ),
-                    ),
-            ),
-            ListTile(
-              key: const ValueKey('shortcut-expenses'),
-              leading: Icon(Icons.receipt_long_outlined, color: c.primary),
-              title: Text(
-                t('Expenses', 'Gastos'),
-                style: context.strongStyle.copyWith(fontSize: 16),
-              ),
-              onTap: workspace == null
-                  ? () {
-                      Navigator.pop(context);
-                      _showComingSoon(
-                        context,
-                        'Expense recording is unavailable in browser preview.',
-                        'Walang lokal na database sa browser preview.',
-                      );
-                    }
-                  : () => openRoute(ExpensesPage(workspace)),
-            ),
-            if (workspace != null)
-              ListTile(
-                key: const ValueKey('shortcut-drawer'),
-                leading: Icon(
-                  Icons.account_balance_wallet_outlined,
-                  color: c.primary,
-                ),
-                title: Text(
-                  t('Cash Drawer', 'Cash Drawer'),
-                  style: context.strongStyle.copyWith(fontSize: 16),
-                ),
-                onTap: () => openRoute(CashDrawerPage(workspace)),
-              ),
-            const Divider(height: 16),
-            _drawerSection(context, t('RECORDS', 'MGA ULAT')),
-            if (workspace != null)
-              ListTile(
-                key: const ValueKey('shortcut-analytics'),
-                leading: Icon(Icons.insights_outlined, color: c.primary),
-                title: Text(
-                  t('Analytics', 'Analytics'),
-                  style: context.strongStyle.copyWith(fontSize: 16),
-                ),
-                trailing: (_entitlement != null && !_entitlement!.isPremium)
-                    ? Container(
-                        key: const ValueKey('drawer-analytics-premium-badge'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: c.badgeBg,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.lock_outline,
-                              size: 11,
-                              color: c.badgeFg,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              t('Premium', 'Premium'),
-                              style: TextStyle(
-                                color: c.badgeFg,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    : null,
-                onTap: () =>
-                    openRoute(AnalyticsPage(workspace, gateway: _gateway)),
-              ),
-            if (workspace != null)
-              ListTile(
-                key: const ValueKey('shortcut-reports'),
-                leading: Icon(Icons.bar_chart_outlined, color: c.primary),
-                title: Text(
-                  t('Reports', 'Mga Ulat'),
-                  style: context.strongStyle.copyWith(fontSize: 16),
-                ),
-                onTap: () => openRoute(ReportsPage(workspace)),
-              ),
-            if (workspace != null)
-              ListTile(
-                key: const ValueKey('shortcut-history'),
-                leading: Icon(Icons.history, color: c.primary),
-                title: Text(
-                  t('History', 'Kasaysayan'),
-                  style: context.strongStyle.copyWith(fontSize: 16),
-                ),
-                onTap: () => openRoute(HistoryPage(workspace)),
-              ),
-            const Divider(height: 16),
-            _drawerSection(context, t('APP', 'APP')),
-            if (workspace != null)
-              ListTile(
-                key: const ValueKey('shortcut-settings'),
-                leading: Icon(Icons.settings_outlined, color: c.primary),
-                title: Text(
-                  t('Settings', 'Mga Setting'),
-                  style: context.strongStyle.copyWith(fontSize: 16),
-                ),
-                onTap: () async {
-                  Navigator.pop(context);
-                  await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute<bool>(
-                      builder: (_) => SettingsPage(
-                        workspace,
-                        gateway: _gateway,
-                        biometric: widget.biometric,
-                        onLockNow: () {
-                          if (mounted) setState(() => _locked = true);
-                        },
-                        onSignedOut: widget.onSignedOut,
-                      ),
-                    ),
-                  );
-                  final cfg = await workspace.getOwnerLockConfig();
-                  if (!mounted) return;
-                  setState(() => _lockConfig = cfg);
-                  _refresh();
-                },
-              ),
-          ],
-        ),
-      ),
+              );
+              final cfg = await workspace.getOwnerLockConfig();
+              if (!mounted) return;
+              setState(() => _lockConfig = cfg);
+              _refresh();
+            },
+          ),
+      ],
     );
   }
 
@@ -838,11 +820,39 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final t = Language.of(context);
     final c = context.colors;
     final workspace = _workspace;
+    final compact = MediaQuery.sizeOf(context).height < 700;
+    Future<void> open(Widget page) async {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => page),
+      );
+      if (mounted) _refresh();
+    }
 
     return DemoPage(
-      title: t('Dashboard', 'Dashboard'),
+      header: Column(
+        key: const ValueKey('dashboard-header'),
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            (_account?.storeName.trim().isNotEmpty ?? false)
+                ? _account!.storeName.trim()
+                : 'Dashboard',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.strongStyle.copyWith(fontSize: 17),
+          ),
+          Text(
+            _businessDate(t, summary.businessDate),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: context.captionStyle,
+          ),
+        ],
+      ),
       activeTab: AppTab.dashboard,
-      drawer: _buildDrawer(context, workspace),
+      drawer: Drawer(child: SafeArea(child: _storeMenu(context, workspace))),
       trailing: IconButton(
         key: const ValueKey('connectivity-indicator'),
         onPressed: _checkConnectivity,
@@ -856,14 +866,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       child: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 56),
         children: [
-          Padding(
-            key: const ValueKey('dashboard-greeting'),
-            padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-            child: Text(
-              _greeting(t),
-              style: context.strongStyle.copyWith(fontSize: 20),
-            ),
-          ),
           Container(
             decoration: BoxDecoration(
               borderRadius: corners,
@@ -877,87 +879,106 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               child: InkWell(
                 onTap: workspace == null
                     ? null
-                    : () async {
-                        await Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                AnalyticsPage(workspace, gateway: _gateway),
-                          ),
-                        );
-                        if (mounted) _refresh();
-                      },
-                child: Column(
+                    : () => open(AnalyticsPage(workspace, gateway: _gateway)),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    const SizedBox(height: 16),
-                    Text(
-                      t("Today's sales", 'Benta ngayong araw'),
-                      style: TextStyle(
-                        color: c.onHero.withValues(alpha: 0.88),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    MoneyText(
-                      pesos(summary.salesTotal),
-                      style: context.displayStyle.copyWith(
-                        color: c.onHero,
-                        fontSize: 34,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      t(
-                        '${summary.saleCount} ${summary.saleCount == 1 ? 'sale' : 'sales'}',
-                        '${summary.saleCount} benta',
-                      ),
-                      style: TextStyle(
-                        color: c.onHero.withValues(alpha: 0.92),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (workspace != null) ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        key: const ValueKey('dashboard-analytics-cue'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: c.onHero.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                    Expanded(
+                      flex: compact ? 65 : 60,
+                      child: Padding(
+                        padding: compact
+                            ? const EdgeInsets.fromLTRB(12, 8, 0, 8)
+                            : const EdgeInsets.fromLTRB(16, 14, 0, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.insights_rounded,
-                              size: 13,
-                              color: c.onHero,
-                            ),
-                            const SizedBox(width: 4),
                             Text(
-                              t('View Analytics', 'Tingnan ang Analytics'),
+                              t("Today's sales", 'Benta ngayong araw'),
                               style: TextStyle(
                                 color: c.onHero,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(width: 2),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 15,
-                              color: c.onHero,
+                            MoneyText(
+                              pesos(summary.salesTotal),
+                              style: context.displayStyle.copyWith(
+                                color: c.onHero,
+                                fontSize: compact ? 27 : 32,
+                              ),
+                            ),
+                            SizedBox(height: compact ? 3 : 8),
+                            Wrap(
+                              spacing: compact ? 4 : 8,
+                              runSpacing: 5,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  t(
+                                    '${summary.saleCount} ${summary.saleCount == 1 ? 'sale' : 'sales'}',
+                                    '${summary.saleCount} benta',
+                                  ),
+                                  style: TextStyle(
+                                    color: c.onHero,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (workspace != null)
+                                  Container(
+                                    key: const ValueKey(
+                                      'dashboard-analytics-cue',
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c.onHero.withValues(alpha: .16),
+                                      borderRadius: controlCorners,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            'Analytics',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: c.onHero,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        Icon(
+                                          Icons.chevron_right,
+                                          size: 15,
+                                          color: c.onHero,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ),
                       ),
-                    ],
-                    const SizedBox(height: 8),
-                    const SariStorefrontArtwork(),
+                    ),
+                    Expanded(
+                      flex: compact ? 35 : 40,
+                      child: const AspectRatio(
+                        aspectRatio: 1.35,
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
+                          clipBehavior: Clip.hardEdge,
+                          child: SizedBox(
+                            width: 320,
+                            height: 170,
+                            child: SariStorefrontArtwork(),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -985,18 +1006,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                             'Includes ${pesos(summary.inventoryLosses)} stock loss',
                             'May ${pesos(summary.inventoryLosses)} lugi sa stock',
                           )
-                        : t('Today', 'Ngayong araw'),
+                        : null,
                     onTap: workspace == null
                         ? null
-                        : () async {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => ReportsPage(workspace),
-                              ),
-                            );
-                            if (mounted) _refresh();
-                          },
+                        : () => open(ReportsPage(workspace)),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1007,18 +1020,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     icon: Icons.receipt_long_outlined,
                     iconColor: c.info,
                     iconBg: c.infoSoft,
-                    subtitle: t('Today', 'Ngayong araw'),
                     onTap: workspace == null
                         ? null
-                        : () async {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => ExpensesPage(workspace),
-                              ),
-                            );
-                            if (mounted) _refresh();
-                          },
+                        : () => open(ExpensesPage(workspace)),
                   ),
                 ),
               ],
@@ -1041,19 +1045,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     iconColor: c.primary,
                     iconBg: c.primarySoft,
                     subtitle: summary.hasOpeningCash
-                        ? t('Drawer open', 'Bukas ang drawer')
+                        ? null
                         : t('No opening cash', 'Walang panukli'),
                     onTap: workspace == null
                         ? null
-                        : () async {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => CashDrawerPage(workspace),
-                              ),
-                            );
-                            if (mounted) _refresh();
-                          },
+                        : () => open(CashDrawerPage(workspace)),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1064,27 +1060,113 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     icon: Icons.assignment_outlined,
                     iconColor: c.warning,
                     iconBg: c.warningSoft,
-                    subtitle: t('Outstanding', 'Kabuuan'),
                     onTap: workspace == null
                         ? null
-                        : () async {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) => CustomersPage(
-                                  workspace,
-                                  checkout: checkout,
-                                  scanner: widget.scanner,
-                                ),
-                              ),
-                            );
-                            if (mounted) _refresh();
-                          },
+                        : () => open(
+                            CustomersPage(
+                              workspace,
+                              checkout: checkout,
+                              scanner: widget.scanner,
+                            ),
+                          ),
                   ),
                 ),
               ],
             ),
           ),
+
+          if (workspace != null) ...[
+            SizedBox(height: compact ? 8 : 14),
+            Text(
+              t('Quick actions', 'Mga mabilisang gawain'),
+              style: context.strongStyle,
+            ),
+            gap,
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: SariActionTile(
+                      key: const ValueKey('quick-collect'),
+                      label: t('Collect utang', 'Maningil'),
+                      icon: Icons.payments_outlined,
+                      onTap: () => open(
+                        CustomersPage(
+                          workspace,
+                          checkout: checkout,
+                          scanner: widget.scanner,
+                        ),
+                      ),
+                    ),
+                  ),
+                  gap,
+                  Expanded(
+                    child: SariActionTile(
+                      key: const ValueKey('quick-expense'),
+                      label: t('Add expense', 'Magdagdag ng gastos'),
+                      icon: Icons.receipt_long_outlined,
+                      onTap: () => open(ExpensesPage(workspace)),
+                    ),
+                  ),
+                  gap,
+                  Expanded(
+                    child: SariActionTile(
+                      key: const ValueKey('quick-receive'),
+                      label: t('Receive stock', 'Tumanggap ng stock'),
+                      icon: Icons.inventory_2_outlined,
+                      onTap: () => open(ReceiveStockPage(workspace)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (summary.lowStockCount > 0 && workspace != null) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: c.warningSoft,
+              borderRadius: corners,
+              child: InkWell(
+                key: const ValueKey('low-stock-alert'),
+                borderRadius: corners,
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => InventoryPage(
+                        workspace,
+                        initialFilter: InventoryFilter.attention,
+                      ),
+                    ),
+                  );
+                  if (mounted) _refresh();
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded, color: c.warning),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          t(
+                            '${summary.lowStockCount} low-stock ${summary.lowStockCount == 1 ? 'item' : 'items'}',
+                            '${summary.lowStockCount} panindang mababa ang stock',
+                          ),
+                          style: TextStyle(
+                            color: c.warning,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, color: c.warning),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (summary.hasDigitalReceipts) ...[
             const SizedBox(height: 12),
             Container(
@@ -1137,48 +1219,36 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               ),
             ),
           ],
-          if (summary.lowStockCount > 0 && workspace != null) ...[
-            const SizedBox(height: 12),
+
+          if (summary.lastReceipt case final receipt?) ...[
+            const SizedBox(height: 14),
+            Text(
+              t('Recent sales', 'Mga huling benta'),
+              style: context.strongStyle,
+            ),
+            gap,
             Material(
-              color: c.warningSoft,
-              borderRadius: corners,
-              child: InkWell(
-                key: const ValueKey('low-stock-alert'),
+              color: c.surface,
+              shape: RoundedRectangleBorder(
                 borderRadius: corners,
-                onTap: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => InventoryPage(
-                        workspace,
-                        initialFilter: InventoryFilter.attention,
-                      ),
-                    ),
-                  );
-                  if (mounted) _refresh();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Icon(Icons.warning_amber_rounded, color: c.warning),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          t(
-                            '${summary.lowStockCount} low-stock ${summary.lowStockCount == 1 ? 'item' : 'items'}',
-                            '${summary.lowStockCount} panindang mababa ang stock',
-                          ),
-                          style: TextStyle(
-                            color: c.warning,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      Icon(Icons.chevron_right, color: c.warning),
-                    ],
-                  ),
+                side: BorderSide(color: c.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                key: const ValueKey('latest-sale'),
+                title: Text(
+                  t('Sale #${receipt.sequence}', 'Benta #${receipt.sequence}'),
                 ),
+                subtitle: workspace == null
+                    ? null
+                    : Text(t('View history', 'Kasaysayan')),
+                trailing: MoneyText(
+                  pesos(receipt.total),
+                  style: context.strongStyle,
+                ),
+                onTap: workspace == null
+                    ? null
+                    : () => open(HistoryPage(workspace)),
               ),
             ),
           ],
@@ -1195,7 +1265,7 @@ class _MetricCard extends StatelessWidget {
     required this.icon,
     required this.iconColor,
     required this.iconBg,
-    required this.subtitle,
+    this.subtitle,
     this.onTap,
   });
 
@@ -1204,12 +1274,13 @@ class _MetricCard extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
   final Color iconBg;
-  final String subtitle;
+  final String? subtitle;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final compact = MediaQuery.sizeOf(context).height < 700;
     return Container(
       decoration: BoxDecoration(
         borderRadius: corners,
@@ -1225,19 +1296,29 @@ class _MetricCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 112),
-            padding: const EdgeInsets.all(14),
+            constraints: BoxConstraints(minHeight: compact ? 66 : 80),
+            padding: EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: compact ? 6 : 10,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Row(
                   children: [
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: iconBg,
+                        borderRadius: innerCorners,
+                      ),
+                      child: Icon(icon, color: iconColor, size: 16),
+                    ),
+                    const SizedBox(width: 5),
                     Expanded(
                       child: Text(
                         label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: c.textSecondary,
                           fontSize: 13,
@@ -1245,26 +1326,14 @@ class _MetricCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: iconBg,
-                        borderRadius: innerCorners,
-                      ),
-                      child: Icon(icon, color: iconColor, size: 18),
-                    ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 5),
                 MoneyText(value, style: context.kpiAmountStyle),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.captionStyle,
-                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 4),
+                  Text(subtitle!, style: context.captionStyle),
+                ],
               ],
             ),
           ),

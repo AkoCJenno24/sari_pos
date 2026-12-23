@@ -239,311 +239,434 @@ class _CashDrawerPageState extends State<CashDrawerPage> {
           return ListView(
             padding: const EdgeInsets.only(top: 4, bottom: 56),
             children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: context.colors.primarySoft,
-                  borderRadius: corners,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      summary.hasOpeningCash
-                          ? t('Expected drawer cash', 'Inaasahang cash')
-                          : t('Net cash movement', 'Galaw ng cash'),
-                      style: context.strongStyle,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    key: const ValueKey('drawer-expected-summary'),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: context.colors.primarySoft,
+                      borderRadius: corners,
                     ),
-                    MoneyText(
-                      summary.hasOpeningCash
-                          ? pesos(summary.expectedCash!)
-                          : signedPesos(summary.cashMovement),
-                      style: context.amountStyle.copyWith(
-                        fontSize: 32,
-                        color: context.colors.primaryStrong,
-                      ),
-                    ),
-                    if (!summary.hasOpeningCash)
-                      Text(
-                        t(
-                          'Starting cash skipped (optional)',
-                          'Walang panukli (opsyonal)',
-                        ),
-                      )
-                    else
-                      Text(
-                        '${t("Opening cash", "Panukli")}: ${pesos(summary.openingCash!)} · ${t("Movement", "Galaw")}: ${signedPesos(summary.cashMovement)}',
-                      ),
-                    if (summary.closingCash != null) ...[
-                      const Divider(),
-                      Text(
-                        '${t("Actual closing count", "Aktwal na bilang")}: ${pesos(summary.closingCash!)}',
-                        style: context.strongStyle,
-                      ),
-                      if (summary.closingVariance != null)
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          summary.closingVariance == 0
-                              ? t('Exact match', 'Eksakto')
-                              : '${t("Difference", "Pagkakaiba")}: ${signedPesos(summary.closingVariance!)}',
-                          style: TextStyle(
-                            color: summary.closingVariance == 0
-                                ? context.colors.primaryStrong
-                                : context.colors.danger,
-                            fontWeight: FontWeight.bold,
+                          summary.hasOpeningCash
+                              ? t('Expected drawer cash', 'Inaasahang cash')
+                              : t('Net cash movement', 'Galaw ng cash'),
+                          style: context.strongStyle,
+                        ),
+                        MoneyText(
+                          summary.hasOpeningCash
+                              ? pesos(summary.expectedCash!)
+                              : signedPesos(summary.cashMovement),
+                          style: context.amountStyle.copyWith(
+                            fontSize: 32,
+                            color: context.colors.primaryStrong,
                           ),
                         ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: context.colors.surface,
-                  borderRadius: corners,
-                  border: Border.all(color: context.colors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      t(
-                        'Opening & closing count (optional)',
-                        'Bilang ng drawer',
-                      ),
-                      style: context.strongStyle,
-                    ),
-                    gap,
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('opening-cash-field'),
-                            controller: _openingCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
+                        const SizedBox(height: 6),
+                        Container(
+                          key: const ValueKey('drawer-formula-breakdown'),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: context.colors.surface.withValues(
+                              alpha: 0.7,
                             ),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              labelText: t('Opening cash (₱)', 'Panukli (₱)'),
-                              hintText: '0.00',
-                            ),
+                            borderRadius: innerCorners,
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          key: const ValueKey('save-opening-cash'),
-                          onPressed: _saving ? null : _saveOpeningCash,
-                          child: Text(t('Set', 'Itakda')),
-                        ),
-                      ],
-                    ),
-                    gap,
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('closing-cash-field'),
-                            controller: _closingCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              labelText: t(
-                                'Closing count (₱)',
-                                'Huling bilang (₱)',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      t('Opening cash', 'Panukli'),
+                                      style: TextStyle(
+                                        color: context.colors.textSecondary,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    summary.hasOpeningCash
+                                        ? pesos(summary.openingCash!)
+                                        : t('Skipped', 'Hindi nilagay'),
+                                    style: context.strongStyle.copyWith(
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          key: const ValueKey('save-closing-cash'),
-                          onPressed: _saving ? null : _saveClosingCash,
-                          child: Text(t('Compare', 'Ihambing')),
-                        ),
-                      ],
-                    ),
-                    if (_drawerError != null) ...[
-                      gap,
-                      Text(
-                        _drawerError!,
-                        style: TextStyle(
-                          color: context.colors.danger,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: context.colors.surface,
-                  borderRadius: corners,
-                  border: Border.all(color: context.colors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      t('Owner movements', 'Galaw ng may-ari'),
-                      style: context.strongStyle,
-                    ),
-                    Text(
-                      t(
-                        'Separate from sales and profit. Personal stock use is valued at cost.',
-                        'Hiwalay sa benta at tubo. Ang gamit sa bahay ay nakabase sa puhunan.',
-                      ),
-                      style: TextStyle(
-                        color: context.colors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    gap,
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final kind in OwnerMoveKind.values)
-                          ChoiceChip(
-                            key: ValueKey('owner-kind-${kind.code}'),
-                            label: Text(_moveLabel(t, kind)),
-                            selected: _ownerKind == kind,
-                            onSelected: (_) => setState(() {
-                              _ownerKind = kind;
-                              _ownerError = null;
-                            }),
-                          ),
-                      ],
-                    ),
-                    gap,
-                    if (_ownerKind == OwnerMoveKind.personalConsumption) ...[
-                      if (trackedProducts.isEmpty)
-                        Text(
-                          t(
-                            'No tracked products available.',
-                            'Walang binibilang na paninda.',
-                          ),
-                        )
-                      else ...[
-                        DropdownButtonFormField<String>(
-                          key: const ValueKey('owner-product'),
-                          initialValue: _selectedProductId,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            labelText: t('Product', 'Paninda'),
-                          ),
-                          items: [
-                            for (final p in trackedProducts)
-                              DropdownMenuItem(
-                                value: p.id,
-                                child: Text(
-                                  '${p.name} (${p.available ?? 0} ${t('pcs', 'piraso')})',
-                                ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      t('Cash movements', 'Galaw ng cash'),
+                                      style: TextStyle(
+                                        color: context.colors.textSecondary,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    signedPesos(summary.cashMovement),
+                                    style: context.strongStyle.copyWith(
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
                               ),
-                          ],
-                          onChanged: (v) =>
-                              setState(() => _selectedProductId = v),
-                        ),
-                        gap,
-                        TextField(
-                          key: const ValueKey('owner-pieces'),
-                          controller: _ownerPiecesCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            labelText: t('Pieces consumed', 'Pirasong kinuha'),
-                          ),
-                        ),
-                      ],
-                    ] else
-                      TextField(
-                        key: const ValueKey('owner-amount'),
-                        controller: _ownerAmountCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          labelText: t('Amount (₱)', 'Halaga (₱)'),
-                        ),
-                      ),
-                    gap,
-                    TextField(
-                      key: const ValueKey('owner-notes'),
-                      controller: _ownerNotesCtrl,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                      ),
-                    ),
-                    if (_ownerError != null) ...[
-                      gap,
-                      Text(
-                        _ownerError!,
-                        style: TextStyle(
-                          color: context.colors.danger,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                    gap,
-                    FilledButton(
-                      key: const ValueKey('save-owner-move'),
-                      onPressed: _saving
-                          ? null
-                          : () => _saveOwnerMove(trackedProducts),
-                      child: Text(t('Save Owner Entry', 'I-save')),
-                    ),
-                  ],
-                ),
-              ),
-              if (moves.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(
-                  t('Owner movement history', 'Kasaysayan ng may-ari'),
-                  style: strong,
-                ),
-                gap,
-                for (final m in moves)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: context.colors.surface,
-                        borderRadius: corners,
-                        border: Border.all(color: context.colors.border),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
+                              if (summary.ownerCapitalIn > 0 ||
+                                  summary.ownerCashWithdrawals > 0) ...[
+                                const SizedBox(height: 4),
                                 Text(
-                                  '#${m.sequence} · ${_moveLabel(t, m.kind)}',
-                                  style: context.strongStyle,
+                                  t(
+                                    'Includes owner capital (${pesos(summary.ownerCapitalIn)}) and cash withdrawals (${pesos(summary.ownerCashWithdrawals)}).',
+                                    'Kasama ang dagdag puhunan (${pesos(summary.ownerCapitalIn)}) at kinuhang cash (${pesos(summary.ownerCashWithdrawals)}).',
+                                  ),
+                                  style: TextStyle(
+                                    color: context.colors.textSecondary,
+                                    fontSize: 11.5,
+                                  ),
                                 ),
-                                if (m.productName != null)
-                                  Text('${m.piecesRemoved} × ${m.productName}'),
-                                if (m.notes != null) Text(m.notes!),
                               ],
-                            ),
+                              const SizedBox(height: 4),
+                              Text(
+                                summary.hasOpeningCash
+                                    ? t(
+                                        'Expected cash = Opening cash + cash sales, cash utang payments, cash purchases, cash expenses & owner cash moves. Excludes GCash, Maya & personal stock.',
+                                        'Inaasahang cash = Panukli + cash sales, cash bayad sa utang, cash bili, cash gastos at owner cash. Hindi kasama ang GCash, Maya at gamit sa bahay.',
+                                      )
+                                    : t(
+                                        'Starting cash skipped (optional). Set an opening count below to compute expected drawer cash.',
+                                        'Walang panukli (opsyonal). Maglagay ng panukli sa ibaba para makita ang inaasahang cash.',
+                                      ),
+                                style: TextStyle(
+                                  color: context.colors.textSecondary,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
                           ),
-                          if (m.amount != null)
-                            MoneyText(pesos(m.amount!), style: strong),
+                        ),
+                        if (summary.closingCash != null) ...[
+                          const Divider(),
+                          Text(
+                            '${t("Actual closing count", "Aktwal na bilang")}: ${pesos(summary.closingCash!)}',
+                            style: context.strongStyle,
+                          ),
+                          if (summary.closingVariance != null)
+                            Text(
+                              summary.closingVariance == 0
+                                  ? t('Exact match', 'Eksakto')
+                                  : '${t("Difference", "Pagkakaiba")}: ${signedPesos(summary.closingVariance!)}',
+                              style: TextStyle(
+                                color: summary.closingVariance == 0
+                                    ? context.colors.primaryStrong
+                                    : context.colors.danger,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                         ],
-                      ),
+                      ],
                     ),
                   ),
-              ],
+                  const SizedBox(height: 14),
+                  Text(
+                    t('Drawer Cash Counts', 'Bilang ng Cash Drawer'),
+                    style: strong,
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: context.colors.surface,
+                      borderRadius: corners,
+                      border: Border.all(color: context.colors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          t(
+                            'Opening & closing count (optional)',
+                            'Panimula at huling bilang (opsyonal)',
+                          ),
+                          style: context.strongStyle,
+                        ),
+                        gap,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                key: const ValueKey('opening-cash-field'),
+                                controller: _openingCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  labelText: t(
+                                    'Opening cash (₱)',
+                                    'Panukli (₱)',
+                                  ),
+                                  hintText: '0.00',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              key: const ValueKey('save-opening-cash'),
+                              onPressed: _saving ? null : _saveOpeningCash,
+                              child: Text(t('Set', 'Itakda')),
+                            ),
+                          ],
+                        ),
+                        gap,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                key: const ValueKey('closing-cash-field'),
+                                controller: _closingCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  labelText: t(
+                                    'Closing count (₱)',
+                                    'Huling bilang (₱)',
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              key: const ValueKey('save-closing-cash'),
+                              onPressed: _saving ? null : _saveClosingCash,
+                              child: Text(t('Compare', 'Ihambing')),
+                            ),
+                          ],
+                        ),
+                        if (_drawerError != null) ...[
+                          gap,
+                          Text(
+                            _drawerError!,
+                            style: TextStyle(
+                              color: context.colors.danger,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    t(
+                      'Capital, Withdrawals & Personal Stock',
+                      'Puhunan, Kuha ng Cash at Gamit sa Bahay',
+                    ),
+                    style: strong,
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: context.colors.surface,
+                      borderRadius: corners,
+                      border: Border.all(color: context.colors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          t(
+                            'Separate from drawer counts, sales, and profit.',
+                            'Hiwalay sa bilang ng drawer, benta, at tubo.',
+                          ),
+                          style: TextStyle(
+                            color: context.colors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                        gap,
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final kind in OwnerMoveKind.values)
+                              ChoiceChip(
+                                key: ValueKey('owner-kind-${kind.code}'),
+                                label: Text(_moveLabel(t, kind)),
+                                selected: _ownerKind == kind,
+                                onSelected: (_) => setState(() {
+                                  _ownerKind = kind;
+                                  _ownerError = null;
+                                }),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          switch (_ownerKind) {
+                            OwnerMoveKind.capitalIn => t(
+                              'Adds cash to the drawer without increasing sales or profit.',
+                              'Nagdadagdag ng cash sa drawer nang hindi nadadagdagan ang benta o tubo.',
+                            ),
+                            OwnerMoveKind.cashWithdrawal => t(
+                              'Deducts cash from the drawer without counting as an expense.',
+                              'Nagbabawas ng cash sa drawer nang hindi binibilang bilang gastos.',
+                            ),
+                            OwnerMoveKind.personalConsumption => t(
+                              'Removes tracked stock at cost with no cash drawer change.',
+                              'Nagbabawas ng stock ayon sa puhunan nang walang bawas sa drawer cash.',
+                            ),
+                          },
+                          style: TextStyle(
+                            color: context.colors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                        gap,
+                        if (_ownerKind ==
+                            OwnerMoveKind.personalConsumption) ...[
+                          if (trackedProducts.isEmpty)
+                            Text(
+                              t(
+                                'No tracked products available.',
+                                'Walang binibilang na paninda.',
+                              ),
+                            )
+                          else ...[
+                            DropdownButtonFormField<String>(
+                              key: const ValueKey('owner-product'),
+                              initialValue: _selectedProductId,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                labelText: t('Product', 'Paninda'),
+                              ),
+                              items: [
+                                for (final p in trackedProducts)
+                                  DropdownMenuItem(
+                                    value: p.id,
+                                    child: Text(
+                                      '${p.name} (${p.available ?? 0} ${t('pcs', 'piraso')})',
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (v) =>
+                                  setState(() => _selectedProductId = v),
+                            ),
+                            gap,
+                            TextField(
+                              key: const ValueKey('owner-pieces'),
+                              controller: _ownerPiecesCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                labelText: t(
+                                  'Pieces consumed',
+                                  'Pirasong kinuha',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ] else
+                          TextField(
+                            key: const ValueKey('owner-amount'),
+                            controller: _ownerAmountCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              labelText: t('Amount (₱)', 'Halaga (₱)'),
+                            ),
+                          ),
+                        gap,
+                        TextField(
+                          key: const ValueKey('owner-notes'),
+                          controller: _ownerNotesCtrl,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: t('Notes (optional)', 'Tala (opsyonal)'),
+                          ),
+                        ),
+                        if (_ownerError != null) ...[
+                          gap,
+                          Text(
+                            _ownerError!,
+                            style: TextStyle(
+                              color: context.colors.danger,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                        gap,
+                        FilledButton(
+                          key: const ValueKey('save-owner-move'),
+                          onPressed: _saving
+                              ? null
+                              : () => _saveOwnerMove(trackedProducts),
+                          child: Text(t('Save Owner Entry', 'I-save')),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (moves.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      t('Owner movement history', 'Kasaysayan ng may-ari'),
+                      style: strong,
+                    ),
+                    gap,
+                    for (final m in moves)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: context.colors.surface,
+                            borderRadius: corners,
+                            border: Border.all(color: context.colors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '#${m.sequence} · ${_moveLabel(t, m.kind)}',
+                                      style: context.strongStyle,
+                                    ),
+                                    if (m.productName != null)
+                                      Text(
+                                        '${m.piecesRemoved} × ${m.productName}',
+                                      ),
+                                    if (m.notes != null) Text(m.notes!),
+                                  ],
+                                ),
+                              ),
+                              if (m.amount != null)
+                                MoneyText(pesos(m.amount!), style: strong),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
             ],
           );
         },

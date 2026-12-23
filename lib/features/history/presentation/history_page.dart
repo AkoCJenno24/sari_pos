@@ -51,6 +51,7 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
+  HistoryFilter _filter = HistoryFilter.all;
   late Future<List<FinancialHistoryEntry>> _historyFuture = widget.workspace
       .listFinancialHistory();
 
@@ -60,130 +61,293 @@ class _HistoryPageState extends State<HistoryPage> {
     });
   }
 
+  String _filterLabel(Language t, HistoryFilter f) => switch (f) {
+    HistoryFilter.all => t('All', 'Lahat'),
+    HistoryFilter.sales => t('Sales', 'Benta'),
+    HistoryFilter.corrections => t('Returns & Voids', 'Balik & Void'),
+    HistoryFilter.money => t('Expenses & Cash', 'Gastos & Cash'),
+  };
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
     return DemoPage(
       title: t('Financial History', 'Kasaysayan'),
       back: () => Navigator.maybePop(context),
+      trailing: TextButton.icon(
+        key: const ValueKey('open-cost-corrections'),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        onPressed: () async {
+          final revised = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute<bool>(
+              builder: (_) => CostCorrectionPage(widget.workspace),
+            ),
+          );
+          if (revised == true && mounted) _reload();
+        },
+        icon: const Icon(Icons.edit_note, size: 18),
+        label: Text(t('Fix Costs', 'Puhunan')),
+      ),
       child: FutureBuilder<List<FinancialHistoryEntry>>(
         future: _historyFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
-          final entries = snapshot.data ?? const [];
+          final allEntries = snapshot.data ?? const [];
+          final filtered = filterHistoryEntries(allEntries, _filter);
+          final groups = groupHistoryByDay(filtered);
+          final c = context.colors;
+
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: const ValueKey('open-cost-corrections'),
-                  onPressed: () async {
-                    final revised = await Navigator.push<bool>(
-                      context,
-                      MaterialPageRoute<bool>(
-                        builder: (_) => CostCorrectionPage(widget.workspace),
-                      ),
-                    );
-                    if (revised == true && mounted) _reload();
-                  },
-                  icon: const Icon(Icons.edit_note),
-                  label: Text(t('Fix Costs', 'Puhunan')),
+              if (allEntries.isNotEmpty) ...[
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final f in HistoryFilter.values) ...[
+                        ChoiceChip(
+                          key: ValueKey('history-filter-${f.name}'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(_filterLabel(t, f)),
+                          selected: _filter == f,
+                          onSelected: (_) => setState(() => _filter = f),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                    ],
+                  ),
                 ),
-              ),
-              gap,
+                const SizedBox(height: 8),
+              ],
               Expanded(
-                child: entries.isEmpty
-                    ? SariEmptyState(
-                        icon: Icons.history_rounded,
-                        title: t(
-                          'No activity recorded yet.',
-                          'Wala pang tala.',
+                child: groups.isEmpty
+                    ? Center(
+                        child: SingleChildScrollView(
+                          child: SariEmptyState(
+                            icon: Icons.history_rounded,
+                            title: allEntries.isEmpty
+                                ? t(
+                                    'No activity recorded yet.',
+                                    'Wala pang tala.',
+                                  )
+                                : t(
+                                    'No matching history entries.',
+                                    'Walang tugmang tala sa filter.',
+                                  ),
+                            actionLabel: allEntries.isEmpty
+                                ? null
+                                : t('Show all', 'Ipakita lahat'),
+                            onAction: allEntries.isEmpty
+                                ? null
+                                : () => setState(
+                                    () => _filter = HistoryFilter.all,
+                                  ),
+                          ),
                         ),
                       )
-                    : ListView.separated(
+                    : ListView(
                         padding: const EdgeInsets.only(bottom: 56),
-                        itemCount: entries.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) {
-                          final e = entries[index];
-                          final c = context.colors;
-                          final isEditableSale =
-                              e.kind == 'sale' && !e.isVoided;
-                          return Material(
-                            color: c.surface,
-                            borderRadius: corners,
-                            child: InkWell(
-                              key: ValueKey('history-entry-${e.sequence}'),
-                              borderRadius: corners,
-                              onTap: e.kind == 'sale'
-                                  ? () async {
-                                      final changed =
-                                          await Navigator.push<bool>(
-                                            context,
-                                            MaterialPageRoute<bool>(
-                                              builder: (_) =>
-                                                  SaleCorrectionPage(
-                                                    widget.workspace,
-                                                    e.operationId,
+                        children: [
+                          for (final group in groups) ...[
+                            Padding(
+                              key: ValueKey(
+                                'history-day-${group.businessDate}',
+                              ),
+                              padding: const EdgeInsets.only(top: 6, bottom: 6),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    group.businessDate,
+                                    style: context.strongStyle.copyWith(
+                                      fontSize: 13.5,
+                                      color: c.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c.elevatedSurface,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '${group.entries.length}',
+                                      style: TextStyle(
+                                        color: c.textSecondary,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            for (final e in group.entries)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Material(
+                                  color: c.surface,
+                                  borderRadius: corners,
+                                  child: InkWell(
+                                    key: ValueKey(
+                                      'history-entry-${e.sequence}',
+                                    ),
+                                    borderRadius: corners,
+                                    onTap: e.kind == 'sale'
+                                        ? () async {
+                                            final changed =
+                                                await Navigator.push<bool>(
+                                                  context,
+                                                  MaterialPageRoute<bool>(
+                                                    builder: (_) =>
+                                                        SaleCorrectionPage(
+                                                          widget.workspace,
+                                                          e.operationId,
+                                                        ),
+                                                  ),
+                                                );
+                                            if (changed == true && mounted) {
+                                              _reload();
+                                            }
+                                          }
+                                        : null,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        borderRadius: corners,
+                                        border: Border.all(
+                                          color: e.isVoided
+                                              ? c.danger
+                                              : (e.kind == 'sale_return'
+                                                    ? c.warning
+                                                    : c.border),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Wrap(
+                                                  spacing: 6,
+                                                  runSpacing: 4,
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
+                                                  children: [
+                                                    Text(
+                                                      e.title,
+                                                      style: context.strongStyle
+                                                          .copyWith(
+                                                            fontSize: 14.5,
+                                                          ),
+                                                    ),
+                                                    if (e.isVoided)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 6,
+                                                              vertical: 2,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          color: c.dangerSoft,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                6,
+                                                              ),
+                                                        ),
+                                                        child: Text(
+                                                          'VOIDED',
+                                                          style: TextStyle(
+                                                            color: c.danger,
+                                                            fontSize: 10.5,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                          ),
+                                                        ),
+                                                      )
+                                                    else if (e.kind ==
+                                                        'sale_return')
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 6,
+                                                              vertical: 2,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          color: c.warningSoft,
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                6,
+                                                              ),
+                                                        ),
+                                                        child: Text(
+                                                          t(
+                                                            'Item Return',
+                                                            'Balik Paninda',
+                                                          ),
+                                                          style: TextStyle(
+                                                            color: c.warning,
+                                                            fontSize: 10.5,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  e.summary,
+                                                  style: TextStyle(
+                                                    color: c.textSecondary,
+                                                    fontSize: 12.5,
+                                                  ),
+                                                ),
+                                                if (e.notes != null)
+                                                  Text(
+                                                    e.notes!,
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (e.amount != null)
+                                            MoneyText(
+                                              pesos(e.amount!),
+                                              style: context.strongStyle
+                                                  .copyWith(
+                                                    color: e.isVoided
+                                                        ? c.danger
+                                                        : c.primaryStrong,
                                                   ),
                                             ),
-                                          );
-                                      if (changed == true && mounted) _reload();
-                                    }
-                                  : null,
-                              child: Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  borderRadius: corners,
-                                  border: Border.all(
-                                    color: e.isVoided ? c.danger : c.border,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            e.title,
-                                            style: context.strongStyle,
-                                          ),
-                                          Text(
-                                            '${e.businessDate} · ${e.summary}',
-                                            style: TextStyle(
+                                          if (e.kind == 'sale')
+                                            Icon(
+                                              Icons.chevron_right,
                                               color: c.textSecondary,
-                                              fontSize: 13,
                                             ),
-                                          ),
-                                          if (e.notes != null) Text(e.notes!),
                                         ],
                                       ),
                                     ),
-                                    if (e.amount != null)
-                                      MoneyText(
-                                        pesos(e.amount!),
-                                        style: context.strongStyle.copyWith(
-                                          color: e.isVoided
-                                              ? c.danger
-                                              : c.primaryStrong,
-                                        ),
-                                      ),
-                                    if (isEditableSale)
-                                      Icon(
-                                        Icons.chevron_right,
-                                        color: c.textSecondary,
-                                      ),
-                                  ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
+                          ],
+                        ],
                       ),
               ),
             ],
@@ -230,10 +394,27 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  t(
-                    'This preserves the original sale as VOIDED and restores stock and debt.',
-                    'Mananatili ang tala bilang VOIDED at ibabalik ang stock at utang.',
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: context.colors.dangerSoft,
+                    borderRadius: innerCorners,
+                  ),
+                  child: Text(
+                    detail.customerNickname != null
+                        ? t(
+                            'Effects: Preserves sale as VOIDED, restores all tracked stock, and reverses utang added to ${detail.customerNickname}.',
+                            'Epekto: Mananatili bilang VOIDED, ibabalik ang lahat ng stock, at aalisin ang utang ni ${detail.customerNickname}.',
+                          )
+                        : t(
+                            'Effects: Preserves sale as VOIDED, restores all tracked stock, and reverses payment totals.',
+                            'Epekto: Mananatili bilang VOIDED, ibabalik ang lahat ng stock, at babawiin ang bayad.',
+                          ),
+                    style: TextStyle(
+                      color: context.colors.danger,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 gap,
@@ -391,6 +572,45 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                       ),
                   ],
                 ),
+                gap,
+                Container(
+                  key: const ValueKey('return-effect-summary'),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: context.colors.primarySoft,
+                    borderRadius: innerCorners,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${t("Return value", "Halaga ng balik")}: ${pesos(qty * line.unitPrice)}',
+                        style: context.strongStyle.copyWith(fontSize: 13),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        resalable
+                            ? t(
+                                'Stock: Adds $qty back to sellable stock.',
+                                'Stock: Ibabalik ang $qty sa maibebentang stock.',
+                              )
+                            : t(
+                                'Stock: Damaged/unsellable — not added back to sellable stock.',
+                                'Stock: Sira/hindi maibebenta — hindi ibabalik sa stock.',
+                              ),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      if (detail.customerNickname != null)
+                        Text(
+                          t(
+                            'Debt: Reduces ${detail.customerNickname}\'s utang first; any excess is refunded.',
+                            'Utang: Ibawas muna sa utang ni ${detail.customerNickname}; ang sobra ay refund.',
+                          ),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -456,29 +676,90 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
           if (detail == null) {
             return Center(child: Text(t('Sale not found.', 'Hindi mahanap.')));
           }
+          final hasReturns = detail.lines.any((l) => l.returnedQuantity > 0);
+          final c = context.colors;
           return ListView(
+            padding: const EdgeInsets.only(bottom: 24),
             children: [
-              Text(
-                '${t("Sale", "Benta")} #${detail.sequence}${detail.isVoided ? ' (VOIDED)' : ''}',
-                style: amount,
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: detail.isVoided ? c.dangerSoft : c.surface,
+                  borderRadius: corners,
+                  border: Border.all(
+                    color: detail.isVoided ? c.danger : c.border,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${t("Sale", "Benta")} #${detail.sequence}${detail.isVoided ? ' (VOIDED)' : ''}',
+                            style: context.amountStyle.copyWith(fontSize: 22),
+                          ),
+                        ),
+                        if (hasReturns && !detail.isVoided)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.warningSoft,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              t('Has returns', 'May naibalik'),
+                              style: TextStyle(
+                                color: c.warning,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${detail.businessDate} · ${pesos(detail.total)}${detail.paymentMethod != null ? ' · ${detail.paymentMethod!.toUpperCase()}' : ''}',
+                      style: context.strongStyle.copyWith(
+                        fontSize: 14.5,
+                        color: detail.isVoided ? c.danger : c.primaryStrong,
+                      ),
+                    ),
+                    if (detail.customerNickname != null)
+                      Text(
+                        '${t("Customer", "Suki")}: ${detail.customerNickname!}',
+                        style: TextStyle(color: c.textSecondary),
+                      ),
+                  ],
+                ),
               ),
-              gap,
+              const SizedBox(height: 14),
               Text(
-                '${detail.businessDate} · ${pesos(detail.total)}',
+                t('Items & Item Returns', 'Mga Paninda at Balik'),
                 style: strong,
               ),
-              if (detail.customerNickname != null)
-                Text('${t("Customer", "Suki")}: ${detail.customerNickname!}'),
-              const SizedBox(height: 12),
+              Text(
+                t(
+                  'Return individual items without voiding the entire sale.',
+                  'Maaaring ibalik ang piling paninda nang hindi bina-void ang buong benta.',
+                ),
+                style: TextStyle(color: c.textSecondary, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
               for (final line in detail.lines)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: context.colors.surface,
+                      color: c.surface,
                       borderRadius: corners,
-                      border: Border.all(color: context.colors.border),
+                      border: Border.all(color: c.border),
                     ),
                     child: Row(
                       children: [
@@ -492,6 +773,10 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                               ),
                               Text(
                                 '${pesos(line.unitPrice)} · ${t("Returned", "Naibalik")}: ${line.returnedQuantity}',
+                                style: TextStyle(
+                                  color: c.textSecondary,
+                                  fontSize: 12.5,
+                                ),
                               ),
                             ],
                           ),
@@ -507,16 +792,47 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                   ),
                 ),
               if (!detail.isVoided) ...[
-                gap,
-                OutlinedButton.icon(
-                  key: const ValueKey('void-sale-button'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    foregroundColor: context.colors.danger,
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    borderRadius: corners,
+                    border: Border.all(color: c.danger.withValues(alpha: 0.45)),
                   ),
-                  onPressed: () => _showVoidDialog(detail),
-                  icon: const Icon(Icons.cancel_outlined),
-                  label: Text(t('Void Sale', 'I-void ang Benta')),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        t('Full Sale Void', 'I-void ang Buong Benta'),
+                        style: context.strongStyle.copyWith(color: c.danger),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        hasReturns
+                            ? t(
+                                'This sale already has returned items and can no longer be voided in full.',
+                                'May naibalik nang paninda ang bentang ito kaya hindi na ma-void nang buo.',
+                              )
+                            : t(
+                                'Cancels the entire sale, restores all tracked stock, and reverses utang added by this sale.',
+                                'Kakanselahin ang buong benta, ibabalik ang lahat ng stock, at babawiin ang utang.',
+                              ),
+                        style: TextStyle(color: c.textSecondary, fontSize: 12),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        key: const ValueKey('void-sale-button'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          foregroundColor: c.danger,
+                        ),
+                        onPressed: () => _showVoidDialog(detail),
+                        icon: const Icon(Icons.cancel_outlined),
+                        label: Text(t('Void Sale', 'I-void ang Benta')),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ],

@@ -297,74 +297,102 @@ class _ProductPhotoCropPageState extends State<ProductPhotoCropPage> {
               Expanded(
                 child: OutlinedButton.icon(
                   key: const ValueKey('crop-zoom-out'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
                   onPressed: img == null || _exporting
                       ? null
                       : () => _stepZoom(0.8),
                   icon: const Icon(Icons.zoom_out, size: 18),
-                  label: Text(t('Zoom −', 'Liit')),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(t('Zoom −', 'Liit'), maxLines: 1),
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: OutlinedButton.icon(
                   key: const ValueKey('crop-reset'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
                   onPressed: img == null || _exporting || _viewportSize == null
                       ? null
                       : () => _resetTransform(_viewportSize!),
                   icon: const Icon(Icons.restart_alt, size: 18),
-                  label: Text(t('Reset', 'I-reset')),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(t('Reset', 'I-reset'), maxLines: 1),
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: OutlinedButton.icon(
                   key: const ValueKey('crop-zoom-in'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
                   onPressed: img == null || _exporting
                       ? null
                       : () => _stepZoom(1.25),
                   icon: const Icon(Icons.zoom_in, size: 18),
-                  label: Text(t('Zoom +', 'Laki')),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(t('Zoom +', 'Laki'), maxLines: 1),
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  key: const ValueKey('crop-cancel'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 52),
-                  ),
-                  onPressed: _exporting ? null : () => Navigator.pop(context),
-                  child: Text(t('Cancel', 'Kanselahin')),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: FilledButton.icon(
-                  key: const ValueKey('crop-confirm'),
-                  onPressed: img == null || _exporting ? null : _confirmCrop,
-                  icon: _exporting
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: c.onPrimary,
-                          ),
-                        )
-                      : const Icon(Icons.crop),
-                  label: Text(
-                    _exporting
-                        ? t('Saving...', 'Sine-save...')
-                        : t('Use Photo', 'Gamitin'),
+          SafeArea(
+            top: false,
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    key: const ValueKey('crop-cancel'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 52),
+                    ),
+                    onPressed: _exporting ? null : () => Navigator.pop(context),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(t('Cancel', 'Kanselahin'), maxLines: 1),
+                    ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    key: const ValueKey('crop-confirm'),
+                    onPressed: img == null || _exporting ? null : _confirmCrop,
+                    icon: _exporting
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: c.onPrimary,
+                            ),
+                          )
+                        : const Icon(Icons.crop),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _exporting
+                            ? t('Saving...', 'Sine-save...')
+                            : t('Use Photo', 'Gamitin'),
+                        maxLines: 1,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

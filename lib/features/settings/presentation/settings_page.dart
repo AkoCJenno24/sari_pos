@@ -38,6 +38,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   AccountBinding? _account;
   PlanEntitlement? _entitlement;
+  RecoveryState _recovery = const RecoveryState();
   OwnerLockConfig _lockConfig = const OwnerLockConfig(enabled: false);
   int _categoryCount = 0;
   bool _loading = true;
@@ -51,16 +52,62 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _load() async {
     final account = await widget.workspace.getAccountBinding();
     final entitlement = await widget.workspace.getPlanEntitlement();
+    final recovery = await widget.workspace.getRecoveryState();
     final lockConfig = await widget.workspace.getOwnerLockConfig();
     final categories = await widget.workspace.listProductCategories();
     if (!mounted) return;
     setState(() {
       _account = account;
       _entitlement = entitlement;
+      _recovery = recovery;
       _lockConfig = lockConfig;
       _categoryCount = categories.length;
       _loading = false;
     });
+  }
+
+  String _formatDate(int utcMs) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(
+      utcMs,
+      isUtc: true,
+    ).add(const Duration(hours: 8));
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  String _backupStatusLabel(String Function(String, String) t) {
+    if (_account == null) {
+      return t(
+        'Register once online to enable backup & restore',
+        'Magrehistro online para sa backup at restore',
+      );
+    }
+    final last = _recovery.lastSuccessAt != null
+        ? _formatDate(_recovery.lastSuccessAt!)
+        : null;
+    if (_recovery.hasPendingChanges) {
+      return last != null
+          ? t(
+              '${_recovery.pendingCount} pending change(s) · Last: $last',
+              '${_recovery.pendingCount} hindi pa naka-backup · Huli: $last',
+            )
+          : t(
+              '${_recovery.pendingCount} pending change(s) · Not backed up yet',
+              '${_recovery.pendingCount} hindi pa naka-backup · Wala pang backup',
+            );
+    }
+    if (last != null) {
+      return t(
+        'Up to date · Last backup: $last',
+        'Updated · Huling backup: $last',
+      );
+    }
+    return t(
+      'Ready · Tap to back up or restore store data',
+      'Handa · Pindutin para mag-backup o mag-restore',
+    );
   }
 
   String _planSummary(PlanEntitlement? ent, String Function(String, String) t) {
@@ -182,6 +229,71 @@ class _SettingsPageState extends State<SettingsPage> {
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 60),
               children: [
+                Container(
+                  key: const ValueKey('settings-status-summary'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    borderRadius: corners,
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t('Current Status', 'Kasalukuyang Status'),
+                        style: context.strongStyle.copyWith(fontSize: 15),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          _StatusPill(
+                            icon: Icons.workspace_premium_outlined,
+                            label: _planSummary(_entitlement, t.call),
+                            bg: c.primarySoft,
+                            fg: c.primaryStrong,
+                          ),
+                          _StatusPill(
+                            icon: _recovery.hasPendingChanges
+                                ? Icons.cloud_upload_outlined
+                                : Icons.cloud_done_outlined,
+                            label: _account == null
+                                ? t('Backup off', 'Walang backup')
+                                : (_recovery.hasPendingChanges
+                                      ? t(
+                                          '${_recovery.pendingCount} pending',
+                                          '${_recovery.pendingCount} nakabinbin',
+                                        )
+                                      : t('Backed up', 'Naka-backup')),
+                            bg: _recovery.hasPendingChanges
+                                ? c.warningSoft
+                                : c.elevatedSurface,
+                            fg: _recovery.hasPendingChanges
+                                ? c.warning
+                                : c.textSecondary,
+                          ),
+                          _StatusPill(
+                            icon: _lockConfig.enabled
+                                ? Icons.lock_outline
+                                : Icons.lock_open_outlined,
+                            label: _lockConfig.enabled
+                                ? t('Lock ON', 'Lock ON')
+                                : t('Lock OFF', 'Lock OFF'),
+                            bg: _lockConfig.enabled
+                                ? c.primarySoft
+                                : c.elevatedSurface,
+                            fg: _lockConfig.enabled
+                                ? c.primaryStrong
+                                : c.textSecondary,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
                 // Section 1: Account & Profile
                 _SectionHeader(t('ACCOUNT & PROFILE', 'ACCOUNT AT PROFILE')),
                 _SettingsCard(
@@ -321,15 +433,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         style: context.strongStyle.copyWith(fontSize: 16),
                       ),
                       subtitle: Text(
-                        _account != null
-                            ? t(
-                                'Back up or restore your store data',
-                                'I-backup o i-restore ang datos ng tindahan',
-                              )
-                            : t(
-                                'Register once online to enable backup & restore',
-                                'Magrehistro online para sa backup at restore',
-                              ),
+                        _backupStatusLabel(t.call),
+                        key: const ValueKey('settings-backup-status'),
                       ),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
@@ -436,7 +541,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       subtitle: Text(
                         t.filipino
-                            ? 'Kasakuluyang wika: Filipino'
+                            ? 'Kasalukuyang wika: Filipino'
                             : 'Current language: English',
                       ),
                       value: t.filipino,
@@ -554,6 +659,48 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
     );
   }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    required this.icon,
+    required this.label,
+    required this.bg,
+    required this.fg,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: fg),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: fg,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _SectionHeader extends StatelessWidget {

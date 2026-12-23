@@ -7,7 +7,9 @@ import '../../catalog/application/store_workspace.dart';
 import '../../cloud/application/cloud_gateway.dart';
 import '../../cloud/domain/plan_entitlements.dart';
 import '../../cloud/presentation/subscription_plan_page.dart';
+import '../../history/presentation/history_page.dart';
 import '../../reports/domain/reports.dart';
+import '../../reports/presentation/report_period_selector.dart';
 import '../domain/analytics.dart';
 import 'analytics_charts.dart';
 
@@ -95,15 +97,17 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     });
   }
 
-  String _presetLabel(Language t, ReportPreset p) => switch (p) {
-    ReportPreset.today => t('Today', 'Ngayon'),
-    ReportPreset.yesterday => t('Yesterday', 'Kahapon'),
-    ReportPreset.thisWeek => t('This week', 'Linggong ito'),
-    ReportPreset.thisMonth => t('This month', 'Buwang ito'),
-    ReportPreset.last7Days => t('Last 7 days', '7 araw'),
-    ReportPreset.lastMonth => t('Last month', 'Nakaraang buwan'),
-    ReportPreset.custom => t('Custom', 'Custom'),
-  };
+  Future<void> _openCostCorrections() async {
+    final revised = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => CostCorrectionPage(widget.workspace),
+      ),
+    );
+    if (revised == true && mounted) {
+      setState(() => _future = _load());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -258,37 +262,18 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
   Widget _buildContent(BuildContext context, StoreAnalytics a) {
     final t = Language.of(context);
-    final c = context.colors;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final p in _presetOrder) ...[
-                ChoiceChip(
-                  key: ValueKey('analytics-preset-${p.name}'),
-                  label: Text(_presetLabel(t, p)),
-                  selected: _preset == p,
-                  onSelected: (_) => p == ReportPreset.custom
-                      ? _pickCustomRange()
-                      : _selectPreset(p),
-                ),
-                const SizedBox(width: 6),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '${a.range.effectiveStart} → ${a.range.effectiveEnd}',
-          style: TextStyle(
-            color: c.textSecondary,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-          ),
+        ReportPeriodSelector(
+          keyPrefix: 'analytics-preset',
+          presets: _presetOrder,
+          selectedPreset: _preset,
+          effectiveStart: a.range.effectiveStart,
+          effectiveEnd: a.range.effectiveEnd,
+          onSelectPreset: _selectPreset,
+          onPickCustom: _pickCustomRange,
         ),
         const SizedBox(height: 10),
         Row(
@@ -402,19 +387,38 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
           ),
         ),
         const SizedBox(height: 12),
-        _AnalyticsCard(
-          key: const ValueKey('analytics-sales-bar-card'),
-          title: t('Daily sales trend', 'Benta bawat araw'),
-          subtitle: t(
-            'Tap any bar for details',
-            'Pindutin ang bar para sa detalye',
-          ),
-          child: SalesBarChart(points: a.dailyTrend),
+        Builder(
+          builder: (context) {
+            final bestDay = a.dailyTrend.isEmpty
+                ? null
+                : a.dailyTrend.reduce(
+                    (curr, next) =>
+                        next.salesTotal > curr.salesTotal ? next : curr,
+                  );
+            return _AnalyticsCard(
+              key: const ValueKey('analytics-sales-bar-card'),
+              title: t('Daily sales trend', 'Benta bawat araw'),
+              subtitle: bestDay != null && bestDay.salesTotal > 0
+                  ? t(
+                      'Best day: ${bestDay.label} (${pesos(bestDay.salesTotal)}) · Tap any bar',
+                      'Pinakamataas: ${bestDay.label} (${pesos(bestDay.salesTotal)})',
+                    )
+                  : t(
+                      'Tap any bar for details',
+                      'Pindutin ang bar para sa detalye',
+                    ),
+              child: SalesBarChart(points: a.dailyTrend),
+            );
+          },
         ),
         const SizedBox(height: 12),
         _AnalyticsCard(
           key: const ValueKey('analytics-payment-mix-card'),
           title: t('Payment mix', 'Paraan ng bayad'),
+          subtitle: t(
+            'Reconciled total: ${pesos(a.salesTotal)}',
+            'Kabuuang benta: ${pesos(a.salesTotal)}',
+          ),
           child: PaymentMixBar(slices: a.paymentMix),
         ),
         const SizedBox(height: 12),
@@ -437,12 +441,32 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               color: c.warningSoft,
               borderRadius: corners,
             ),
-            child: Text(
-              t(
-                '${pesos(a.unknownCostSales)} of sales have missing costs. Add costs in History to improve profit accuracy.',
-                'May ${pesos(a.unknownCostSales)} na benta na walang puhunan. Magdagdag ng puhunan sa Kasaysayan.',
-              ),
-              style: TextStyle(color: c.warning, fontSize: 12.5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  t(
+                    '${pesos(a.unknownCostSales)} of sales have missing costs. Add costs to improve known profit accuracy.',
+                    'May ${pesos(a.unknownCostSales)} na benta na walang puhunan. Magdagdag ng puhunan para mas tumpak ang tubo.',
+                  ),
+                  style: TextStyle(
+                    color: c.warning,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  key: const ValueKey('analytics-fix-costs-button'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: c.warning,
+                  ),
+                  onPressed: _openCostCorrections,
+                  icon: const Icon(Icons.edit_note, size: 16),
+                  label: Text(t('Fix missing costs', 'Ayusin ang puhunan')),
+                ),
+              ],
             ),
           ),
         ],
@@ -468,12 +492,24 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         ? a.slowMovers
         : a.slowMovers.take(5).toList();
 
+    final totalUnitsSold = sorted.fold<int>(0, (s, r) => s + r.piecesSold);
+    final totalCategoryRevenue = a.categoryBreakdown.fold<int>(
+      0,
+      (s, c) => s + c.revenue,
+    );
+
     return ListView(
       padding: const EdgeInsets.only(bottom: 72),
       children: [
         _AnalyticsCard(
           key: const ValueKey('analytics-top-sellers-card'),
           title: t('Top sellers', 'Pinakamabenta'),
+          subtitle: sorted.isEmpty
+              ? null
+              : t(
+                  '${sorted.length} products · $totalUnitsSold pcs sold',
+                  '${sorted.length} paninda · $totalUnitsSold piraso nabenta',
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -536,6 +572,12 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         _AnalyticsCard(
           key: const ValueKey('analytics-category-card'),
           title: t('Sales by category', 'Benta ayon sa kategorya'),
+          subtitle: a.categoryBreakdown.isEmpty
+              ? null
+              : t(
+                  '${a.categoryBreakdown.length} categories · ${pesos(totalCategoryRevenue)}',
+                  '${a.categoryBreakdown.length} kategorya · ${pesos(totalCategoryRevenue)}',
+                ),
           child: a.categoryBreakdown.isEmpty
               ? Text(
                   t('No category data yet.', 'Wala pang datos ng kategorya.'),
@@ -647,16 +689,25 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: c.dangerSoft,
+                                color: (item.availableStock ?? 0) <= 0
+                                    ? c.dangerSoft
+                                    : c.warningSoft,
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
-                                t(
-                                  '${item.availableStock ?? 0} left',
-                                  '${item.availableStock ?? 0} natira',
-                                ),
+                                (item.availableStock ?? 0) <= 0
+                                    ? t(
+                                        'Out (${item.availableStock ?? 0})',
+                                        'Ubos (${item.availableStock ?? 0})',
+                                      )
+                                    : t(
+                                        '${item.availableStock ?? 0} left',
+                                        '${item.availableStock ?? 0} natira',
+                                      ),
                                 style: TextStyle(
-                                  color: c.danger,
+                                  color: (item.availableStock ?? 0) <= 0
+                                      ? c.danger
+                                      : c.warning,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 12,
                                 ),
@@ -776,12 +827,16 @@ class _TabButton extends StatelessWidget {
                 color: selected ? c.onPrimary : c.textSecondary,
               ),
               const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? c.onPrimary : c.textPrimary,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected ? c.onPrimary : c.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                  ),
                 ),
               ),
             ],

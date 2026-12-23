@@ -6,10 +6,7 @@ import '../../../l10n/language.dart';
 import '../domain/quick_sale.dart';
 
 Future<QuickSaleLine?> showQuickSaleDialog(BuildContext context) =>
-    showDialog<QuickSaleLine>(
-      context: context,
-      builder: (_) => const _QuickSaleDialog(),
-    );
+    showEntrySheet<QuickSaleLine>(context, child: const _QuickSaleDialog());
 
 class _QuickSaleDialog extends StatefulWidget {
   const _QuickSaleDialog();
@@ -22,10 +19,14 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
   final _price = TextEditingController();
   final _name = TextEditingController();
   final _cost = TextEditingController();
-  String? _error;
+  QuickSaleValidationError? _error;
+  final _priceFocus = FocusNode();
+  final _costFocus = FocusNode();
 
   @override
   void dispose() {
+    _priceFocus.dispose();
+    _costFocus.dispose();
     _price.dispose();
     _name.dispose();
     _cost.dispose();
@@ -33,7 +34,6 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
   }
 
   void _submit() {
-    final t = Language.of(context);
     final result = validateQuickSaleInput(
       id: const Uuid().v4(),
       priceText: _price.text,
@@ -41,17 +41,11 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
       costText: _cost.text,
     );
     if (result.error != null) {
-      setState(() {
-        _error = result.error == QuickSaleValidationError.invalidPrice
-            ? t(
-                'Enter a selling price above ₱0.00.',
-                'Maglagay ng presyong mas mataas sa ₱0.00.',
-              )
-            : t(
-                'Enter a valid unit cost or leave it blank.',
-                'Maglagay ng tamang puhunan o iwang blangko.',
-              );
-      });
+      setState(() => _error = result.error);
+      final focus = result.error == QuickSaleValidationError.invalidPrice
+          ? _priceFocus
+          : _costFocus;
+      focus.requestFocus();
       return;
     }
     Navigator.pop(context, result.value);
@@ -60,82 +54,69 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
-    return AlertDialog(
-      title: Text(t('Quick Sale', 'Mabilisang benta')),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_error != null) ...[
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: context.colors.dangerSoft,
-                  borderRadius: corners,
-                ),
-                child: Text(
-                  _error!,
-                  style: TextStyle(
-                    color: context.colors.danger,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              gap,
-            ],
-            TextField(
-              key: const ValueKey('quick-sale-price'),
-              controller: _price,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(
-                labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
-              ),
-            ),
-            gap,
-            TextField(
-              key: const ValueKey('quick-sale-name'),
-              controller: _name,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(
-                labelText: t('Item name (optional)', 'Pangalan (opsyonal)'),
-              ),
-            ),
-            gap,
-            TextField(
-              key: const ValueKey('quick-sale-cost'),
-              controller: _cost,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(
-                labelText: t('Unit cost (₱, optional)', 'Puhunan (opsyonal)'),
-                helperText: t(
-                  'Leave blank if cost is unknown.',
-                  'Iwang blangko kung hindi alam ang puhunan.',
-                ),
-              ),
-            ),
-          ],
+    return EntryForm(
+      fields: [
+        Text(
+          t('Quick Sale', 'Mabilisang benta'),
+          style: context.strongStyle.copyWith(fontSize: 20),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(t('Cancel', 'Kanselahin')),
+        const SizedBox(height: 16),
+        TextField(
+          key: const ValueKey('quick-sale-price'),
+          controller: _price,
+          focusNode: _priceFocus,
+          style: context.kpiAmountStyle,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            errorMaxLines: 3,
+            errorText: _error == QuickSaleValidationError.invalidPrice
+                ? t(
+                    'Enter a selling price above ₱0.00.',
+                    'Maglagay ng presyong mas mataas sa ₱0.00.',
+                  )
+                : null,
+            labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
+          ),
         ),
-        FilledButton(
-          key: const ValueKey('quick-sale-submit'),
-          onPressed: _submit,
-          child: Text(t('Add to sale', 'Idagdag')),
+        gap,
+        TextField(
+          key: const ValueKey('quick-sale-name'),
+          controller: _name,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            labelText: t('Item name (optional)', 'Pangalan (opsyonal)'),
+          ),
+        ),
+        gap,
+        TextField(
+          key: const ValueKey('quick-sale-cost'),
+          controller: _cost,
+          focusNode: _costFocus,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
+            labelText: t('Unit cost (₱, optional)', 'Puhunan (opsyonal)'),
+            errorMaxLines: 3,
+            errorText: _error == QuickSaleValidationError.invalidCost
+                ? t(
+                    'Enter a valid unit cost or leave it blank.',
+                    'Maglagay ng tamang puhunan o iwang blangko.',
+                  )
+                : null,
+            helperMaxLines: 2,
+            helperText: t(
+              'Leave blank if cost is unknown.',
+              'Iwang blangko kung hindi alam ang puhunan.',
+            ),
+          ),
         ),
       ],
+      submitKey: const ValueKey('quick-sale-submit'),
+      label: t('Add to sale', 'Idagdag'),
+      onSubmit: _submit,
     );
   }
 }

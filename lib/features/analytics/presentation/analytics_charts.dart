@@ -77,6 +77,8 @@ class _SalesBarChartState extends State<SalesBarChart> {
               Expanded(
                 child: Text(
                   selected.dateKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: c.primaryStrong,
                     fontWeight: FontWeight.w700,
@@ -84,13 +86,19 @@ class _SalesBarChartState extends State<SalesBarChart> {
                   ),
                 ),
               ),
-              Text(
-                '${pesos(selected.salesTotal)} · ${selected.saleCount} ${selected.saleCount == 1 ? t('sale', 'benta') : t('sales', 'benta')}',
-                style: TextStyle(
-                  color: c.primaryStrong,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  '${pesos(selected.salesTotal)} · ${selected.saleCount} ${selected.saleCount == 1 ? t('sale', 'benta') : t('sales', 'benta')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    color: c.primaryStrong,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ],
@@ -118,7 +126,8 @@ class _SalesBarChartState extends State<SalesBarChart> {
                     _BarColumn(
                       width: useScroll
                           ? barWidth
-                          : constraints.maxWidth / points.length,
+                          : (constraints.maxWidth / points.length)
+                                .floorToDouble(),
                       chartHeight: chartHeight,
                       fraction: maxSales > 0
                           ? points[i].salesTotal / maxSales
@@ -215,6 +224,8 @@ class _PeakHoursBarChartState extends State<PeakHoursBarChart> {
                   activeHour == best.hour
                       ? '${t('Peak hour', 'Pinakamalakas')}: ${formatHourLabel(activeHour)}'
                       : formatHourLabel(activeHour),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: c.info,
                     fontWeight: FontWeight.w700,
@@ -222,13 +233,19 @@ class _PeakHoursBarChartState extends State<PeakHoursBarChart> {
                   ),
                 ),
               ),
-              Text(
-                '${pesos(activeBucket.salesTotal)} · ${activeBucket.saleCount} ${activeBucket.saleCount == 1 ? t('sale', 'benta') : t('sales', 'benta')}',
-                style: TextStyle(
-                  color: c.info,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  '${pesos(activeBucket.salesTotal)} · ${activeBucket.saleCount} ${activeBucket.saleCount == 1 ? t('sale', 'benta') : t('sales', 'benta')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    color: c.info,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ],
@@ -255,7 +272,8 @@ class _PeakHoursBarChartState extends State<PeakHoursBarChart> {
                     _BarColumn(
                       width: useScroll
                           ? barWidth
-                          : constraints.maxWidth / hours.length,
+                          : (constraints.maxWidth / hours.length)
+                                .floorToDouble(),
                       chartHeight: chartHeight,
                       fraction: maxSales > 0
                           ? (byHour[hours[i]]?.salesTotal ?? 0) / maxSales

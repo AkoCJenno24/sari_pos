@@ -217,4 +217,61 @@ class FinancialHistoryEntry {
   final String? notes;
   final int? referencesSequence;
   final bool isVoided;
+
+  bool get isCorrection =>
+      isVoided ||
+      kind == 'sale_void' ||
+      kind == 'sale_return' ||
+      kind == 'repayment_reversal' ||
+      kind == 'expense_correction' ||
+      kind == 'cost_revision' ||
+      kind == 'debt_correction' ||
+      kind == 'stock_adjustment';
+
+  bool get isMoneyMovement =>
+      kind == 'expense' ||
+      kind == 'expense_correction' ||
+      kind == 'purchase' ||
+      kind == 'repayment' ||
+      kind == 'repayment_reversal' ||
+      kind == 'owner_move' ||
+      kind == 'day_count' ||
+      kind == 'refund_settlement';
+}
+
+enum HistoryFilter { all, sales, corrections, money }
+
+List<FinancialHistoryEntry> filterHistoryEntries(
+  List<FinancialHistoryEntry> entries,
+  HistoryFilter filter,
+) => switch (filter) {
+  HistoryFilter.all => List.of(entries),
+  HistoryFilter.sales => entries.where((e) => e.kind == 'sale').toList(),
+  HistoryFilter.corrections => entries.where((e) => e.isCorrection).toList(),
+  HistoryFilter.money => entries.where((e) => e.isMoneyMovement).toList(),
+};
+
+class HistoryDayGroup {
+  const HistoryDayGroup({required this.businessDate, required this.entries});
+
+  final String businessDate;
+  final List<FinancialHistoryEntry> entries;
+}
+
+/// Groups [entries] by [FinancialHistoryEntry.businessDate] while preserving
+/// their existing display order (newest-first).
+List<HistoryDayGroup> groupHistoryByDay(List<FinancialHistoryEntry> entries) {
+  final groups = <HistoryDayGroup>[];
+  final byDate = <String, List<FinancialHistoryEntry>>{};
+  for (final e in entries) {
+    final list = byDate.putIfAbsent(e.businessDate, () {
+      final bucket = <FinancialHistoryEntry>[];
+      groups.add(
+        HistoryDayGroup(businessDate: e.businessDate, entries: bucket),
+      );
+      return bucket;
+    });
+    list.add(e);
+  }
+  return groups;
 }

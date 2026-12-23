@@ -1334,6 +1334,172 @@ Future<void> basket(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Checkout keeps the basket editable and previews full utang without posting it',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final store = FakeWorkspace();
+      final c = await store.addCustomer(
+        const NewCustomerInput(nickname: 'Lina', creditLimit: 3000),
+      );
+      await store.recordOpeningBalance(
+        OpeningBalanceInput(customerId: c.id, amount: 2000),
+      );
+      await tester.pumpWidget(SariPos(store: store));
+      await tester.pumpAndSettle();
+      await tap(tester, 'New Sale');
+      await tap(tester, 'Coffee');
+      await tap(tester, 'Review & Pay');
+      await tap(tester, 'Hide basket');
+      expect(find.byTooltip('Add one Coffee'), findsNothing);
+      expect(find.text('₱13.00'), findsOneWidget);
+      await tap(tester, 'View basket');
+      expect(find.byTooltip('Add one Coffee'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('method-utang')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('select-utang-customer')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pick-customer-Lina')));
+      await tester.pumpAndSettle();
+      expect(find.text('New balance · ₱33.00'), findsOneWidget);
+      expect(find.text('Over limit by ₱3.00'), findsOneWidget);
+      expect((await store.listCustomers()).single.balance, 2000);
+      await tester.tap(find.byKey(const ValueKey('method-cash')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('credit-preview')), findsNothing);
+    },
+  );
+
+  testWidgets('Cash split can be turned off after increasing the tender', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(SariPos(store: FakeWorkspace()));
+    await tester.pumpAndSettle();
+    await tap(tester, 'New Sale');
+    await tap(tester, 'Coffee');
+    await tap(tester, 'Review & Pay');
+    await tap(tester, '2');
+    final split = find.byKey(const ValueKey('cash-split-utang'));
+    await tester.tap(split);
+    await tester.pumpAndSettle();
+    expect(find.text('₱11.00'), findsOneWidget);
+    await tap(tester, '0');
+    expect(split, findsOneWidget);
+    await tester.tap(split);
+    await tester.pumpAndSettle();
+    expect(find.text('₱7.00'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Confirm cash'),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets(
+    'New Sale keeps search, scan and basket visible while scrolling stock',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.reset);
+      final store = FakeWorkspace();
+      for (int i = 0; i < 24; i++) {
+        await store.addProduct(
+          NewProductInput(
+            name: 'Juice $i',
+            price: 1200,
+            tracked: true,
+            openingStock: i,
+            lowStockThreshold: 3,
+          ),
+        );
+      }
+      await tester.pumpWidget(SariPos(store: store));
+      await tester.pumpAndSettle();
+      await tap(tester, 'New Sale');
+      await tap(tester, 'Coffee');
+      final search = find.byKey(const ValueKey('product-search'));
+      final scan = find.byKey(const ValueKey('scan-barcode'));
+      final review = find.text('Review & Pay');
+      final controls = [search, scan, review];
+      final before = controls.map(tester.getCenter).toList();
+      await tester.drag(
+        find.byType(CustomScrollView).first,
+        const Offset(0, -550),
+      );
+      await tester.pumpAndSettle();
+      expect(controls.map(tester.getCenter).toList(), before);
+      expect(find.text('1 item'), findsOneWidget);
+      await tester.enterText(search, 'Juice');
+      await tester.pumpAndSettle();
+      expect(find.text('Out of stock'), findsOneWidget);
+      expect(find.text('1 pc · Low'), findsOneWidget);
+      await tester.enterText(search, '23');
+      await tester.pumpAndSettle();
+      await tap(tester, 'Juice 23');
+      expect(find.text('2 items'), findsOneWidget);
+      expect(find.text('₱25.00'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Quick Sale and offline barcode sheets work on a short phone with keyboard',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      addTearDown(tester.view.reset);
+      final store = FakeWorkspace();
+      await store.addProduct(
+        const NewProductInput(
+          name: 'Rice',
+          price: 1500,
+          tracked: false,
+          barcode: '001234',
+        ),
+      );
+      await tester.pumpWidget(SariPos(store: store));
+      await tester.pumpAndSettle();
+      await tap(tester, 'New Sale');
+      await tester.tap(find.byKey(const ValueKey('quick-sale-button')));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-sale-price')),
+        '7.50',
+      );
+      final submit = find.byKey(const ValueKey('quick-sale-submit'));
+      await tester.pumpAndSettle();
+      expect(submit.hitTestable(), findsOneWidget);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(find.text('1 item'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('scan-barcode')));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('offline-barcode-input')),
+        '001234',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('2 items'), findsOneWidget);
+      expect(find.text('₱22.50'), findsOneWidget);
+    },
+  );
+
   for (final back in ['System', 'Toolbar', 'Direct']) {
     testWidgets('$back Back immediately after confirmation keeps the receipt', (
       tester,
@@ -1904,8 +2070,9 @@ void main() {
       await tap(tester, 'Confirm cash');
       expect(find.text('2 × Coffee · ₱26.00'), findsOneWidget);
 
-      // Completion action 1: New Sale clears cart & cash.
+      // A fresh basket also reloads stock after the completed sale.
       await tap(tester, 'New Sale');
+      expect(find.text('98 pcs'), findsOneWidget);
       expect(find.text('0 items'), findsOneWidget);
       expect(reviewEnabled(), isFalse);
 
@@ -3321,7 +3488,7 @@ void main() {
   );
 
   testWidgets(
-    'Login shows no welcome-back SnackBar, keeps Dashboard greeting, and shows spinning sync icon only while syncing',
+    'Login shows no welcome-back SnackBar, shows the store header, and shows spinning sync icon only while syncing',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 740);
@@ -3337,7 +3504,7 @@ void main() {
       );
       final workspace = FakeWorkspace();
 
-      // 1. Login completes with no "Welcome back!" SnackBar and keeps Dashboard greeting.
+      // 1. Login completes with no "Welcome back!" SnackBar and shows the store header.
       await tester.pumpWidget(
         SariPos(store: workspace, cloudGateway: gateway, requireAuth: true),
       );
@@ -3356,7 +3523,7 @@ void main() {
         find.text('Welcome back! Latest cloud backup restored.'),
         findsNothing,
       );
-      expect(find.byKey(const ValueKey('dashboard-greeting')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dashboard-header')), findsOneWidget);
 
       // 2. Dashboard sync icon appears on the left of connectivity indicator while syncing and hides when done.
       final syncBlocker = Completer<void>();

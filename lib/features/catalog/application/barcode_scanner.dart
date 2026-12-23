@@ -18,9 +18,9 @@ class OfflineBarcodeScanner implements BarcodeScanner {
 
   @override
   Future<ScanResult> scan(BuildContext context) async {
-    final code = await showDialog<String>(
-      context: context,
-      builder: (_) => const _OfflineBarcodeDialog(),
+    final code = await showEntrySheet<String>(
+      context,
+      child: const _OfflineBarcodeDialog(),
     );
     if (code == null || code.isEmpty) {
       return (status: ScanStatus.cancelled, code: null);
@@ -50,40 +50,37 @@ class _OfflineBarcodeDialogState extends State<_OfflineBarcodeDialog> {
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
-    return AlertDialog(
-      title: Text(t('Scan barcode', 'I-scan ang barcode')),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            t(
-              'Scan with a barcode reader or type the barcode offline.',
-              'I-scan gamit ang barcode reader o i-type ang barcode kahit offline.',
-            ),
-          ),
-          gap,
-          TextField(
-            key: const ValueKey('offline-barcode-input'),
-            controller: _controller,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(labelText: t('Barcode', 'Barcode')),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(t('Cancel', 'Kanselahin')),
+    return EntryForm(
+      fields: [
+        Text(
+          t('Scan barcode', 'I-scan ang barcode'),
+          style: context.strongStyle.copyWith(fontSize: 20),
         ),
-        FilledButton(
-          key: const ValueKey('offline-barcode-submit'),
-          onPressed: _submit,
-          child: Text(t('Find item', 'Hanapin')),
+        gap,
+        Text(
+          t(
+            'Scan with a barcode reader or type the barcode offline.',
+            'I-scan gamit ang barcode reader o i-type ang barcode kahit offline.',
+          ),
+        ),
+        gap,
+        TextField(
+          key: const ValueKey('offline-barcode-input'),
+          controller: _controller,
+          autocorrect: false,
+          enableSuggestions: false,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.qr_code),
+            labelText: t('Barcode', 'Barcode'),
+          ),
         ),
       ],
+      submitKey: const ValueKey('offline-barcode-submit'),
+      label: t('Find item', 'Hanapin'),
+      onSubmit: _submit,
     );
   }
 }

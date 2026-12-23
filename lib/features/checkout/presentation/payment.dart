@@ -300,14 +300,13 @@ Future<void> _handleCreditLimit(
   }
 }
 
-Future<void> _pickCustomer(
+Future<CustomerAccount?> _pickCustomer(
   BuildContext context,
-  Checkout checkout,
   StoreWorkspace workspace,
 ) async {
   final t = Language.of(context);
-  var customers = await workspace.listCustomers();
-  if (!context.mounted) return;
+  final customers = await workspace.listCustomers();
+  if (!context.mounted) return null;
   final chosen = await showModalBottomSheet<CustomerAccount>(
     context: context,
     builder: (sheet) => SafeArea(
@@ -366,9 +365,7 @@ Future<void> _pickCustomer(
       ),
     ),
   );
-  if (chosen != null) {
-    checkout.selectCustomer(id: chosen.id, nickname: chosen.nickname);
-  }
+  return chosen;
 }
 
 Future<void> _submit(BuildContext context, Checkout checkout) async {
@@ -450,9 +447,28 @@ class PaymentProgress extends StatelessWidget {
   }
 }
 
-class Payment extends StatelessWidget {
+class Payment extends StatefulWidget {
   const Payment(this.checkout, {super.key});
   final Checkout checkout;
+  @override
+  State<Payment> createState() => _PaymentState();
+}
+
+class _PaymentState extends State<Payment> {
+  Checkout get checkout => widget.checkout;
+  CustomerAccount? _customer;
+  bool _showBasket = true;
+
+  Future<void> _selectCustomer() async {
+    FocusScope.of(context).unfocus();
+    final chosen = await _pickCustomer(
+      context,
+      checkout.store as StoreWorkspace,
+    );
+    if (!mounted || chosen == null) return;
+    setState(() => _customer = chosen);
+    checkout.selectCustomer(id: chosen.id, nickname: chosen.nickname);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -463,6 +479,19 @@ class Payment extends StatelessWidget {
         if (didPop) checkout.clearCash();
       },
       child: DemoPage(
+        trailing: MediaQuery.sizeOf(context).height < 660
+            ? IconButton(
+                key: const ValueKey('toggle-basket'),
+                tooltip: _showBasket
+                    ? t('Hide basket', 'Itago')
+                    : t('View basket', 'Tingnan'),
+                icon: Badge.count(
+                  count: sale.count,
+                  child: const Icon(Icons.shopping_basket_outlined),
+                ),
+                onPressed: () => setState(() => _showBasket = !_showBasket),
+              )
+            : null,
         title: t.review,
         showBottomNav: false,
         back: () => Navigator.maybePop(context),
@@ -474,157 +503,84 @@ class Payment extends StatelessWidget {
                 sale.cash.isNotEmpty &&
                 sale.received == null &&
                 !pendingDecimal;
+
+            final customer = _customer;
+            final credit =
+                customer != null &&
+                    customer.id == sale.customerId &&
+                    sale.utangAmount > 0
+                ? _CreditPreview(customer: customer, added: sale.utangAmount)
+                : null;
+            Widget line(
+              String name,
+              int price,
+              int qty,
+              VoidCallback remove,
+              VoidCallback add,
+            ) {
+              return Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: context.strongStyle.copyWith(fontSize: 15),
+                        ),
+                        Text(
+                          '${pesos(price)} · ${pesos(price * qty)}',
+                          style: context.captionStyle,
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: t('Remove one $name', 'Bawasan ang $name'),
+                    onPressed: () {
+                      remove();
+                      if (checkout.value.isEmpty) Navigator.pop(context);
+                    },
+                    icon: const Icon(Icons.remove_circle_outline),
+                  ),
+                  Text('$qty', style: strong),
+                  IconButton(
+                    tooltip: t('Add one $name', 'Dagdagan ang $name'),
+                    onPressed: add,
+                    icon: const Icon(Icons.add_circle_outline),
+                  ),
+                ],
+              );
+            }
+
             final lines = ListView(
+              shrinkWrap: true,
+              primary: false,
+              padding: EdgeInsets.zero,
               children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    t(
-                      '${sale.count} ${sale.count == 1 ? 'item' : 'items'}',
-                      '${sale.count} piraso',
-                    ),
-                    style: TextStyle(
-                      color: context.colors.primaryStrong,
-                      fontWeight: FontWeight.bold,
-                    ),
+                for (final e in sale.items.entries)
+                  line(
+                    e.key.name,
+                    e.key.price,
+                    e.value,
+                    () => checkout.remove(e.key),
+                    () => checkout.add(e.key),
                   ),
-                ),
-                for (final line in sale.items.entries)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              line.key.name,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              '${pesos(line.key.price)} · ${pesos(line.key.price * line.value)}',
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: t(
-                          'Remove one ${line.key.name}',
-                          'Bawasan ang ${line.key.name}',
-                        ),
-                        onPressed: () {
-                          checkout.remove(line.key);
-                          if (checkout.value.isEmpty) {
-                            Navigator.pop(context);
-                          }
-                        },
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                      Flexible(child: Text('${line.value}', style: strong)),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: t(
-                          'Add one ${line.key.name}',
-                          'Dagdagan ang ${line.key.name}',
-                        ),
-                        onPressed: () => checkout.add(line.key),
-                        icon: const Icon(Icons.add_circle_outline),
-                      ),
-                    ],
+                for (final e in sale.unitItems.entries)
+                  line(
+                    e.key.displayName,
+                    e.key.price,
+                    e.value,
+                    () => checkout.removeUnit(e.key),
+                    () => checkout.addUnit(e.key),
                   ),
-                for (final line in sale.unitItems.entries)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              line.key.displayName,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              '${pesos(line.key.price)} · ${pesos(line.key.price * line.value)}',
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: t(
-                          'Remove one ${line.key.displayName}',
-                          'Bawasan ang ${line.key.displayName}',
-                        ),
-                        onPressed: () {
-                          checkout.removeUnit(line.key);
-                          if (checkout.value.isEmpty) {
-                            Navigator.pop(context);
-                          }
-                        },
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                      Flexible(child: Text('${line.value}', style: strong)),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: t(
-                          'Add one ${line.key.displayName}',
-                          'Dagdagan ang ${line.key.displayName}',
-                        ),
-                        onPressed: () => checkout.addUnit(line.key),
-                        icon: const Icon(Icons.add_circle_outline),
-                      ),
-                    ],
-                  ),
-                for (final line in sale.quickItems.entries)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              line.key.name ??
-                                  t('Quick Sale', 'Mabilisang benta'),
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              '${pesos(line.key.price)} · ${pesos(line.key.price * line.value)}',
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: t(
-                          'Remove one ${line.key.name ?? 'Quick Sale'}',
-                          'Bawasan ang ${line.key.name ?? 'Mabilisang benta'}',
-                        ),
-                        onPressed: () {
-                          checkout.removeQuick(line.key);
-                          if (checkout.value.isEmpty) {
-                            Navigator.pop(context);
-                          }
-                        },
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                      Flexible(child: Text('${line.value}', style: strong)),
-                      IconButton(
-                        tooltip: t(
-                          'Add one ${line.key.name ?? 'Quick Sale'}',
-                          'Dagdagan ang ${line.key.name ?? 'Mabilisang benta'}',
-                        ),
-                        onPressed: () => checkout.addQuick(line.key),
-                        icon: const Icon(Icons.add_circle_outline),
-                      ),
-                    ],
+                for (final e in sale.quickItems.entries)
+                  line(
+                    e.key.name ?? t('Quick Sale', 'Mabilisang benta'),
+                    e.key.price,
+                    e.value,
+                    () => checkout.removeQuick(e.key),
+                    () => checkout.addQuick(e.key),
                   ),
               ],
             );
@@ -641,32 +597,72 @@ class Payment extends StatelessWidget {
                     PaymentMethod.gcash,
                     PaymentMethod.maya,
                   ];
-            final methodSelector = <Widget>[
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final m in availableMethods)
-                    ChoiceChip(
-                      key: ValueKey('method-${m.name}'),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      label: Text(switch (m) {
-                        PaymentMethod.cash => 'Cash',
-                        PaymentMethod.gcash => 'GCash',
-                        PaymentMethod.maya => 'Maya',
-                        PaymentMethod.utang => 'Utang',
-                      }),
-                      selected: sale.method == m,
-                      onSelected: (_) => checkout.selectMethod(m),
+
+            final methodSelector = Row(
+              children: [
+                for (final m in availableMethods)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Material(
+                        color: sale.method == m
+                            ? context.colors.primary
+                            : context.colors.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: controlCorners,
+                          side: BorderSide(
+                            color: sale.method == m
+                                ? context.colors.primary
+                                : context.colors.border,
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Semantics(
+                          selected: sale.method == m,
+                          button: true,
+                          child: InkWell(
+                            key: ValueKey('method-${m.name}'),
+                            onTap: () {
+                              FocusScope.of(context).unfocus();
+                              if (sale.method != m) checkout.selectMethod(m);
+                            },
+                            child: SizedBox(
+                              height: 48,
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: Text(
+                                      switch (m) {
+                                        PaymentMethod.cash => 'Cash',
+                                        PaymentMethod.gcash => 'GCash',
+                                        PaymentMethod.maya => 'Maya',
+                                        PaymentMethod.utang => 'Utang',
+                                      },
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: sale.method == m
+                                            ? context.colors.onPrimary
+                                            : context.colors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 4),
-            ];
+                  ),
+              ],
+            );
             final c = context.colors;
-            final utangControls = <Widget>[
-              Container(
+            final utangControls = (
+              summary: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: c.warningSoft,
@@ -693,35 +689,46 @@ class Payment extends StatelessWidget {
                   ],
                 ),
               ),
-              gap,
-              OutlinedButton.icon(
-                key: const ValueKey('select-utang-customer'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
+              fields: <Widget>[
+                gap,
+                OutlinedButton.icon(
+                  key: const ValueKey('select-utang-customer'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: checkout.store is StoreWorkspace
+                      ? _selectCustomer
+                      : null,
+                  icon: const Icon(Icons.person_outline),
+                  label: Text(
+                    sale.customerNickname ??
+                        t('Select customer (required)', 'Pumili ng suki'),
+                  ),
                 ),
-                onPressed: checkout.store is StoreWorkspace
-                    ? () => _pickCustomer(
-                        context,
-                        checkout,
-                        checkout.store as StoreWorkspace,
-                      )
-                    : null,
-                icon: const Icon(Icons.person_outline),
-                label: Text(
-                  sale.customerNickname ??
-                      t('Select customer (required)', 'Pumili ng suki'),
-                ),
-              ),
-              gap,
-              FilledButton(
+                ?credit,
+                gap,
+              ],
+              confirmation: FilledButton(
                 onPressed: sale.canConfirm
                     ? () => _submit(context, checkout)
                     : null,
                 child: Text(t('Confirm Utang', 'Kumpirmahin ang Utang')),
               ),
-            ];
-            final walletControls = <Widget>[
-              Container(
+            );
+            final verification = CheckboxListTile(
+              key: const ValueKey('wallet-verified'),
+              contentPadding: EdgeInsets.zero,
+              value: sale.walletVerified,
+              onChanged: (v) => checkout.setWalletVerified(v ?? false),
+              title: Text(
+                t(
+                  'I checked and confirmed the $methodLabel receipt',
+                  'Nasuri at nakumpirma ko ang bayad sa $methodLabel',
+                ),
+              ),
+            );
+            final walletControls = (
+              summary: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: c.infoSoft,
@@ -753,83 +760,70 @@ class Payment extends StatelessWidget {
                   ],
                 ),
               ),
-              if (checkout.store is StoreWorkspace)
-                CheckboxListTile(
-                  key: const ValueKey('wallet-split-utang'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  value: sale.splitToUtang,
-                  onChanged: (v) => checkout.setSplitToUtang(v ?? false),
-                  title: Text(
-                    t(
-                      'Put remaining balance on Utang',
-                      'Idagdag ang kulang sa Utang',
+              fields: <Widget>[
+                if (checkout.store is StoreWorkspace)
+                  CheckboxListTile(
+                    key: const ValueKey('wallet-split-utang'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: sale.splitToUtang,
+                    onChanged: (v) => checkout.setSplitToUtang(v ?? false),
+                    title: Text(
+                      t(
+                        'Put remaining balance on Utang',
+                        'Idagdag ang kulang sa Utang',
+                      ),
                     ),
                   ),
-                ),
-              if (sale.isPartialUtang) ...[
-                TextFormField(
-                  key: const ValueKey('wallet-partial-amount'),
-                  initialValue: sale.cash,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                if (sale.isPartialUtang) ...[
+                  TextFormField(
+                    key: const ValueKey('wallet-partial-amount'),
+                    initialValue: sale.cash,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: checkout.setPartialAmount,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: t(
+                        'Amount paid via $methodLabel (₱)',
+                        'Halagang bayad sa $methodLabel (₱)',
+                      ),
+                    ),
                   ),
-                  onChanged: checkout.setPartialAmount,
+                  gap,
+                  OutlinedButton.icon(
+                    key: const ValueKey('select-partial-customer'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                    ),
+                    onPressed: checkout.store is StoreWorkspace
+                        ? _selectCustomer
+                        : null,
+                    icon: const Icon(Icons.person_outline),
+                    label: Text(
+                      sale.customerNickname ??
+                          t('Select customer (required)', 'Pumili ng suki'),
+                    ),
+                  ),
+                ],
+                ?credit,
+                gap,
+                TextFormField(
+                  key: const ValueKey('wallet-reference'),
+                  initialValue: sale.reference,
+                  onChanged: checkout.setReference,
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: t(
-                      'Amount paid via $methodLabel (₱)',
-                      'Halagang bayad sa $methodLabel (₱)',
+                      'Reference number (optional)',
+                      'Reference number (opsyonal)',
                     ),
                   ),
                 ),
                 gap,
-                OutlinedButton.icon(
-                  key: const ValueKey('select-partial-customer'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(48, 44),
-                  ),
-                  onPressed: checkout.store is StoreWorkspace
-                      ? () => _pickCustomer(
-                          context,
-                          checkout,
-                          checkout.store as StoreWorkspace,
-                        )
-                      : null,
-                  icon: const Icon(Icons.person_outline),
-                  label: Text(
-                    sale.customerNickname ??
-                        t('Select customer (required)', 'Pumili ng suki'),
-                  ),
-                ),
               ],
-              gap,
-              TextFormField(
-                key: const ValueKey('wallet-reference'),
-                initialValue: sale.reference,
-                onChanged: checkout.setReference,
-                decoration: InputDecoration(
-                  isDense: true,
-                  labelText: t(
-                    'Reference number (optional)',
-                    'Reference number (opsyonal)',
-                  ),
-                ),
-              ),
-              CheckboxListTile(
-                key: const ValueKey('wallet-verified'),
-                contentPadding: EdgeInsets.zero,
-                value: sale.walletVerified,
-                onChanged: (v) => checkout.setWalletVerified(v ?? false),
-                title: Text(
-                  t(
-                    'I checked and confirmed the $methodLabel receipt',
-                    'Nasuri at nakumpirma ko ang bayad sa $methodLabel',
-                  ),
-                ),
-              ),
-              gap,
-              FilledButton(
+              confirmation: FilledButton(
                 onPressed: sale.canConfirm
                     ? () => _submit(context, checkout)
                     : null,
@@ -845,134 +839,142 @@ class Payment extends StatelessWidget {
                         ),
                 ),
               ),
-            ];
+            );
 
             return LayoutBuilder(
               builder: (context, box) {
-                final compact = box.maxHeight < 540;
-                final keyHeight = compact ? 40.0 : 48.0;
-                final cashControls = <Widget>[
-                  _Summary(sale, compact: compact),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(t.cash),
-                            MoneyText(
-                              sale.cash.isEmpty ? '—' : '₱${sale.cash}',
-                              style: strong,
-                            ),
-                          ],
+                final compact = box.maxHeight < 600;
+                final keyHeight = compact ? 46.0 : 52.0;
+                final partialCash =
+                    (sale.received ?? 0) > 0 &&
+                    (sale.received ?? 0) < sale.total;
+                final cashControls = (
+                  summary: _Summary(sale, compact: compact),
+                  fields: <Widget>[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.cash),
+                              MoneyText(
+                                sale.cash.isEmpty ? '—' : '₱${sale.cash}',
+                                style: strong,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      Flexible(
-                        child: TextButton(
-                          onPressed: checkout.exact,
-                          child: Text(
-                            t('Exact Amount', 'Eksaktong halaga'),
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
+                        Flexible(
+                          child: TextButton(
+                            onPressed: checkout.exact,
+                            child: Text(
+                              t('Exact Amount', 'Eksaktong halaga'),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  if (invalid)
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        sale.cash.length > 17 || !sale.cash.contains('.')
-                            ? t(
-                                'Amount too large. Delete digits.',
-                                'Sobrang laki. Bawasan ang halaga.',
-                              )
-                            : t(
-                                'Use up to 2 decimals.',
-                                'Hanggang 2 desimal lang.',
-                              ),
-                        style: TextStyle(color: context.colors.danger),
-                      ),
+                      ],
                     ),
-                  for (final row in ['123', '456', '789', '.0<'])
-                    Row(
-                      children: [
-                        for (final key in row.split(''))
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.all(1),
-                              child: Material(
-                                color: c.surface,
-                                borderRadius: corners,
-                                child: InkWell(
-                                  key: ValueKey('cash-$key'),
-                                  borderRadius: corners,
-                                  onTap: key == '<'
-                                      ? checkout.delete
-                                      : () => checkout.key(key),
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      minHeight: keyHeight,
-                                    ),
-                                    child: Center(
-                                      child: key == '<'
-                                          ? Icon(
-                                              Icons.backspace_outlined,
-                                              semanticLabel: t(
-                                                'Delete',
-                                                'Burahin',
+                    if (invalid)
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          sale.cash.length > 17 || !sale.cash.contains('.')
+                              ? t(
+                                  'Amount too large. Delete digits.',
+                                  'Sobrang laki. Bawasan ang halaga.',
+                                )
+                              : t(
+                                  'Use up to 2 decimals.',
+                                  'Hanggang 2 desimal lang.',
+                                ),
+                          style: TextStyle(color: context.colors.danger),
+                        ),
+                      ),
+                    for (final row in ['123', '456', '789', '.0<'])
+                      Row(
+                        children: [
+                          for (final key in row.split(''))
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.all(compact ? 1 : 3),
+                                child: Material(
+                                  color: c.surface,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: corners,
+                                    side: BorderSide(color: c.border),
+                                  ),
+                                  child: InkWell(
+                                    key: ValueKey('cash-$key'),
+                                    borderRadius: corners,
+                                    onTap: key == '<'
+                                        ? checkout.delete
+                                        : () => checkout.key(key),
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minHeight: keyHeight,
+                                      ),
+                                      child: Center(
+                                        child: key == '<'
+                                            ? Icon(
+                                                Icons.backspace_outlined,
+                                                semanticLabel: t(
+                                                  'Delete',
+                                                  'Burahin',
+                                                ),
+                                                color: c.textPrimary,
+                                              )
+                                            : Text(
+                                                key,
+                                                style: context.amountStyle,
                                               ),
-                                              color: c.textPrimary,
-                                            )
-                                          : Text(
-                                              key,
-                                              style: context.amountStyle,
-                                            ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
+                        ],
+                      ),
+                    SizedBox(height: compact ? 4 : 8),
+                    if (checkout.store is StoreWorkspace &&
+                        (partialCash || sale.splitToUtang)) ...[
+                      CheckboxListTile(
+                        key: const ValueKey('cash-split-utang'),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: sale.splitToUtang,
+                        onChanged: (v) => checkout.setSplitToUtang(v ?? false),
+                        title: Text(
+                          partialCash
+                              ? t(
+                                  'Put remaining ${pesos(sale.total - sale.received!)} on Utang',
+                                  'Idagdag ang kulang (${pesos(sale.total - sale.received!)}) sa Utang',
+                                )
+                              : t(
+                                  'Enter less than the total or turn off Utang.',
+                                  'Maglagay ng mas mababa sa kabuuan o patayin ang Utang.',
+                                ),
+                        ),
+                      ),
+                      if (sale.isPartialUtang && partialCash)
+                        OutlinedButton.icon(
+                          key: const ValueKey('select-cash-partial-customer'),
+                          onPressed: _selectCustomer,
+                          icon: const Icon(Icons.person_outline),
+                          label: Text(
+                            sale.customerNickname ??
+                                t('Select customer', 'Pumili ng suki'),
                           ),
-                      ],
-                    ),
-                  SizedBox(height: compact ? 4 : 8),
-                  if (checkout.store is StoreWorkspace &&
-                      sale.received != null &&
-                      sale.received! > 0 &&
-                      sale.received! < sale.total) ...[
-                    CheckboxListTile(
-                      key: const ValueKey('cash-split-utang'),
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      value: sale.splitToUtang,
-                      onChanged: (v) => checkout.setSplitToUtang(v ?? false),
-                      title: Text(
-                        t(
-                          'Put remaining ${pesos(sale.total - sale.received!)} on Utang',
-                          'Idagdag ang kulang (${pesos(sale.total - sale.received!)}) sa Utang',
                         ),
-                      ),
-                    ),
-                    if (sale.isPartialUtang)
-                      OutlinedButton.icon(
-                        key: const ValueKey('select-cash-partial-customer'),
-                        onPressed: () => _pickCustomer(
-                          context,
-                          checkout,
-                          checkout.store as StoreWorkspace,
-                        ),
-                        icon: const Icon(Icons.person_outline),
-                        label: Text(
-                          sale.customerNickname ??
-                              t('Select customer', 'Pumili ng suki'),
-                        ),
-                      ),
+                    ],
+                    ?credit,
                   ],
-                  FilledButton(
+                  confirmation: FilledButton(
                     onPressed: sale.canConfirm
                         ? () => _submit(context, checkout)
                         : null,
@@ -985,38 +987,118 @@ class Payment extends StatelessWidget {
                           : t('Confirm cash', 'Kumpirmahin'),
                     ),
                   ),
-                ];
-                final activeControls = <Widget>[
-                  ...methodSelector,
-                  ...(sale.isUtang
-                      ? utangControls
-                      : sale.isWallet
-                      ? walletControls
-                      : cashControls),
-                ];
+                );
+
+                final controls = sale.isUtang
+                    ? utangControls
+                    : sale.isWallet
+                    ? walletControls
+                    : cashControls;
                 final large = MediaQuery.textScalerOf(context).scale(16) > 19;
-                if (large ||
-                    box.maxHeight <
-                        (sale.cash.length > 8
-                            ? 560
-                            : invalid
-                            ? 476
-                            : 460)) {
-                  return SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(height: large ? 220 : 128, child: lines),
-                        ...activeControls,
-                      ],
-                    ),
-                  );
-                }
+                final pinSummary =
+                    box.maxHeight >= 450 && !large && sale.cash.length <= 8;
+                final basket = Material(
+                  color: c.surface,
+                  borderRadius: controlCorners,
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      if (MediaQuery.sizeOf(context).height >= 660)
+                        InkWell(
+                          key: const ValueKey('toggle-basket'),
+                          onTap: () =>
+                              setState(() => _showBasket = !_showBasket),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.shopping_basket_outlined,
+                                    size: 19,
+                                    color: c.primaryStrong,
+                                  ),
+                                  gap,
+                                  Expanded(
+                                    child: Text(
+                                      t(
+                                        '${sale.count} ${sale.count == 1 ? 'item' : 'items'}',
+                                        '${sale.count} piraso',
+                                      ),
+                                      style: strong,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      _showBasket
+                                          ? t('Hide basket', 'Itago')
+                                          : t('View basket', 'Tingnan'),
+                                      style: TextStyle(
+                                        color: c.primaryStrong,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    _showBasket
+                                        ? Icons.expand_less
+                                        : Icons.expand_more,
+                                    color: c.primaryStrong,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_showBasket)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: large
+                                ? 238
+                                : compact
+                                ? 56
+                                : box.maxHeight < 700
+                                ? 100
+                                : 148,
+                          ),
+                          child: lines,
+                        ),
+                    ],
+                  ),
+                );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(child: lines),
-                    ...activeControls,
+                    if (pinSummary) ...[
+                      controls.summary,
+                      SizedBox(height: compact ? 4 : 8),
+                      methodSelector,
+                    ],
+                    Expanded(
+                      child: SingleChildScrollView(
+                        key: ValueKey(sale.method),
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (!pinSummary) ...[
+                              controls.summary,
+                              gap,
+                              methodSelector,
+                            ],
+                            SizedBox(height: compact ? 4 : 8),
+                            basket,
+                            ...controls.fields,
+                            if (sale.isWallet && !pinSummary) verification,
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: compact ? 4 : 8),
+                    if (sale.isWallet && pinSummary) verification,
+                    controls.confirmation,
                   ],
                 );
               },
@@ -1038,23 +1120,37 @@ class _Summary extends StatelessWidget {
     final c = context.colors;
     final balance = sale.balance;
     final short = balance != null && balance < 0;
-    final color = short ? c.danger : c.primaryStrong;
+    final color = short ? c.danger : c.onHero;
     final stacked =
         MediaQuery.textScalerOf(context).scale(16) > 19 || sale.cash.length > 8;
     final fields = [
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [Text(t.total), MoneyText(pesos(sale.total))],
+        children: [
+          Text(t.total, style: TextStyle(color: color)),
+          MoneyText(
+            pesos(sale.total),
+            style: context.amountStyle.copyWith(color: color),
+          ),
+        ],
       ),
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            short ? t('Short', 'Kulang') : t.change,
+            sale.isPartialUtang
+                ? 'Utang'
+                : short
+                ? t('Short', 'Kulang')
+                : t.change,
             style: TextStyle(color: color, fontWeight: FontWeight.bold),
           ),
           MoneyText(
-            balance == null ? '—' : pesos(balance.abs()),
+            sale.isPartialUtang
+                ? (sale.utangAmount > 0 ? pesos(sale.utangAmount) : '—')
+                : balance == null
+                ? '—'
+                : pesos(balance.abs()),
             style: context.amountStyle.copyWith(color: color),
           ),
         ],
@@ -1069,7 +1165,7 @@ class _Summary extends StatelessWidget {
           vertical: compact ? 4 : 8,
         ),
         decoration: BoxDecoration(
-          color: short ? c.dangerSoft : c.primarySoft,
+          color: short ? c.dangerSoft : c.heroBg,
           borderRadius: corners,
         ),
         child: stacked
@@ -1080,6 +1176,64 @@ class _Summary extends StatelessWidget {
             : Row(
                 children: [for (final field in fields) Expanded(child: field)],
               ),
+      ),
+    );
+  }
+}
+
+class _CreditPreview extends StatelessWidget {
+  const _CreditPreview({required this.customer, required this.added});
+  final CustomerAccount customer;
+  final int added;
+  @override
+  Widget build(BuildContext context) {
+    final t = Language.of(context);
+    final c = context.colors;
+    final check = evaluateCreditLimit(
+      currentBalance: customer.balance,
+      addedDebt: added,
+      creditLimit: customer.creditLimit,
+    );
+    return Container(
+      key: const ValueKey('credit-preview'),
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: check.exceededBy > 0 ? c.warningSoft : c.surface,
+        borderRadius: controlCorners,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            t(
+              'Current utang · ${pesos(customer.balance)}',
+              'Kasalukuyang utang · ${pesos(customer.balance)}',
+            ),
+          ),
+          Text(
+            t('This sale · +${pesos(added)}', 'Bentang ito · +${pesos(added)}'),
+          ),
+          Text(
+            t(
+              'New balance · ${pesos(check.proposedBalance)}',
+              'Bagong balanse · ${pesos(check.proposedBalance)}',
+            ),
+            style: strong,
+          ),
+          if (customer.creditLimit case final limit?)
+            Text(
+              check.exceededBy > 0
+                  ? t(
+                      'Over limit by ${pesos(check.exceededBy)}',
+                      'Lampas ng ${pesos(check.exceededBy)} sa limitasyon',
+                    )
+                  : t(
+                      'Limit · ${pesos(limit)}',
+                      'Limitasyon · ${pesos(limit)}',
+                    ),
+            ),
+        ],
       ),
     );
   }

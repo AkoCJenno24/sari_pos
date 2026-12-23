@@ -1,4 +1,72 @@
-# First milestone | One offline cash sale
+# Sari POS tasks
+
+## Mobile UI redesign · 23 December 2026
+
+The nine phases below cover the Flutter mobile interface. They are separate from the [release roadmap](docs/ROADMAP.md) and the web portal. See [STATUS.md](STATUS.md) for implementation evidence. A checked box means the code and automated checks are complete. Owner acceptance and physical device checks are tracked separately.
+
+### Phase 1 · Design system, dashboard and navigation
+
+- [x] Apply shared emerald colors, typography, action tiles and responsive spacing in light and dark themes.
+- [x] Show store name, business date, icon-only connectivity, daily sales, known profit, expenses, cash and outstanding utang.
+- [x] Provide shortcuts to collections, expenses and stock receipts. Show stock alerts, digital totals and the latest sale with access to history.
+- [x] Keep Home, Products, Sell, Suki and More reachable. Share destinations between More and the drawer.
+
+### Phase 2 · New Sale, product selection and scanning
+
+- [x] Keep search, scan and basket controls accessible while the product list scrolls. Support favorites, categories, barcode search and a retry when the catalog fails to load.
+- [x] Show prices, piece and pack quantities, tracked stock and shortage hints. Refresh stock on a new sale after checkout.
+- [x] Make Quick Sale price-first with optional name and cost. Keep actions reachable above the keyboard.
+- [x] Add a camera guide and offline barcode entry. Preserve manual search and entry when camera access fails.
+
+### Phase 3 · Checkout, payment and receipts
+
+- [x] Make the editable basket collapsible. Keep the amount due, payment method and confirmation accessible on small phones.
+- [x] Show cash received, shortage or change with Exact Amount and the keypad. Keep confirmation disabled for invalid tenders.
+- [x] Keep GCash and Maya verification adjacent to confirmation. Show the amount paid, amount owed and projected customer balance for split payments and full utang.
+- [x] Separate receipt totals from item details. Retain the saved receipt number, payment references, New Sale and Back to Dashboard.
+
+### Phase 4 · Products and inventory
+
+- [x] Refine product search, favorites, categories, add and edit forms, photos, cropping and piece or pack pricing.
+- [x] Distinguish low stock from zero stock. Label known inventory value and surface missing costs.
+- [x] Simplify receiving stock and adjustments. Verify pack conversions, cost warnings, adjustment reasons and shortage overrides.
+
+### Phase 5 · Suki and utang
+
+- [x] Add customer search, a balance filter and an outstanding total. Keep nickname-only creation available.
+- [x] Prioritize payment collection, credit limits, available credit and activity history on the customer account.
+- [x] Show applied payment, change, remaining debt and digital refunds. Check partial payments, corrections and reversals.
+
+### Phase 6 · Expenses, drawer and financial history
+
+- [x] Put expense amount and payment source first, followed by recent expenses and corrections.
+- [x] Explain expected cash using opening cash and movements. Separate cash counts from capital, withdrawals and personal stock use.
+- [x] Group history by day with filters and sale details. Distinguish item returns from full voids. Retain reasons and confirmation of effects on stock and debt.
+
+### Phase 7 · Reports and analytics
+
+- [x] Consolidate date selection and report navigation. Preserve report coverage, export options and plan restrictions.
+- [x] Explain known profit, missing costs, stock losses and historical cost corrections.
+- [x] Improve sales trends, payment mix, product rankings, category totals and restock priorities. Reconcile totals with the local ledger.
+
+### Phase 8 · Settings, account and security
+
+- [x] Group store and owner profiles, subscription, backup, security, language and theme settings. Make current status clear.
+- [x] Review sign-in, registration, password reset, onboarding, account deletion, cloud recovery and trial information.
+- [x] Review PIN setup, biometrics and unlock screens. Preserve offline access rules and protect store details while locked.
+
+### Phase 9 · Consistency and device validation
+
+- [x] Check navigation, spacing, contrast, tap targets, screen-reader labels, large text, loading, empty and error states across all phases.
+- [ ] Check English and Filipino in both themes at 320 × 568, 390 × 844 and larger sizes. Verify keyboard, camera, torch and one-handed use on Android and iOS.
+- [x] Run an offline trading day with fictional data. Restart and reconcile sales, payments, drawer cash, stock, utang, returns and reports. Verify duplicate submission protection.
+- [ ] Record device results, remaining issues and owner decisions in STATUS.md before closing the redesign.
+
+### Checks for each phase
+
+Format touched Dart files, run `flutter analyze` and `flutter test`, and record results and unresolved issues in STATUS.md. Keep money in integer centavos, preserve offline checkout and approved business rules, and use fictional data. Provide a text-only change report. Record owner acceptance only after explicit confirmation.
+
+## Original milestone and acceptance scripts
 
 ## POS-001 | Prototype approved by owner on 15 December 2026
 

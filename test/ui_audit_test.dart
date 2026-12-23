@@ -13,6 +13,48 @@ import 'package:sari_pos/infrastructure/database/local_sales.dart';
 import 'package:sari_pos/main.dart';
 
 void main() {
+  testWidgets('Compact dashboard shortcuts open the correct store tools', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    final db = StoreDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.pumpWidget(SariPos(store: LocalSales(db)));
+    await tester.pumpAndSettle();
+    final connectivity = find.byKey(const ValueKey('connectivity-indicator'));
+    expect(
+      find.descendant(of: connectivity, matching: find.byType(Icon)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: connectivity, matching: find.byType(Text)),
+      findsNothing,
+    );
+    for (final (key, title) in [
+      ('quick-collect', 'Customers & Utang'),
+      ('quick-expense', 'Expenses'),
+      ('quick-receive', 'Receive Stock'),
+    ]) {
+      final action = find.byKey(ValueKey(key));
+      await tester.scrollUntilVisible(
+        action,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsWidgets);
+      if (key != 'quick-receive') {
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+      }
+    }
+  });
+
   testWidgets(
     'UI Audit: global bottom nav, tappable metric cards, sub-page hiding, and Dark Mode contrast',
     (tester) async {
@@ -27,9 +69,9 @@ void main() {
       await tester.pumpWidget(SariPos(store: store));
       await tester.pumpAndSettle();
 
-      // 1. Dashboard header, greeting, connectivity indicator, 2x2 grid, global bottom bar.
+      // 1. Dashboard header, business date, connectivity indicator, 2x2 grid, global bottom bar.
       expect(find.text('Dashboard'), findsOneWidget);
-      expect(find.byKey(const ValueKey('dashboard-greeting')), findsOneWidget);
+      expect(find.byKey(const ValueKey('dashboard-header')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('connectivity-indicator')),
         findsOneWidget,
@@ -37,9 +79,9 @@ void main() {
       expect(find.byKey(const ValueKey('nav-dashboard')), findsOneWidget);
       expect(find.byKey(const ValueKey('nav-products')), findsOneWidget);
       expect(find.byKey(const ValueKey('nav-customers')), findsOneWidget);
-      expect(find.byKey(const ValueKey('nav-settings')), findsOneWidget);
+      expect(find.byKey(const ValueKey('nav-more')), findsOneWidget);
       expect(find.byKey(const ValueKey('fab-new-sale')), findsOneWidget);
-      expect(find.byIcon(Icons.point_of_sale_rounded), findsOneWidget);
+      expect(find.text('Sell'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('dashboard-analytics-cue')),
         findsOneWidget,
@@ -87,8 +129,17 @@ void main() {
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
 
-      // 5. Global bottom bar: Settings -> toggle Dark Mode and verify ThemeData.
-      await tester.tap(find.byKey(const ValueKey('nav-settings')));
+      // 5. Global bottom bar: More -> Settings -> toggle Dark Mode and verify ThemeData.
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
+      await tester.pumpAndSettle();
+      expect(find.text('More'), findsWidgets);
+      final settings = find.byKey(const ValueKey('shortcut-settings'));
+      await tester.scrollUntilVisible(
+        settings,
+        150,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(settings);
       await tester.pumpAndSettle();
       expect(find.text('Settings'), findsWidgets);
       expect(find.byTooltip('Back'), findsOneWidget);
@@ -124,7 +175,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nav-dashboard')));
       await tester.pumpAndSettle();
 
-      // 8. Center floating QR button opens New Sale with bottom nav hidden.
+      // 8. Center Sell button opens New Sale with bottom nav hidden.
       await tester.tap(find.byKey(const ValueKey('fab-new-sale')));
       await tester.pumpAndSettle();
       expect(find.text('New Sale'), findsOneWidget);

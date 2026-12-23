@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../core/sync_activity.dart';
 import '../l10n/language.dart';
 
+part 'entry_sheet.dart';
+
 const String kAppVersion = 'v1.0.0';
 const String kFontBody = 'Inter';
 const String kFontHeading = 'PlusJakartaSans';
@@ -106,11 +108,11 @@ class SariColors extends ThemeExtension<SariColors> {
     textPrimary: Color(0xff0f172a),
     textSecondary: Color(0xff475569),
     textMuted: Color(0xff64748b),
-    primary: Color(0xff059669),
+    primary: emeraldStrong,
     primaryStrong: Color(0xff047857),
     onPrimary: Color(0xffffffff),
     primarySoft: Color(0xffecfdf5),
-    heroBg: Color(0xff059669),
+    heroBg: emeraldStrong,
     onHero: Color(0xffffffff),
     accent: Color(0xff0ea5e9),
     accentSoft: Color(0xffe0f2fe),
@@ -535,7 +537,7 @@ ThemeData _buildTheme(Brightness brightness, SariColors c) {
       backgroundColor: c.surface,
       selectedColor: c.primarySoft,
       side: BorderSide(color: c.border),
-      labelStyle: TextStyle(color: c.textPrimary),
+      labelStyle: TextStyle(color: c.textPrimary, fontFamily: kFontBody),
     ),
   );
 }
@@ -544,7 +546,7 @@ final lightTheme = _buildTheme(Brightness.light, SariColors.light);
 final darkTheme = _buildTheme(Brightness.dark, SariColors.dark);
 final theme = lightTheme;
 
-enum AppTab { dashboard, products, customers, settings }
+enum AppTab { dashboard, products, customers, more, settings }
 
 class GlobalNavActions {
   const GlobalNavActions({
@@ -552,14 +554,14 @@ class GlobalNavActions {
     required this.onProducts,
     required this.onNewSale,
     required this.onCustomers,
-    required this.onSettings,
+    required this.onMore,
   });
 
   final void Function(BuildContext context) onDashboard;
   final void Function(BuildContext context) onProducts;
   final void Function(BuildContext context) onNewSale;
   final void Function(BuildContext context) onCustomers;
-  final void Function(BuildContext context) onSettings;
+  final void Function(BuildContext context) onMore;
 }
 
 class GlobalNavController extends ValueNotifier<GlobalNavActions?> {
@@ -607,6 +609,7 @@ class DemoPage extends StatelessWidget {
     super.key,
     required this.child,
     this.title,
+    this.header,
     this.back,
     this.drawer,
     this.trailing,
@@ -618,6 +621,7 @@ class DemoPage extends StatelessWidget {
   });
   final Widget child;
   final String? title;
+  final Widget? header;
   final VoidCallback? back;
   final Widget? drawer;
   final Widget? trailing;
@@ -636,23 +640,6 @@ class DemoPage extends StatelessWidget {
         (globalNav != null
             ? _GlobalBottomBar(activeTab: activeTab, actions: globalNav)
             : null);
-    final effectiveFab =
-        floatingActionButton ??
-        (globalNav != null
-            ? FloatingActionButton(
-                key: const ValueKey('fab-new-sale'),
-                tooltip: t.newSale,
-                shape: const CircleBorder(),
-                elevation: 6,
-                backgroundColor: c.primary,
-                foregroundColor: c.onPrimary,
-                onPressed: () => globalNav.onNewSale(context),
-                child: const Icon(Icons.point_of_sale_rounded, size: 26),
-              )
-            : null);
-    final effectiveFabLocation =
-        floatingActionButtonLocation ??
-        (globalNav != null ? FloatingActionButtonLocation.centerDocked : null);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final overlayStyle = SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -667,8 +654,8 @@ class DemoPage extends StatelessWidget {
       value: overlayStyle,
       child: Scaffold(
         drawer: drawer,
-        floatingActionButton: effectiveFab,
-        floatingActionButtonLocation: effectiveFabLocation,
+        floatingActionButton: floatingActionButton,
+        floatingActionButtonLocation: floatingActionButtonLocation,
         bottomNavigationBar: effectiveBottomBar,
         body: Builder(
           builder: (scaffoldContext) => SafeArea(
@@ -689,10 +676,16 @@ class DemoPage extends StatelessWidget {
                       if (drawer != null ||
                           back != null ||
                           title != null ||
+                          header != null ||
                           trailing != null)
                         SizedBox(
                           height:
-                              (48 *
+                              ((header == null
+                                          ? 48
+                                          : MediaQuery.sizeOf(context).height <
+                                                700
+                                          ? 54
+                                          : 64) *
                                       MediaQuery.textScalerOf(context)
                                           .scale(1.0)
                                           .clamp(1.0, 1.5))
@@ -749,20 +742,22 @@ class DemoPage extends StatelessWidget {
                                       ],
                                     );
                               return NavigationToolbar(
-                                centerMiddle: true,
+                                centerMiddle: header == null,
                                 middleSpacing: 8,
                                 leading: leadingWidget,
-                                middle: title == null
-                                    ? null
-                                    : Text(
-                                        title!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.center,
-                                        style: context.strongStyle.copyWith(
-                                          fontSize: 20,
-                                        ),
-                                      ),
+                                middle:
+                                    header ??
+                                    (title == null
+                                        ? null
+                                        : Text(
+                                            title!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            textAlign: TextAlign.center,
+                                            style: context.strongStyle.copyWith(
+                                              fontSize: 20,
+                                            ),
+                                          )),
                                 trailing: trailingWidget,
                               );
                             },
@@ -804,13 +799,12 @@ class _GlobalBottomBar extends StatelessWidget {
     final c = context.colors;
     final t = Language.of(context);
     return BottomAppBar(
-      shape: const CircularNotchedRectangle(),
-      notchMargin: 6,
       color: c.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 10,
       shadowColor: Colors.black.withValues(alpha: 0.12),
-      height: 64,
+      height:
+          68 + (MediaQuery.textScalerOf(context).scale(11) - 11).clamp(0, 24),
       padding: EdgeInsets.zero,
       child: Center(
         child: ConstrainedBox(
@@ -841,7 +835,39 @@ class _GlobalBottomBar extends StatelessWidget {
                       : () => actions.onProducts(context),
                 ),
               ),
-              const SizedBox(width: 72),
+              SizedBox(
+                width: MediaQuery.sizeOf(context).width < 360 ? 72 : 86,
+                height: 48,
+                child: FilledButton(
+                  key: const ValueKey('fab-new-sale'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: Size.zero,
+                    shape: const RoundedRectangleBorder(borderRadius: corners),
+                  ),
+                  onPressed: () => actions.onNewSale(context),
+                  child: Tooltip(
+                    message: t.newSale,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.add, size: 21),
+                          const SizedBox(width: 3),
+                          Text(
+                            t('Sell', 'Benta'),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               Expanded(
                 child: _GlobalNavShortcut(
                   key: const ValueKey('nav-customers'),
@@ -857,15 +883,16 @@ class _GlobalBottomBar extends StatelessWidget {
               ),
               Expanded(
                 child: _GlobalNavShortcut(
-                  key: const ValueKey('nav-settings'),
-                  icon: Icons.settings_outlined,
-                  activeIcon: Icons.settings_rounded,
-                  label: t('Settings', 'Setting'),
-                  tooltip: t('Settings', 'Mga Setting'),
-                  active: activeTab == AppTab.settings,
-                  onTap: activeTab == AppTab.settings
+                  key: const ValueKey('nav-more'),
+                  icon: Icons.more_horiz,
+                  activeIcon: Icons.more_horiz_rounded,
+                  label: t('More', 'Iba pa'),
+                  tooltip: t('More', 'Iba pa'),
+                  active:
+                      activeTab == AppTab.more || activeTab == AppTab.settings,
+                  onTap: activeTab == AppTab.more
                       ? null
-                      : () => actions.onSettings(context),
+                      : () => actions.onMore(context),
                 ),
               ),
             ],
@@ -1125,6 +1152,55 @@ class SariLoadingView extends StatelessWidget {
             Text(message!, style: context.captionStyle),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class SariActionTile extends StatelessWidget {
+  const SariActionTile({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: controlCorners,
+        side: BorderSide(color: c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 4,
+            vertical: MediaQuery.sizeOf(context).height < 700 ? 7 : 11,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: c.primaryStrong, size: 22),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

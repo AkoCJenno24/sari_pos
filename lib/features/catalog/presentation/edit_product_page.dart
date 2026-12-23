@@ -369,6 +369,17 @@ class _EditProductPageState extends State<EditProductPage> {
                                   fontSize: 14,
                                 ),
                               ),
+                              if (hasPhoto && _rawPhotoBytes == null)
+                                Text(
+                                  t(
+                                    'Choose Camera or Gallery to replace & crop.',
+                                    'Pumili ng Camera o Gallery para palitan at i-crop.',
+                                  ),
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
                               const SizedBox(height: 6),
                               Wrap(
                                 spacing: 6,
@@ -465,7 +476,6 @@ class _EditProductPageState extends State<EditProductPage> {
                       Expanded(
                         child: InputDecorator(
                           decoration: const InputDecoration(
-                            border: OutlineInputBorder(),
                             contentPadding: EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 14,
@@ -601,13 +611,16 @@ class _EditProductPageState extends State<EditProductPage> {
               ),
             ),
             gap,
-            FilledButton(
-              key: const ValueKey('save-edited-product'),
-              onPressed: _saving ? null : _save,
-              child: Text(
-                _saving
-                    ? t('Saving...', 'Sine-save...')
-                    : t('Save Changes', 'I-save ang pagbabago'),
+            SafeArea(
+              top: false,
+              child: FilledButton(
+                key: const ValueKey('save-edited-product'),
+                onPressed: _saving ? null : _save,
+                child: Text(
+                  _saving
+                      ? t('Saving...', 'Sine-save...')
+                      : t('Save Changes', 'I-save ang pagbabago'),
+                ),
               ),
             ),
           ],

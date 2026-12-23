@@ -292,35 +292,17 @@ class _ExpensesPageState extends State<ExpensesPage> {
                 ),
                 gap,
                 Text(
-                  t('Category (required)', 'Kategorya (kailangan)'),
+                  t('Payment source', 'Pinanggalingan ng bayad'),
                   style: strong,
                 ),
-                gap,
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final cat in expenseCategories)
-                      ChoiceChip(
-                        key: ValueKey('expense-cat-$cat'),
-                        label: Text(cat),
-                        selected: _category == cat,
-                        onSelected: (_) => setState(() {
-                          _category = cat;
-                          _error = null;
-                        }),
-                      ),
-                  ],
-                ),
-                gap,
-                Text(t('Paid via', 'Binayaran gamit ang'), style: strong),
-                gap,
+                const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   children: [
                     for (final m in const ['cash', 'gcash', 'maya'])
                       ChoiceChip(
                         key: ValueKey('expense-method-$m'),
+                        visualDensity: VisualDensity.compact,
                         label: Text(switch (m) {
                           'cash' => 'Cash',
                           'gcash' => 'GCash',
@@ -328,6 +310,42 @@ class _ExpensesPageState extends State<ExpensesPage> {
                         }),
                         selected: _method == m,
                         onSelected: (_) => setState(() => _method = m),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _method == 'cash'
+                      ? t('Deducts from cash drawer.', 'Ibawas sa cash drawer.')
+                      : t(
+                          'Wallet payment — no cash drawer change.',
+                          'Bayad sa wallet — walang bawas sa cash drawer.',
+                        ),
+                  style: TextStyle(
+                    color: context.colors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                gap,
+                Text(
+                  t('Category (required)', 'Kategorya (kailangan)'),
+                  style: strong,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final cat in expenseCategories)
+                      ChoiceChip(
+                        key: ValueKey('expense-cat-$cat'),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(cat),
+                        selected: _category == cat,
+                        onSelected: (_) => setState(() {
+                          _category = cat;
+                          _error = null;
+                        }),
                       ),
                   ],
                 ),
@@ -360,7 +378,10 @@ class _ExpensesPageState extends State<ExpensesPage> {
             ),
           ),
           const SizedBox(height: 16),
-          Text(t('Recent expenses', 'Mga naitalang gastos'), style: strong),
+          Text(
+            t('Recent expenses & corrections', 'Mga gastos at pagtatama'),
+            style: strong,
+          ),
           gap,
           FutureBuilder<List<ExpenseRecord>>(
             future: _historyFuture,

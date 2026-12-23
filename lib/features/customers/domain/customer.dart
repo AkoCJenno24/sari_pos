@@ -71,7 +71,50 @@ class CustomerAccount {
   final int? archivedAt;
 
   bool get isArchived => archivedAt != null;
+
+  bool get hasBalance => balance > 0;
+
+  /// Remaining credit before hitting [creditLimit]. May be 0 or negative when
+  /// the balance is at or over the limit. Null when no limit is set.
+  int? get availableCredit =>
+      creditLimit == null ? null : creditLimit! - balance;
+
+  int get overLimitBy => creditLimit != null && balance > creditLimit!
+      ? balance - creditLimit!
+      : 0;
+
+  bool get isOverLimit => overLimitBy > 0;
 }
+
+enum CustomerBalanceFilter { all, withBalance, settled }
+
+List<CustomerAccount> filterCustomers(
+  List<CustomerAccount> customers, {
+  String query = '',
+  CustomerBalanceFilter filter = CustomerBalanceFilter.all,
+}) {
+  final clean = query.trim().toLowerCase();
+  return customers.where((c) {
+    final matchesFilter = switch (filter) {
+      CustomerBalanceFilter.all => true,
+      CustomerBalanceFilter.withBalance => c.balance > 0,
+      CustomerBalanceFilter.settled => c.balance <= 0,
+    };
+    if (!matchesFilter) return false;
+    if (clean.isEmpty) return true;
+    if (c.nickname.toLowerCase().contains(clean)) return true;
+    if (c.mobile != null && c.mobile!.toLowerCase().contains(clean)) {
+      return true;
+    }
+    if (c.address != null && c.address!.toLowerCase().contains(clean)) {
+      return true;
+    }
+    return false;
+  }).toList();
+}
+
+int totalOutstandingUtang(Iterable<CustomerAccount> customers) =>
+    customers.fold<int>(0, (sum, c) => sum + (c.balance > 0 ? c.balance : 0));
 
 class NewCustomerInput {
   const NewCustomerInput({
@@ -171,12 +214,14 @@ class RepaymentCalculation {
     required this.received,
     required this.applied,
     required this.changeGiven,
+    this.refundOwed = 0,
     required this.remainingBalance,
   });
 
   final int received;
   final int applied;
   final int changeGiven;
+  final int refundOwed;
   final int remainingBalance;
 }
 
@@ -194,6 +239,28 @@ RepaymentCalculation calculateCashRepayment({
     received: received,
     applied: applied,
     changeGiven: received - applied,
+    remainingBalance: currentBalance - applied,
+  );
+}
+
+/// Computes applied payment, remaining debt, cash change, or digital refund
+/// owed for cash, GCash, or Maya repayments.
+RepaymentCalculation calculateRepaymentPreview({
+  required int currentBalance,
+  required int received,
+  required String method,
+}) {
+  if (currentBalance <= 0 || received <= 0) {
+    throw ArgumentError('Balance and received amount must be positive');
+  }
+  final applied = received < currentBalance ? received : currentBalance;
+  final excess = received - applied;
+  final isWallet = method == 'gcash' || method == 'maya';
+  return RepaymentCalculation(
+    received: received,
+    applied: applied,
+    changeGiven: isWallet ? 0 : excess,
+    refundOwed: isWallet ? excess : 0,
     remainingBalance: currentBalance - applied,
   );
 }

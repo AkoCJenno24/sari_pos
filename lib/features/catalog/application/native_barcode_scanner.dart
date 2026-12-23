@@ -32,6 +32,7 @@ class _CameraBarcodePageState extends State<_CameraBarcodePage> {
     detectionSpeed: DetectionSpeed.noDuplicates,
   );
   bool _handled = false;
+  bool _typing = false;
   bool _torchOn = false;
 
   @override
@@ -47,7 +48,15 @@ class _CameraBarcodePageState extends State<_CameraBarcodePage> {
   }
 
   Future<void> _fallbackManual() async {
-    final res = await const OfflineBarcodeScanner().scan(context);
+    if (_typing || _handled) return;
+    _typing = true;
+    final ScanResult res;
+    try {
+      res = await const OfflineBarcodeScanner().scan(context);
+    } finally {
+      _typing = false;
+    }
+    if (!mounted) return;
     if (res.status == ScanStatus.scanned) {
       _finish(res);
     }
@@ -86,7 +95,52 @@ class _CameraBarcodePageState extends State<_CameraBarcodePage> {
       ),
       body: MobileScanner(
         controller: _controller,
+
+        overlayBuilder: (context, box) => IgnorePointer(
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: box.maxWidth * .82,
+                  height: box.maxHeight * .24,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: mint, width: 3),
+                    borderRadius: corners,
+                  ),
+                  alignment: Alignment.center,
+                  child: const Divider(
+                    color: mint,
+                    thickness: 1,
+                    indent: 10,
+                    endIndent: 10,
+                  ),
+                ),
+                if (box.maxHeight > 200) ...[
+                  gap,
+                  Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.all(10),
+                    decoration: const BoxDecoration(
+                      color: Colors.black87,
+                      borderRadius: controlCorners,
+                    ),
+                    child: Text(
+                      t(
+                        'Center the barcode in the frame',
+                        'Itapat ang barcode sa gitna ng kahon',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
         onDetect: (capture) {
+          if (_typing || _handled || !mounted) return;
           for (final barcode in capture.barcodes) {
             final value = barcode.rawValue?.trim();
             if (value != null && value.isNotEmpty) {
@@ -99,7 +153,7 @@ class _CameraBarcodePageState extends State<_CameraBarcodePage> {
           final denied =
               error.errorCode == MobileScannerErrorCode.permissionDenied;
           return Center(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,

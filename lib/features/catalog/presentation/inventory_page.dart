@@ -11,7 +11,7 @@ import 'product_icons.dart';
 import 'receive_stock_page.dart';
 import 'stock_adjustment_page.dart';
 
-enum InventoryFilter { all, attention }
+enum InventoryFilter { all, attention, lowOnly, outOfStock, missingCost }
 
 /// Dedicated Inventory screen handling all stock operations:
 /// stock levels, total inventory value, low/out-of-stock alerts,
@@ -65,223 +65,357 @@ class _InventoryPageState extends State<InventoryPage> {
       title: t('Inventory', 'Imbentaryo'),
       showBottomNav: false,
       back: () => Navigator.maybePop(context),
-      child:
-          FutureBuilder<
-            ({List<StoreProduct> products, Map<String, String> categoryColors})
-          >(
-            future: _dataFuture,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Center(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      Text(
-                        t(
-                          'Cannot load inventory. Check device storage and retry.',
-                          'Hindi mabuksan ang imbentaryo. Subukang muli.',
-                        ),
-                      ),
-                      gap,
-                      FilledButton(
-                        onPressed: _reload,
-                        child: Text(t('Retry', 'Subukang muli')),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final data = snapshot.data;
-              final all = data?.products ?? const [];
-              final categoryColors = data?.categoryColors ?? const {};
-              final tracked = all.where((p) => p.tracked).toList();
-              final untrackedCount = all.length - tracked.length;
-              final attentionList = tracked
-                  .where((p) => p.needsInventoryAttention)
-                  .toList();
-              final totalValue = tracked.fold<int>(
-                0,
-                (sum, p) => sum + (p.inventoryValue ?? 0),
-              );
-
-              final visible = _filter == InventoryFilter.attention
-                  ? attentionList
-                  : tracked;
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: FutureBuilder<({List<StoreProduct> products, Map<String, String> categoryColors})>(
+        future: _dataFuture,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: ListView(
+                shrinkWrap: true,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: corners,
-                      border: Border.all(color: c.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _InventoryStat(
-                            label: t('Tracked', 'Binibilang'),
-                            value: '${tracked.length}',
-                          ),
-                        ),
-                        Container(width: 1, height: 28, color: c.border),
-                        Expanded(
-                          child: _InventoryStat(
-                            label: t('Low / Out', 'Kulang'),
-                            value: '${attentionList.length}',
-                            valueColor: attentionList.isNotEmpty
-                                ? c.danger
-                                : c.textPrimary,
-                          ),
-                        ),
-                        Container(width: 1, height: 28, color: c.border),
-                        Expanded(
-                          flex: 2,
-                          child: _InventoryStat(
-                            label: t('Stock value', 'Halaga ng stock'),
-                            value: pesos(totalValue),
-                            valueColor: c.primaryStrong,
-                          ),
-                        ),
-                      ],
+                  Text(
+                    t(
+                      'Cannot load inventory. Check device storage and retry.',
+                      'Hindi mabuksan ang imbentaryo. Subukang muli.',
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: _InventoryToolbarButton(
-                          key: const ValueKey('inventory-filter-all'),
-                          label: '${t("All", "Lahat")} (${tracked.length})',
-                          selected: _filter == InventoryFilter.all,
-                          onTap: () =>
-                              setState(() => _filter = InventoryFilter.all),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        flex: 4,
-                        child: _InventoryToolbarButton(
-                          key: const ValueKey('inventory-filter-low-stock'),
-                          label:
-                              '${t("Low / Out", "Kulang")} (${attentionList.length})',
-                          selected: _filter == InventoryFilter.attention,
-                          dangerAccent: attentionList.isNotEmpty,
-                          onTap: () => setState(
-                            () => _filter = InventoryFilter.attention,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        flex: 5,
-                        child: _InventoryToolbarButton(
-                          key: const ValueKey('receive-stock-button'),
-                          icon: Icons.local_shipping_outlined,
-                          label: t('Receive Stock', 'Mag-restock'),
-                          selected: false,
-                          accent: true,
-                          onTap: () async {
-                            final saved = await Navigator.push<bool>(
-                              context,
-                              MaterialPageRoute<bool>(
-                                builder: (_) =>
-                                    ReceiveStockPage(widget.workspace),
-                              ),
-                            );
-                            if (saved == true && mounted) _reload();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: visible.isEmpty
-                        ? SariEmptyState(
-                            icon: _filter == InventoryFilter.attention
-                                ? Icons.check_circle_outline_rounded
-                                : Icons.warehouse_outlined,
-                            title: _filter == InventoryFilter.attention
-                                ? t(
-                                    'No low or out-of-stock items right now.',
-                                    'Walang kulang o ubos na stock ngayon.',
-                                  )
-                                : t(
-                                    'No stock-tracked products yet. Enable stock tracking in Products to manage inventory here.',
-                                    'Wala pang panindang may stock tracking. I-on ito sa Products.',
-                                  ),
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.only(bottom: 24),
-                            itemCount:
-                                visible.length + (untrackedCount > 0 ? 1 : 0),
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              if (index == visible.length) {
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                  ),
-                                  child: Text(
-                                    t(
-                                      '$untrackedCount untracked ${untrackedCount == 1 ? 'product is' : 'products are'} managed in Products without stock counts.',
-                                      '$untrackedCount paninda ang hindi binibilang ang stock (nasa Products).',
-                                    ),
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: c.textSecondary,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                );
-                              }
-                              final prod = visible[index];
-                              final catColor = prod.category == null
-                                  ? null
-                                  : resolveCategoryColorKey(
-                                      prod.category!,
-                                      customColors: categoryColors,
-                                    );
-                              return _InventoryCard(
-                                prod,
-                                categoryColorKey: catColor,
-                                onTap: () async {
-                                  final adjusted = await Navigator.push<bool>(
-                                    context,
-                                    MaterialPageRoute<bool>(
-                                      builder: (_) => StockAdjustmentPage(
-                                        widget.workspace,
-                                        prod,
-                                      ),
-                                    ),
-                                  );
-                                  if (adjusted == true && mounted) _reload();
-                                },
-                              );
-                            },
-                          ),
+                  gap,
+                  FilledButton(
+                    onPressed: _reload,
+                    child: Text(t('Retry', 'Subukang muli')),
                   ),
                 ],
-              );
-            },
-          ),
+              ),
+            );
+          }
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final data = snapshot.data;
+          final all = data?.products ?? const [];
+          final categoryColors = data?.categoryColors ?? const {};
+          final tracked = all.where((p) => p.tracked).toList();
+          final untrackedCount = all.length - tracked.length;
+          final outOfStockList = tracked.where((p) => p.isOutOfStock).toList();
+          final lowOnlyList = tracked.where((p) => p.isLowStockOnly).toList();
+          final attentionList = tracked
+              .where((p) => p.needsInventoryAttention)
+              .toList();
+          final missingCostList = tracked
+              .where((p) => p.hasMissingCost)
+              .toList();
+          final totalKnownValue = tracked.fold<int>(
+            0,
+            (sum, p) => sum + (p.inventoryValue ?? 0),
+          );
+
+          final visible = switch (_filter) {
+            InventoryFilter.all => tracked,
+            InventoryFilter.attention => attentionList,
+            InventoryFilter.lowOnly => lowOnlyList,
+            InventoryFilter.outOfStock => outOfStockList,
+            InventoryFilter.missingCost => missingCostList,
+          };
+
+          final showSubFilters =
+              lowOnlyList.isNotEmpty ||
+              outOfStockList.isNotEmpty ||
+              missingCostList.isNotEmpty;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: corners,
+                  border: Border.all(color: c.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _InventoryStat(
+                        key: const ValueKey('inventory-stat-low'),
+                        label: t('Low stock', 'Mababa'),
+                        value: '${lowOnlyList.length}',
+                        valueColor: lowOnlyList.isNotEmpty
+                            ? c.warning
+                            : c.textPrimary,
+                      ),
+                    ),
+                    Container(width: 1, height: 28, color: c.border),
+                    Expanded(
+                      child: _InventoryStat(
+                        key: const ValueKey('inventory-stat-out'),
+                        label: t('Out of stock', 'Ubos na'),
+                        value: '${outOfStockList.length}',
+                        valueColor: outOfStockList.isNotEmpty
+                            ? c.danger
+                            : c.textPrimary,
+                      ),
+                    ),
+                    Container(width: 1, height: 28, color: c.border),
+                    Expanded(
+                      flex: 2,
+                      child: _InventoryStat(
+                        key: const ValueKey('inventory-stat-known-value'),
+                        label: t('Known value', 'Alam na halaga'),
+                        value: pesos(totalKnownValue),
+                        valueColor: c.primaryStrong,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (missingCostList.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Material(
+                  color: c.warningSoft,
+                  borderRadius: controlCorners,
+                  child: InkWell(
+                    key: const ValueKey('inventory-missing-cost-banner'),
+                    borderRadius: controlCorners,
+                    onTap: () => setState(
+                      () => _filter = _filter == InventoryFilter.missingCost
+                          ? InventoryFilter.all
+                          : InventoryFilter.missingCost,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 17,
+                            color: c.warning,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              t(
+                                '${missingCostList.length} in-stock ${missingCostList.length == 1 ? 'item is' : 'items are'} missing cost and excluded from known value.',
+                                '${missingCostList.length} panindang may stock ang walang puhunan at hindi kasama sa alam na halaga.',
+                              ),
+                              style: TextStyle(
+                                color: c.warning,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            _filter == InventoryFilter.missingCost
+                                ? Icons.close
+                                : Icons.chevron_right,
+                            size: 18,
+                            color: c.warning,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: _InventoryToolbarButton(
+                      key: const ValueKey('inventory-filter-all'),
+                      label: '${t("All", "Lahat")} (${tracked.length})',
+                      selected: _filter == InventoryFilter.all,
+                      onTap: () =>
+                          setState(() => _filter = InventoryFilter.all),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 4,
+                    child: _InventoryToolbarButton(
+                      key: const ValueKey('inventory-filter-low-stock'),
+                      label:
+                          '${t("Low / Out", "Kulang")} (${attentionList.length})',
+                      selected: _filter == InventoryFilter.attention,
+                      dangerAccent: attentionList.isNotEmpty,
+                      onTap: () =>
+                          setState(() => _filter = InventoryFilter.attention),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 5,
+                    child: _InventoryToolbarButton(
+                      key: const ValueKey('receive-stock-button'),
+                      icon: Icons.local_shipping_outlined,
+                      label: t('Receive Stock', 'Mag-restock'),
+                      selected: false,
+                      accent: true,
+                      onTap: () async {
+                        final saved = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute<bool>(
+                            builder: (_) => ReceiveStockPage(widget.workspace),
+                          ),
+                        );
+                        if (saved == true && mounted) _reload();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              if (showSubFilters) ...[
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      if (lowOnlyList.isNotEmpty) ...[
+                        ChoiceChip(
+                          key: const ValueKey('inventory-filter-low-only'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            '${t("Low stock", "Mababa")} (${lowOnlyList.length})',
+                          ),
+                          selected: _filter == InventoryFilter.lowOnly,
+                          onSelected: (selected) => setState(
+                            () => _filter = selected
+                                ? InventoryFilter.lowOnly
+                                : InventoryFilter.all,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      if (outOfStockList.isNotEmpty) ...[
+                        ChoiceChip(
+                          key: const ValueKey('inventory-filter-out-only'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            '${t("Out of stock", "Ubos na")} (${outOfStockList.length})',
+                          ),
+                          selected: _filter == InventoryFilter.outOfStock,
+                          onSelected: (selected) => setState(
+                            () => _filter = selected
+                                ? InventoryFilter.outOfStock
+                                : InventoryFilter.all,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      if (missingCostList.isNotEmpty)
+                        ChoiceChip(
+                          key: const ValueKey('inventory-filter-missing-cost'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            '${t("Missing cost", "Walang puhunan")} (${missingCostList.length})',
+                          ),
+                          selected: _filter == InventoryFilter.missingCost,
+                          onSelected: (selected) => setState(
+                            () => _filter = selected
+                                ? InventoryFilter.missingCost
+                                : InventoryFilter.all,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Expanded(
+                child: visible.isEmpty
+                    ? SariEmptyState(
+                        icon: _filter == InventoryFilter.all
+                            ? Icons.warehouse_outlined
+                            : Icons.check_circle_outline_rounded,
+                        title: switch (_filter) {
+                          InventoryFilter.all => t(
+                            'No stock-tracked products yet. Enable stock tracking in Products to manage inventory here.',
+                            'Wala pang panindang may stock tracking. I-on ito sa Products.',
+                          ),
+                          InventoryFilter.attention => t(
+                            'No low or out-of-stock items right now.',
+                            'Walang kulang o ubos na stock ngayon.',
+                          ),
+                          InventoryFilter.lowOnly => t(
+                            'No low-stock items right now.',
+                            'Walang mababang stock ngayon.',
+                          ),
+                          InventoryFilter.outOfStock => t(
+                            'No out-of-stock items right now.',
+                            'Walang ubos na stock ngayon.',
+                          ),
+                          InventoryFilter.missingCost => t(
+                            'All in-stock items have known costs.',
+                            'Lahat ng may stock ay may alam na puhunan.',
+                          ),
+                        },
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        itemCount:
+                            visible.length + (untrackedCount > 0 ? 1 : 0),
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          if (index == visible.length) {
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Text(
+                                t(
+                                  '$untrackedCount untracked ${untrackedCount == 1 ? 'product is' : 'products are'} managed in Products without stock counts.',
+                                  '$untrackedCount paninda ang hindi binibilang ang stock (nasa Products).',
+                                ),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: c.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            );
+                          }
+                          final prod = visible[index];
+                          final catColor = prod.category == null
+                              ? null
+                              : resolveCategoryColorKey(
+                                  prod.category!,
+                                  customColors: categoryColors,
+                                );
+                          return _InventoryCard(
+                            prod,
+                            categoryColorKey: catColor,
+                            onTap: () async {
+                              final adjusted = await Navigator.push<bool>(
+                                context,
+                                MaterialPageRoute<bool>(
+                                  builder: (_) => StockAdjustmentPage(
+                                    widget.workspace,
+                                    prod,
+                                  ),
+                                ),
+                              );
+                              if (adjusted == true && mounted) _reload();
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
 
 class _InventoryStat extends StatelessWidget {
   const _InventoryStat({
+    super.key,
     required this.label,
     required this.value,
     this.valueColor,
@@ -420,17 +554,20 @@ class _InventoryCard extends StatelessWidget {
     final t = Language.of(context);
     final c = context.colors;
     final available = product.available ?? 0;
-    final isOutOrNegative = available <= 0;
-    final isLow = product.isLowStock;
+    final isNegative = available < 0;
+    final isZero = available == 0;
+    final isOutOrNegative = product.isOutOfStock;
+    final isLowOnly = product.isLowStockOnly;
+    final missingCost = product.hasMissingCost;
     final borderColor = isOutOrNegative
         ? c.danger
-        : (isLow ? c.warning : c.border);
+        : (isLowOnly ? c.warning : c.border);
     final pillBg = isOutOrNegative
         ? c.dangerSoft
-        : (isLow ? c.warningSoft : c.elevatedSurface);
+        : (isLowOnly ? c.warningSoft : c.elevatedSurface);
     final pillFg = isOutOrNegative
         ? c.danger
-        : (isLow ? c.warning : c.textPrimary);
+        : (isLowOnly ? c.warning : c.textPrimary);
 
     return Material(
       color: c.surface,
@@ -445,7 +582,7 @@ class _InventoryCard extends StatelessWidget {
             borderRadius: corners,
             border: Border.all(
               color: borderColor,
-              width: (isOutOrNegative || isLow) ? 2 : 1,
+              width: (isOutOrNegative || isLowOnly) ? 2 : 1,
             ),
           ),
           child: Row(
@@ -472,8 +609,55 @@ class _InventoryCard extends StatelessWidget {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (isLow)
+                        if (isNegative)
                           Container(
+                            key: ValueKey(
+                              'inventory-badge-shortage-${product.name}',
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.dangerSoft,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              t('Shortage', 'Kulang (negatibo)'),
+                              style: TextStyle(
+                                color: c.danger,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          )
+                        else if (isZero)
+                          Container(
+                            key: ValueKey(
+                              'inventory-badge-out-${product.name}',
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.dangerSoft,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              t('Out of stock', 'Ubos na'),
+                              style: TextStyle(
+                                color: c.danger,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          )
+                        else if (isLowOnly)
+                          Container(
+                            key: ValueKey(
+                              'inventory-badge-low-${product.name}',
+                            ),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 7,
                               vertical: 2,
@@ -491,6 +675,28 @@ class _InventoryCard extends StatelessWidget {
                               ),
                             ),
                           ),
+                        if (missingCost)
+                          Container(
+                            key: ValueKey(
+                              'inventory-badge-missing-cost-${product.name}',
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.warningSoft,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              t('Missing cost', 'Walang puhunan'),
+                              style: TextStyle(
+                                color: c.warning,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                         if (product.category != null)
                           CategoryBadge(
                             name: product.category!,
@@ -498,7 +704,7 @@ class _InventoryCard extends StatelessWidget {
                                 categoryColorKey ??
                                 resolveCategoryColorKey(product.category!),
                           ),
-                        if (product.movingAverageCost != null)
+                        if (!missingCost && product.movingAverageCost != null)
                           Text(
                             '${t("Avg", "Puhunan")} ${pesos(product.movingAverageCost!)}',
                             style: TextStyle(

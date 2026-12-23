@@ -81,10 +81,11 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
           );
         });
       } else {
+        final left = kMaxPinAttemptsBeforeLockout - _failedAttempts;
         setState(() {
           _error = t(
-            'Incorrect PIN. Records stay hidden.',
-            'Maling PIN. Nakatago pa rin ang mga tala.',
+            'Incorrect PIN. Records stay hidden. ($left ${left == 1 ? 'attempt' : 'attempts'} left)',
+            'Maling PIN. Nakatago pa rin ang mga tala. ($left pagsubok na lang)',
           );
         });
       }
@@ -128,72 +129,88 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
-    return DemoPage(
-      showBottomNav: false,
-      child: Center(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Icon(Icons.lock_outline, size: 56, color: context.colors.primary),
-            gap,
-            Text(
-              t('App Locked', 'Naka-lock ang app'),
-              style: context.amountStyle,
-              textAlign: TextAlign.center,
-            ),
-            gap,
-            Text(
-              t(
-                'Enter your owner PIN to view store records.',
-                'Ilagay ang iyong PIN para makita ang mga tala.',
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              key: const ValueKey('unlock-pin-field'),
-              controller: _pin,
-              obscureText: true,
-              keyboardType: TextInputType.number,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _tryPin(),
-              decoration: InputDecoration(
-                labelText: t('Owner PIN', 'Owner PIN'),
-              ),
-            ),
-            if (_error != null) ...[
+    return PopScope(
+      canPop: false,
+      child: DemoPage(
+        showBottomNav: false,
+        child: Center(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Icon(Icons.lock_outline, size: 56, color: context.colors.primary),
               gap,
               Text(
-                _error!,
-                key: const ValueKey('unlock-pin-error'),
-                style: TextStyle(
-                  color: context.colors.danger,
-                  fontWeight: FontWeight.bold,
+                t('App Locked', 'Naka-lock ang app'),
+                style: context.amountStyle,
+                textAlign: TextAlign.center,
+              ),
+              gap,
+              Text(
+                t(
+                  'Enter your owner PIN to view store records.',
+                  'Ilagay ang iyong PIN para makita ang mga tala.',
                 ),
                 textAlign: TextAlign.center,
               ),
-            ],
-            gap,
-            FilledButton(
-              key: const ValueKey('unlock-pin-button'),
-              onPressed: _tryPin,
-              child: Text(t('Unlock', 'Buksan')),
-            ),
-            if (_biometricAvailable) ...[
-              gap,
-              OutlinedButton.icon(
-                key: const ValueKey('unlock-biometric-button'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
+              const SizedBox(height: 16),
+              TextField(
+                key: const ValueKey('unlock-pin-field'),
+                controller: _pin,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _tryPin(),
+                decoration: InputDecoration(
+                  labelText: t('Owner PIN', 'Owner PIN'),
                 ),
-                onPressed: _tryBiometric,
-                icon: const Icon(Icons.fingerprint),
-                label: Text(
-                  t('Unlock with Biometrics', 'Buksan gamit ang Biometrics'),
+              ),
+              if (_error != null) ...[
+                gap,
+                Text(
+                  _error!,
+                  key: const ValueKey('unlock-pin-error'),
+                  style: TextStyle(
+                    color: context.colors.danger,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              gap,
+              FilledButton(
+                key: const ValueKey('unlock-pin-button'),
+                onPressed: _tryPin,
+                child: Text(t('Unlock', 'Buksan')),
+              ),
+              if (_biometricAvailable) ...[
+                gap,
+                OutlinedButton.icon(
+                  key: const ValueKey('unlock-biometric-button'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: _tryBiometric,
+                  icon: const Icon(Icons.fingerprint),
+                  label: Text(
+                    t('Unlock with Biometrics', 'Buksan gamit ang Biometrics'),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Text(
+                t(
+                  'Works offline. Store details stay hidden until unlocked.',
+                  'Gumagana kahit offline. Nakatago ang detalye ng tindahan hanggang mabuksan.',
+                ),
+                key: const ValueKey('unlock-offline-note'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.colors.textSecondary,
+                  fontSize: 12,
                 ),
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -445,11 +462,53 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _config.enabled
+                                  ? t('App lock is ON', 'Naka-ON ang app lock')
+                                  : t(
+                                      'App lock is OFF',
+                                      'Naka-OFF ang app lock',
+                                    ),
+                              style: context.strongStyle,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _config.enabled
+                                  ? context.colors.primarySoft
+                                  : context.colors.elevatedSurface,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              _config.enabled ? 'ON' : 'OFF',
+                              style: TextStyle(
+                                color: _config.enabled
+                                    ? context.colors.primaryStrong
+                                    : context.colors.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
                       Text(
-                        _config.enabled
-                            ? t('App lock is ON', 'Naka-ON ang app lock')
-                            : t('App lock is OFF', 'Naka-OFF ang app lock'),
-                        style: context.strongStyle,
+                        t(
+                          'Locks when the app is closed and reopened, or when you tap Lock App Now.',
+                          'Magla-lock kapag isinara at binuksan muli ang app, o kapag pinindot ang Lock App Now.',
+                        ),
+                        style: TextStyle(
+                          color: context.colors.textSecondary,
+                          fontSize: 12,
+                        ),
                       ),
                       gap,
                       TextField(
@@ -495,6 +554,20 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                             ),
                             value: _config.biometricEnabled,
                             onChanged: _toggleBiometric,
+                          )
+                        else
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              t(
+                                'Biometrics not available on this device — PIN unlock works offline.',
+                                'Walang biometrics sa device na ito — gumagana ang PIN kahit offline.',
+                              ),
+                              style: TextStyle(
+                                color: context.colors.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
                           ),
                         gap,
                         OutlinedButton.icon(

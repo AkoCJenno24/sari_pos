@@ -28,8 +28,17 @@ class CustomersPage extends StatefulWidget {
 }
 
 class _CustomersPageState extends State<CustomersPage> {
+  final _search = TextEditingController();
+  String _query = '';
+  CustomerBalanceFilter _filter = CustomerBalanceFilter.all;
   late Future<List<CustomerAccount>> _customersFuture = widget.workspace
       .listCustomers(includeArchived: true);
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   void _reload() {
     setState(() {
@@ -158,64 +167,235 @@ class _CustomersPageState extends State<CustomersPage> {
             for (final c in allCustomers)
               if (c.archivedAt != null) c,
           ];
+          final outstanding = totalOutstandingUtang(customers);
+          final withBalanceCount = customers.where((c) => c.hasBalance).length;
+          final settledCount = customers.length - withBalanceCount;
+          final visible = filterCustomers(
+            customers,
+            query: _query,
+            filter: _filter,
+          );
+          final hasActiveFilters =
+              _query.trim().isNotEmpty || _filter != CustomerBalanceFilter.all;
+          final c = context.colors;
+
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (archived.isNotEmpty)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    key: const ValueKey('show-archived-customers'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    onPressed: () => _showArchivedSheet(archived),
-                    icon: const Icon(Icons.archive_outlined, size: 16),
-                    label: Text(
-                      t(
-                        'Archived (${archived.length})',
-                        'Naka-archive (${archived.length})',
-                      ),
+              Container(
+                key: const ValueKey('customers-outstanding-summary'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: outstanding > 0 ? c.warningSoft : c.primarySoft,
+                  borderRadius: corners,
+                  border: Border.all(
+                    color: (outstanding > 0 ? c.warning : c.primary).withValues(
+                      alpha: 0.25,
                     ),
                   ),
                 ),
-              Expanded(
-                child: customers.isEmpty
-                    ? SariEmptyState(
-                        icon: Icons.people_outline_rounded,
-                        title: t(
-                          'No customers yet. Add a suki using just a nickname.',
-                          'Wala pang suki. Magdagdag gamit ang palayaw lang.',
-                        ),
-                        subtitle: t(
-                          'Track utang balances and repayments offline.',
-                          'Subaybayan ang utang at bayad kahit offline.',
-                        ),
-                        actionLabel: t('Add Customer', 'Magdagdag ng suki'),
-                        onAction: () async {
-                          final added = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute<bool>(
-                              builder: (_) => AddCustomerPage(widget.workspace),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t('Outstanding utang', 'Kabuuang utang'),
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
-                          );
-                          if (added == true && mounted) _reload();
-                        },
+                          ),
+                          MoneyText(
+                            pesos(outstanding),
+                            key: const ValueKey('customers-outstanding-total'),
+                            style: context.amountStyle.copyWith(
+                              fontSize: 22,
+                              color: outstanding > 0
+                                  ? c.warning
+                                  : c.primaryStrong,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          t(
+                            '$withBalanceCount of ${customers.length} with balance',
+                            '$withBalanceCount sa ${customers.length} may utang',
+                          ),
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (archived.isNotEmpty)
+                          TextButton.icon(
+                            key: const ValueKey('show-archived-customers'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _showArchivedSheet(archived),
+                            icon: const Icon(Icons.archive_outlined, size: 15),
+                            label: Text(
+                              t(
+                                'Archived (${archived.length})',
+                                'Naka-archive (${archived.length})',
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (customers.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('customers-search'),
+                  controller: _search,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: t(
+                      'Search nickname, mobile, or address',
+                      'Hanapin ang palayaw, numero, o tirahan',
+                    ),
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            key: const ValueKey('customers-search-clear'),
+                            tooltip: t('Clear search', 'Burahin ang hanap'),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _CustomerFilterButton(
+                        key: const ValueKey('customers-filter-all'),
+                        label: '${t("All", "Lahat")} (${customers.length})',
+                        selected: _filter == CustomerBalanceFilter.all,
+                        onTap: () =>
+                            setState(() => _filter = CustomerBalanceFilter.all),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _CustomerFilterButton(
+                        key: const ValueKey('customers-filter-with-balance'),
+                        label:
+                            '${t("With balance", "May utang")} ($withBalanceCount)',
+                        selected: _filter == CustomerBalanceFilter.withBalance,
+                        warningAccent: withBalanceCount > 0,
+                        onTap: () => setState(
+                          () => _filter = CustomerBalanceFilter.withBalance,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: _CustomerFilterButton(
+                        key: const ValueKey('customers-filter-settled'),
+                        label: '${t("Settled", "Bayad")} ($settledCount)',
+                        selected: _filter == CustomerBalanceFilter.settled,
+                        onTap: () => setState(
+                          () => _filter = CustomerBalanceFilter.settled,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 8),
+              Expanded(
+                child: visible.isEmpty
+                    ? Center(
+                        child: SingleChildScrollView(
+                          child: SariEmptyState(
+                            icon: hasActiveFilters
+                                ? Icons.search_off_rounded
+                                : Icons.people_outline_rounded,
+                            title: hasActiveFilters
+                                ? t(
+                                    'No matching customers.',
+                                    'Walang tugmang suki.',
+                                  )
+                                : t(
+                                    'No customers yet. Add a suki using just a nickname.',
+                                    'Wala pang suki. Magdagdag gamit ang palayaw lang.',
+                                  ),
+                            subtitle: hasActiveFilters
+                                ? t(
+                                    'Try another keyword or clear your balance filter.',
+                                    'Subukan ang ibang salita o i-clear ang filter.',
+                                  )
+                                : t(
+                                    'Track utang balances and repayments offline.',
+                                    'Subaybayan ang utang at bayad kahit offline.',
+                                  ),
+                            actionLabel: hasActiveFilters
+                                ? t('Clear filters', 'I-clear ang filter')
+                                : t('Add Customer', 'Magdagdag ng suki'),
+                            onAction: hasActiveFilters
+                                ? () {
+                                    _search.clear();
+                                    setState(() {
+                                      _query = '';
+                                      _filter = CustomerBalanceFilter.all;
+                                    });
+                                  }
+                                : () async {
+                                    final added = await Navigator.push<bool>(
+                                      context,
+                                      MaterialPageRoute<bool>(
+                                        builder: (_) =>
+                                            AddCustomerPage(widget.workspace),
+                                      ),
+                                    );
+                                    if (added == true && mounted) _reload();
+                                  },
+                          ),
+                        ),
                       )
                     : ListView.separated(
-                        padding: const EdgeInsets.only(top: 4, bottom: 56),
-                        itemCount: customers.length,
+                        padding: const EdgeInsets.only(top: 2, bottom: 56),
+                        itemCount: visible.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
-                          final c = customers[index];
+                          final customer = visible[index];
                           final colors = context.colors;
-                          final hasDebt = c.balance > 0;
+                          final hasDebt = customer.hasBalance;
+                          final availCredit = customer.availableCredit;
                           return Material(
                             color: colors.surface,
                             borderRadius: corners,
                             child: InkWell(
-                              key: ValueKey('customer-card-${c.nickname}'),
+                              key: ValueKey(
+                                'customer-card-${customer.nickname}',
+                              ),
                               borderRadius: corners,
                               onTap: () async {
                                 await Navigator.push<void>(
@@ -223,7 +403,7 @@ class _CustomersPageState extends State<CustomersPage> {
                                   MaterialPageRoute<void>(
                                     builder: (_) => CustomerDetailPage(
                                       widget.workspace,
-                                      c,
+                                      customer,
                                       checkout: widget.checkout,
                                       scanner: widget.scanner,
                                     ),
@@ -235,19 +415,27 @@ class _CustomersPageState extends State<CustomersPage> {
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
                                   borderRadius: corners,
-                                  border: Border.all(color: colors.border),
+                                  border: Border.all(
+                                    color: customer.isOverLimit
+                                        ? colors.danger.withValues(alpha: 0.5)
+                                        : colors.border,
+                                  ),
                                 ),
                                 child: Row(
                                   children: [
                                     CircleAvatar(
-                                      backgroundColor: hasDebt
-                                          ? colors.warningSoft
-                                          : colors.primarySoft,
+                                      backgroundColor: customer.isOverLimit
+                                          ? colors.dangerSoft
+                                          : (hasDebt
+                                                ? colors.warningSoft
+                                                : colors.primarySoft),
                                       child: Icon(
                                         Icons.person_outline,
-                                        color: hasDebt
-                                            ? colors.warning
-                                            : colors.primary,
+                                        color: customer.isOverLimit
+                                            ? colors.danger
+                                            : (hasDebt
+                                                  ? colors.warning
+                                                  : colors.primary),
                                       ),
                                     ),
                                     const SizedBox(width: 12),
@@ -257,11 +445,11 @@ class _CustomersPageState extends State<CustomersPage> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            c.nickname,
+                                            customer.nickname,
                                             style: context.strongStyle,
                                           ),
                                           MoneyText(
-                                            pesos(c.balance),
+                                            pesos(customer.balance),
                                             style: TextStyle(
                                               color: hasDebt
                                                   ? colors.warning
@@ -270,15 +458,29 @@ class _CustomersPageState extends State<CustomersPage> {
                                               fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          if (c.creditLimit != null)
+                                          if (customer.creditLimit != null)
                                             Text(
-                                              '${t("Limit", "Limit")}: ${pesos(c.creditLimit!)}',
+                                              customer.isOverLimit
+                                                  ? '${t("Limit", "Limit")} ${pesos(customer.creditLimit!)} · ${t("Over by", "Lampas nang")} ${pesos(customer.overLimitBy)}'
+                                                  : '${t("Limit", "Limit")} ${pesos(customer.creditLimit!)} · ${t("Available", "Natitira")} ${pesos(availCredit!)}',
                                               style: TextStyle(
-                                                color: colors.textSecondary,
-                                                fontSize: 13,
+                                                color: customer.isOverLimit
+                                                    ? colors.danger
+                                                    : colors.textSecondary,
+                                                fontSize: 12.5,
+                                                fontWeight: customer.isOverLimit
+                                                    ? FontWeight.w700
+                                                    : FontWeight.normal,
                                               ),
                                             ),
-                                          if (c.mobile != null) Text(c.mobile!),
+                                          if (customer.mobile != null)
+                                            Text(
+                                              customer.mobile!,
+                                              style: TextStyle(
+                                                color: colors.textSecondary,
+                                                fontSize: 12.5,
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -297,6 +499,63 @@ class _CustomersPageState extends State<CustomersPage> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _CustomerFilterButton extends StatelessWidget {
+  const _CustomerFilterButton({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.warningAccent = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool warningAccent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final bg = selected ? c.primary : c.surface;
+    final fg = selected
+        ? c.onPrimary
+        : (warningAccent ? c.warning : c.textPrimary);
+    final borderColor = selected
+        ? c.primary
+        : (warningAccent ? c.warning.withValues(alpha: 0.4) : c.border);
+
+    return Material(
+      color: bg,
+      borderRadius: controlCorners,
+      child: InkWell(
+        borderRadius: controlCorners,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: controlCorners,
+            border: Border.all(color: borderColor),
+          ),
+          alignment: Alignment.center,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                color: fg,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -517,10 +776,13 @@ class _AddCustomerPageState extends State<AddCustomerPage> {
               ),
             ),
             gap,
-            FilledButton(
-              key: const ValueKey('save-customer'),
-              onPressed: _saving ? null : _save,
-              child: Text(t('Save Customer', 'I-save ang suki')),
+            SafeArea(
+              top: false,
+              child: FilledButton(
+                key: const ValueKey('save-customer'),
+                onPressed: _saving ? null : _save,
+                child: Text(t('Save Customer', 'I-save ang suki')),
+              ),
             ),
           ],
         ),
@@ -775,13 +1037,11 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           final isWallet = method == 'gcash' || method == 'maya';
           final parsed = parseCash(amountText.trim());
           final preview =
-              (!isWallet &&
-                  parsed != null &&
-                  parsed > 0 &&
-                  _customer.balance > 0)
-              ? calculateCashRepayment(
+              (parsed != null && parsed > 0 && _customer.balance > 0)
+              ? calculateRepaymentPreview(
                   currentBalance: _customer.balance,
                   received: parsed,
+                  method: method,
                 )
               : null;
           return AlertDialog(
@@ -831,14 +1091,48 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                   if (preview != null) ...[
                     gap,
                     Container(
-                      padding: const EdgeInsets.all(8),
+                      key: const ValueKey('repay-preview'),
+                      padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: context.colors.primarySoft,
+                        color: preview.refundOwed > 0
+                            ? context.colors.warningSoft
+                            : context.colors.primarySoft,
                         borderRadius: corners,
                       ),
-                      child: Text(
-                        '${t("Applied", "Ibabawas")}: ${pesos(preview.applied)} · ${t("Change", "Sukli")}: ${pesos(preview.changeGiven)}',
-                        style: context.strongStyle,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!isWallet)
+                            Text(
+                              '${t("Applied", "Ibabawas")}: ${pesos(preview.applied)} · ${t("Change", "Sukli")}: ${pesos(preview.changeGiven)}',
+                              style: context.strongStyle,
+                            )
+                          else
+                            Text(
+                              '${t("Applied", "Ibabawas")}: ${pesos(preview.applied)}',
+                              style: context.strongStyle,
+                            ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${t("Remaining debt", "Natitirang utang")}: ${pesos(preview.remainingBalance)}',
+                            style: TextStyle(
+                              color: context.colors.textSecondary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (preview.refundOwed > 0) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              '${t("Digital refund owed", "Digital sukli na ibabalik")}: ${pesos(preview.refundOwed)}',
+                              style: TextStyle(
+                                color: context.colors.warning,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ],
@@ -941,13 +1235,18 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           content: Text(
             saved.changeGiven > 0
                 ? t(
-                    'Applied ${pesos(saved.applied)} · Change ${pesos(saved.changeGiven)}',
-                    'Nabawas ${pesos(saved.applied)} · Sukli ${pesos(saved.changeGiven)}',
+                    'Applied ${pesos(saved.applied)} · Change ${pesos(saved.changeGiven)} · Remaining ${pesos(saved.remainingBalance)}',
+                    'Nabawas ${pesos(saved.applied)} · Sukli ${pesos(saved.changeGiven)} · Natitira ${pesos(saved.remainingBalance)}',
                   )
-                : t(
-                    'Recorded ${pesos(saved.applied)} repayment',
-                    'Na-save ang bayad na ${pesos(saved.applied)}',
-                  ),
+                : (saved.refundOwed > 0
+                      ? t(
+                          'Applied ${pesos(saved.applied)} · Refund owed ${pesos(saved.refundOwed)} · Remaining ${pesos(saved.remainingBalance)}',
+                          'Nabawas ${pesos(saved.applied)} · Ibabalik na sukli ${pesos(saved.refundOwed)} · Natitira ${pesos(saved.remainingBalance)}',
+                        )
+                      : t(
+                          'Applied ${pesos(saved.applied)} · Remaining ${pesos(saved.remainingBalance)}',
+                          'Nabawas ${pesos(saved.applied)} · Natitira ${pesos(saved.remainingBalance)}',
+                        )),
           ),
         ),
       );
@@ -1234,36 +1533,61 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       child: ListView(
         children: [
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: _customer.balance > 0
-                  ? context.colors.warningSoft
-                  : context.colors.primarySoft,
+              color: _customer.isOverLimit
+                  ? context.colors.dangerSoft
+                  : (_customer.balance > 0
+                        ? context.colors.warningSoft
+                        : context.colors.primarySoft),
               borderRadius: corners,
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(t('Current utang balance', 'Kasalukuyang utang')),
                 MoneyText(
                   pesos(_customer.balance),
                   style: context.amountStyle.copyWith(
-                    fontSize: 32,
-                    color: _customer.balance > 0
-                        ? context.colors.warning
-                        : context.colors.primaryStrong,
+                    fontSize: 28,
+                    color: _customer.isOverLimit
+                        ? context.colors.danger
+                        : (_customer.balance > 0
+                              ? context.colors.warning
+                              : context.colors.primaryStrong),
                   ),
                 ),
-                if (_customer.creditLimit != null)
-                  Text(
-                    '${t("Credit limit", "Limit ng utang")}: ${pesos(_customer.creditLimit!)}',
-                    style: context.strongStyle,
+                if (_customer.creditLimit != null) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        '${t("Credit limit", "Limit ng utang")}: ${pesos(_customer.creditLimit!)}',
+                        style: context.strongStyle.copyWith(fontSize: 13.5),
+                      ),
+                      Text(
+                        _customer.isOverLimit
+                            ? '${t("Over limit by", "Lampas nang")}: ${pesos(_customer.overLimitBy)}'
+                            : '${t("Available credit", "Natitirang credit")}: ${pesos(_customer.availableCredit!)}',
+                        key: const ValueKey('customer-available-credit'),
+                        style: TextStyle(
+                          color: _customer.isOverLimit
+                              ? context.colors.danger
+                              : context.colors.primaryStrong,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
                   ),
+                ],
                 if (_customer.mobile != null) Text(_customer.mobile!),
                 if (_customer.address != null) Text(_customer.address!),
                 if (_customer.notes != null) Text(_customer.notes!),
                 if (_customer.balance > 0) ...[
-                  gap,
+                  const SizedBox(height: 6),
                   FilledButton.icon(
                     key: const ValueKey('record-repayment-button'),
                     onPressed: _showRepaymentDialog,
@@ -1274,7 +1598,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           FutureBuilder<List<DigitalRefundRecord>>(
             future: _refundsFuture,
             builder: (context, snapshot) {
@@ -1332,144 +1656,8 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
               );
             },
           ),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: context.colors.surface,
-              borderRadius: corners,
-              border: Border.all(color: context.colors.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  t('Record utang entry', 'Magdagdag ng utang'),
-                  style: context.strongStyle,
-                ),
-                gap,
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    ChoiceChip(
-                      key: const ValueKey('entry-type-opening'),
-                      label: Text(t('Opening balance', 'Panimulang utang')),
-                      selected:
-                          _entryType == ManualDebtEntryType.openingBalance,
-                      onSelected: (_) => setState(() {
-                        _entryType = ManualDebtEntryType.openingBalance;
-                        _error = null;
-                      }),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('entry-type-merchandise'),
-                      label: Text(t('Merchandise', 'Paninda')),
-                      selected: _entryType == ManualDebtEntryType.merchandise,
-                      onSelected: (_) => setState(() {
-                        _entryType = ManualDebtEntryType.merchandise;
-                        _error = null;
-                      }),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('entry-type-correction'),
-                      label: Text(t('Adjustment', 'Pagtatama')),
-                      selected:
-                          _entryType == ManualDebtEntryType.balanceCorrection,
-                      onSelected: (_) => setState(() {
-                        _entryType = ManualDebtEntryType.balanceCorrection;
-                        _error = null;
-                      }),
-                    ),
-                  ],
-                ),
-                if (_entryType == ManualDebtEntryType.balanceCorrection) ...[
-                  gap,
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      ChoiceChip(
-                        key: const ValueKey('corr-reduce'),
-                        label: Text(t('Reduce balance', 'Bawasan')),
-                        selected: _reduceDebt,
-                        onSelected: (_) => setState(() => _reduceDebt = true),
-                      ),
-                      ChoiceChip(
-                        key: const ValueKey('corr-increase'),
-                        label: Text(t('Increase balance', 'Dagdagan')),
-                        selected: !_reduceDebt,
-                        onSelected: (_) => setState(() => _reduceDebt = false),
-                      ),
-                    ],
-                  ),
-                  gap,
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final r in DebtCorrectionReason.values)
-                        ChoiceChip(
-                          key: ValueKey('debt-reason-${r.code}'),
-                          label: Text(_reasonLabel(t, r)),
-                          selected: _correctionReason == r,
-                          onSelected: (_) =>
-                              setState(() => _correctionReason = r),
-                        ),
-                    ],
-                  ),
-                ],
-                if (_entryType == ManualDebtEntryType.openingBalance ||
-                    _entryType == ManualDebtEntryType.balanceCorrection) ...[
-                  gap,
-                  TextField(
-                    key: const ValueKey('debt-entry-amount'),
-                    controller: _amount,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: t('Amount (₱)', 'Halaga (₱)'),
-                    ),
-                  ),
-                  gap,
-                  TextField(
-                    key: const ValueKey('debt-entry-notes'),
-                    controller: _notes,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                    ),
-                  ),
-                ],
-                if (_error != null) ...[
-                  gap,
-                  Text(
-                    _error!,
-                    style: TextStyle(
-                      color: context.colors.danger,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-                gap,
-                FilledButton(
-                  key: const ValueKey('submit-debt-entry'),
-                  onPressed: _saving ? null : _submitEntry,
-                  child: Text(
-                    _entryType == ManualDebtEntryType.merchandise
-                        ? t(
-                            'Open Checkout on Utang',
-                            'Buksan ang Benta (Utang)',
-                          )
-                        : t('Save Entry', 'I-save'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
           Text(t('Activity', 'Mga transaksyon'), style: strong),
-          gap,
+          const SizedBox(height: 6),
           FutureBuilder<List<DebtActivityRecord>>(
             future: _activityFuture,
             builder: (context, snapshot) {
@@ -1480,16 +1668,20 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
               if (items.isEmpty) {
                 return Text(
                   t('No utang activity yet.', 'Wala pang utang sa ngayon.'),
+                  style: TextStyle(color: context.colors.textSecondary),
                 );
               }
               return Column(
                 children: [
                   for (final item in items)
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: 6),
                       child: Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: context.colors.surface,
                           borderRadius: corners,
@@ -1559,6 +1751,148 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                 ],
               );
             },
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: context.colors.surface,
+              borderRadius: corners,
+              border: Border.all(color: context.colors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  t('Record utang entry', 'Magdagdag ng utang'),
+                  style: context.strongStyle,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('entry-type-opening'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(t('Opening balance', 'Panimulang utang')),
+                      selected:
+                          _entryType == ManualDebtEntryType.openingBalance,
+                      onSelected: (_) => setState(() {
+                        _entryType = ManualDebtEntryType.openingBalance;
+                        _error = null;
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('entry-type-merchandise'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(t('Merchandise', 'Paninda')),
+                      selected: _entryType == ManualDebtEntryType.merchandise,
+                      onSelected: (_) => setState(() {
+                        _entryType = ManualDebtEntryType.merchandise;
+                        _error = null;
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('entry-type-correction'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(t('Adjustment', 'Pagtatama')),
+                      selected:
+                          _entryType == ManualDebtEntryType.balanceCorrection,
+                      onSelected: (_) => setState(() {
+                        _entryType = ManualDebtEntryType.balanceCorrection;
+                        _error = null;
+                      }),
+                    ),
+                  ],
+                ),
+                if (_entryType == ManualDebtEntryType.balanceCorrection) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      ChoiceChip(
+                        key: const ValueKey('corr-reduce'),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(t('Reduce balance', 'Bawasan')),
+                        selected: _reduceDebt,
+                        onSelected: (_) => setState(() => _reduceDebt = true),
+                      ),
+                      ChoiceChip(
+                        key: const ValueKey('corr-increase'),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(t('Increase balance', 'Dagdagan')),
+                        selected: !_reduceDebt,
+                        onSelected: (_) => setState(() => _reduceDebt = false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final r in DebtCorrectionReason.values)
+                        ChoiceChip(
+                          key: ValueKey('debt-reason-${r.code}'),
+                          visualDensity: VisualDensity.compact,
+                          label: Text(_reasonLabel(t, r)),
+                          selected: _correctionReason == r,
+                          onSelected: (_) =>
+                              setState(() => _correctionReason = r),
+                        ),
+                    ],
+                  ),
+                ],
+                if (_entryType == ManualDebtEntryType.openingBalance ||
+                    _entryType == ManualDebtEntryType.balanceCorrection) ...[
+                  gap,
+                  TextField(
+                    key: const ValueKey('debt-entry-amount'),
+                    controller: _amount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: t('Amount (₱)', 'Halaga (₱)'),
+                    ),
+                  ),
+                  gap,
+                  TextField(
+                    key: const ValueKey('debt-entry-notes'),
+                    controller: _notes,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: t('Notes (optional)', 'Tala (opsyonal)'),
+                    ),
+                  ),
+                ],
+                if (_error != null) ...[
+                  gap,
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: context.colors.danger,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+                gap,
+                FilledButton(
+                  key: const ValueKey('submit-debt-entry'),
+                  onPressed: _saving ? null : _submitEntry,
+                  child: Text(
+                    _entryType == ManualDebtEntryType.merchandise
+                        ? t(
+                            'Open Checkout on Utang',
+                            'Buksan ang Benta (Utang)',
+                          )
+                        : t('Save Entry', 'I-save'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

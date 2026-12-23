@@ -98,10 +98,19 @@ class StoreProduct {
 
   bool get hasPackUnits => allUnits.any((u) => !u.isBase);
 
+  bool get isOutOfStock => tracked && (available ?? 0) <= 0;
+
   bool get isLowStock =>
       tracked &&
       lowStockThreshold != null &&
       (available ?? 0) < lowStockThreshold!;
+
+  /// True when stock is positive (> 0) but below the low-stock alert threshold.
+  bool get isLowStockOnly => isLowStock && !isOutOfStock;
+
+  /// True when a tracked product has stock on hand (> 0) without a known cost.
+  bool get hasMissingCost =>
+      tracked && (available ?? 0) > 0 && inventoryValue == null;
 
   /// True when a tracked product is low on stock or at/below zero pieces and
   /// needs the owner's attention in Inventory.
