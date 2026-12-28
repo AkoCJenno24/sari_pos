@@ -20,7 +20,7 @@ const slateMuted = Color(0xff475569); // Cool Gray (Secondary Text)
 const slateBorder = Color(0xffe2e8f0); // Soft Gray (Border / Divider)
 const error = Color(0xffb91c1c); // Danger Red
 const errorTint = Color(0xfffee2e2); // Danger Soft BG
-const warning = Color(0xffb45309); // Warning / Utang Amber
+const warning = Color(0xff92400e); // Warning / Utang Amber (AA+ on warm tint)
 const info = Color(0xff0369a1); // Sky Info
 const infoTint = Color(0xffe0f2fe); // Sky Info Soft BG
 
@@ -60,6 +60,8 @@ class SariColors extends ThemeExtension<SariColors> {
     required this.primarySoft,
     required this.heroBg,
     required this.onHero,
+    required this.heroSecondary,
+    required this.heroChipBg,
     required this.accent,
     required this.accentSoft,
     required this.success,
@@ -87,6 +89,8 @@ class SariColors extends ThemeExtension<SariColors> {
   final Color primarySoft;
   final Color heroBg;
   final Color onHero;
+  final Color heroSecondary;
+  final Color heroChipBg;
   final Color accent;
   final Color accentSoft;
   final Color success;
@@ -114,11 +118,13 @@ class SariColors extends ThemeExtension<SariColors> {
     primarySoft: Color(0xffecfdf5),
     heroBg: emeraldStrong,
     onHero: Color(0xffffffff),
+    heroSecondary: Color(0xffecfdf5),
+    heroChipBg: Color(0xff064e3b),
     accent: Color(0xff0ea5e9),
     accentSoft: Color(0xffe0f2fe),
     success: Color(0xff15803d),
     successSoft: Color(0xffdcfce7),
-    warning: Color(0xffb45309),
+    warning: Color(0xff92400e),
     warningSoft: Color(0xfffef3c7),
     danger: Color(0xffb91c1c),
     dangerSoft: Color(0xfffee2e2),
@@ -139,20 +145,22 @@ class SariColors extends ThemeExtension<SariColors> {
     primary: Color(0xff10b981),
     primaryStrong: Color(0xff34d399),
     onPrimary: Color(0xff022c22),
-    primarySoft: Color(0x73064e3b),
+    primarySoft: Color(0xff0b3329),
     heroBg: Color(0xff065f46),
     onHero: Color(0xfff8fafc),
+    heroSecondary: Color(0xffd1fae5),
+    heroChipBg: Color(0xff022c22),
     accent: Color(0xff38bdf8),
-    accentSoft: Color(0x800c4a6e),
+    accentSoft: Color(0xff0d2f49),
     success: Color(0xff4ade80),
-    successSoft: Color(0x8014532d),
+    successSoft: Color(0xff123623),
     warning: Color(0xfffbbf24),
-    warningSoft: Color(0x8078350f),
+    warningSoft: Color(0xff3f240d),
     danger: Color(0xfff87171),
-    dangerSoft: Color(0x807f1d1d),
+    dangerSoft: Color(0xff42181c),
     info: Color(0xff38bdf8),
-    infoSoft: Color(0x800c4a6e),
-    badgeBg: Color(0x8078350f),
+    infoSoft: Color(0xff0d2f49),
+    badgeBg: Color(0xff3f240d),
     badgeFg: Color(0xfffbbf24),
   );
 
@@ -171,6 +179,8 @@ class SariColors extends ThemeExtension<SariColors> {
     Color? primarySoft,
     Color? heroBg,
     Color? onHero,
+    Color? heroSecondary,
+    Color? heroChipBg,
     Color? accent,
     Color? accentSoft,
     Color? success,
@@ -197,6 +207,8 @@ class SariColors extends ThemeExtension<SariColors> {
     primarySoft: primarySoft ?? this.primarySoft,
     heroBg: heroBg ?? this.heroBg,
     onHero: onHero ?? this.onHero,
+    heroSecondary: heroSecondary ?? this.heroSecondary,
+    heroChipBg: heroChipBg ?? this.heroChipBg,
     accent: accent ?? this.accent,
     accentSoft: accentSoft ?? this.accentSoft,
     success: success ?? this.success,
@@ -228,6 +240,8 @@ class SariColors extends ThemeExtension<SariColors> {
       primarySoft: Color.lerp(primarySoft, other.primarySoft, t)!,
       heroBg: Color.lerp(heroBg, other.heroBg, t)!,
       onHero: Color.lerp(onHero, other.onHero, t)!,
+      heroSecondary: Color.lerp(heroSecondary, other.heroSecondary, t)!,
+      heroChipBg: Color.lerp(heroChipBg, other.heroChipBg, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
       success: Color.lerp(success, other.success, t)!,
@@ -249,6 +263,9 @@ extension SariColorsX on BuildContext {
       Theme.of(this).extension<SariColors>() ?? SariColors.light;
 
   bool get isDarkMode => Theme.of(this).brightness == Brightness.dark;
+
+  /// Material 3 Medium/Expanded & iPad regular-width breakpoint (>= 600dp).
+  static const double wideBreakpoint = 600;
 
   List<BoxShadow> get cardShadow => isDarkMode
       ? const []
@@ -292,7 +309,7 @@ extension SariColorsX on BuildContext {
 
   TextStyle get kpiAmountStyle => TextStyle(
     fontFamily: kFontHeading,
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: FontWeight.w800,
     color: colors.textPrimary,
     fontFeatures: const [FontFeature.tabularFigures()],
@@ -591,6 +608,8 @@ class GlobalNavActions {
     required this.onNewSale,
     required this.onCustomers,
     required this.onMore,
+    this.productsAvailable = true,
+    this.customersAvailable = true,
   });
 
   final void Function(BuildContext context) onDashboard;
@@ -598,6 +617,8 @@ class GlobalNavActions {
   final void Function(BuildContext context) onNewSale;
   final void Function(BuildContext context) onCustomers;
   final void Function(BuildContext context) onMore;
+  final bool productsAvailable;
+  final bool customersAvailable;
 }
 
 class GlobalNavController extends ValueNotifier<GlobalNavActions?> {
@@ -671,11 +692,6 @@ class DemoPage extends StatelessWidget {
     final t = Language.of(context);
     final c = context.colors;
     final globalNav = showBottomNav ? GlobalNavScope.actionsOf(context) : null;
-    final effectiveBottomBar =
-        bottomNavigationBar ??
-        (globalNav != null
-            ? _GlobalBottomBar(activeTab: activeTab, actions: globalNav)
-            : null);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final overlayStyle = SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -688,125 +704,152 @@ class DemoPage extends StatelessWidget {
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
-      child: Scaffold(
-        drawer: drawer,
-        floatingActionButton: floatingActionButton,
-        floatingActionButtonLocation: floatingActionButtonLocation,
-        bottomNavigationBar: effectiveBottomBar,
-        body: Builder(
-          builder: (scaffoldContext) => SafeArea(
-            bottom: effectiveBottomBar == null,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    0,
-                    16,
-                    effectiveBottomBar == null ? 8 : 0,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (drawer != null ||
-                          back != null ||
-                          title != null ||
-                          header != null ||
-                          trailing != null)
-                        SizedBox(
-                          height:
-                              ((header == null
-                                          ? 48
-                                          : MediaQuery.sizeOf(context).height <
-                                                700
-                                          ? 54
-                                          : 64) *
-                                      MediaQuery.textScalerOf(context)
-                                          .scale(1.0)
-                                          .clamp(1.0, 1.5))
-                                  .roundToDouble(),
-                          child: ValueListenableBuilder<int>(
-                            valueListenable: SyncActivity.instance,
-                            builder: (context, activeSyncs, _) {
-                              final syncing = activeSyncs > 0;
-                              final Widget? leadingWidget = drawer != null
-                                  ? IconButton(
-                                      key: const ValueKey('menu-button'),
-                                      onPressed: () =>
-                                          Scaffold.of(scaffoldContext)
-                                              .openDrawer(),
-                                      tooltip: t('Menu', 'Menu'),
-                                      icon: Icon(
-                                        Icons.menu,
-                                        color: c.textPrimary,
-                                      ),
-                                    )
-                                  : back != null
-                                  ? IconButton(
-                                      onPressed: back,
-                                      tooltip: t('Back', 'Bumalik'),
-                                      icon: Icon(
-                                        Icons.arrow_back,
-                                        color: c.textPrimary,
-                                      ),
-                                    )
-                                  : null;
-                              final Widget? trailingWidget =
-                                  (!syncing && trailing == null)
-                                  ? null
-                                  : Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (syncing)
-                                          Padding(
-                                            key: const ValueKey(
-                                              'sync-active-indicator',
-                                            ),
-                                            padding: EdgeInsets.only(
-                                              right: trailing != null ? 2 : 8,
-                                            ),
-                                            child: _SpinningSyncIcon(
-                                              color: c.primary,
-                                              tooltip: t(
-                                                'Syncing...',
-                                                'Nagsi-sync...',
-                                              ),
-                                            ),
-                                          ),
-                                        ?trailing,
-                                      ],
-                                    );
-                              return NavigationToolbar(
-                                centerMiddle: header == null,
-                                middleSpacing: 8,
-                                leading: leadingWidget,
-                                middle:
-                                    header ??
-                                    (title == null
-                                        ? null
-                                        : Text(
-                                            title!,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            textAlign: TextAlign.center,
-                                            style: context.strongStyle.copyWith(
-                                              fontSize: 20,
-                                            ),
-                                          )),
-                                trailing: trailingWidget,
-                              );
-                            },
-                          ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= SariColorsX.wideBreakpoint;
+          final useNavRail =
+              isWide && bottomNavigationBar == null && globalNav != null;
+          final effectiveBottomBar =
+              bottomNavigationBar ??
+              (!useNavRail && globalNav != null
+                  ? _GlobalBottomBar(activeTab: activeTab, actions: globalNav)
+                  : null);
+          return Scaffold(
+            drawer: drawer,
+            floatingActionButton: floatingActionButton,
+            floatingActionButtonLocation: floatingActionButtonLocation,
+            bottomNavigationBar: effectiveBottomBar,
+            body: Builder(
+              builder: (scaffoldContext) {
+                final content = SafeArea(
+                  left: !useNavRail,
+                  bottom: effectiveBottomBar == null,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: isWide ? 1040 : 480,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          isWide ? 24 : 16,
+                          0,
+                          isWide ? 24 : 16,
+                          effectiveBottomBar == null ? 8 : 0,
                         ),
-                      Expanded(child: child),
-                    ],
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (drawer != null ||
+                                back != null ||
+                                title != null ||
+                                header != null ||
+                                trailing != null)
+                              SizedBox(
+                                height:
+                                    ((header == null
+                                                ? 48
+                                                : constraints.maxHeight < 700
+                                                ? 54
+                                                : 64) *
+                                            MediaQuery.textScalerOf(context)
+                                                .scale(1.0)
+                                                .clamp(1.0, 1.5))
+                                        .roundToDouble(),
+                                child: ValueListenableBuilder<int>(
+                                  valueListenable: SyncActivity.instance,
+                                  builder: (context, activeSyncs, _) {
+                                    final syncing = activeSyncs > 0;
+                                    final Widget? leadingWidget = drawer != null
+                                        ? IconButton(
+                                            key: const ValueKey('menu-button'),
+                                            onPressed: () =>
+                                                Scaffold.of(scaffoldContext)
+                                                    .openDrawer(),
+                                            tooltip: t('Menu', 'Menu'),
+                                            icon: Icon(
+                                              Icons.menu,
+                                              color: c.textPrimary,
+                                            ),
+                                          )
+                                        : back != null
+                                        ? IconButton(
+                                            onPressed: back,
+                                            tooltip: t('Back', 'Bumalik'),
+                                            icon: Icon(
+                                              Icons.arrow_back,
+                                              color: c.textPrimary,
+                                            ),
+                                          )
+                                        : null;
+                                    final Widget? trailingWidget =
+                                        (!syncing && trailing == null)
+                                        ? null
+                                        : Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (syncing)
+                                                Padding(
+                                                  key: const ValueKey(
+                                                    'sync-active-indicator',
+                                                  ),
+                                                  padding: EdgeInsets.only(
+                                                    right: trailing != null
+                                                        ? 2
+                                                        : 8,
+                                                  ),
+                                                  child: _SpinningSyncIcon(
+                                                    color: c.primary,
+                                                    tooltip: t(
+                                                      'Syncing...',
+                                                      'Nagsi-sync...',
+                                                    ),
+                                                  ),
+                                                ),
+                                              ?trailing,
+                                            ],
+                                          );
+                                    return NavigationToolbar(
+                                      centerMiddle: header == null,
+                                      middleSpacing: 8,
+                                      leading: leadingWidget,
+                                      middle:
+                                          header ??
+                                          (title == null
+                                              ? null
+                                              : Text(
+                                                  title!,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  textAlign: TextAlign.center,
+                                                  style: context.strongStyle
+                                                      .copyWith(fontSize: 20),
+                                                )),
+                                      trailing: trailingWidget,
+                                    );
+                                  },
+                                ),
+                              ),
+                            Expanded(child: child),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+                if (!useNavRail) return content;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _GlobalNavRail(activeTab: activeTab, actions: globalNav),
+                    VerticalDivider(width: 1, thickness: 1, color: c.border),
+                    Expanded(child: content),
+                  ],
+                );
+              },
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -864,15 +907,19 @@ class _GlobalBottomBar extends StatelessWidget {
                   icon: Icons.inventory_2_outlined,
                   activeIcon: Icons.inventory_2_rounded,
                   label: t('Products', 'Paninda'),
-                  tooltip: t('Products', 'Paninda'),
+                  tooltip: actions.productsAvailable
+                      ? t('Products', 'Paninda')
+                      : t('Products (Preview)', 'Paninda (Preview)'),
                   active: activeTab == AppTab.products,
+                  muted: !actions.productsAvailable,
                   onTap: activeTab == AppTab.products
                       ? null
                       : () => actions.onProducts(context),
                 ),
               ),
+              const SizedBox(width: 2),
               SizedBox(
-                width: MediaQuery.sizeOf(context).width < 360 ? 72 : 86,
+                width: MediaQuery.sizeOf(context).width < 360 ? 70 : 78,
                 height: 48,
                 child: FilledButton(
                   key: const ValueKey('fab-new-sale'),
@@ -904,14 +951,18 @@ class _GlobalBottomBar extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 2),
               Expanded(
                 child: _GlobalNavShortcut(
                   key: const ValueKey('nav-customers'),
                   icon: Icons.people_outline,
                   activeIcon: Icons.people_rounded,
                   label: t('Suki', 'Suki'),
-                  tooltip: t('Customers', 'Mga Suki'),
+                  tooltip: actions.customersAvailable
+                      ? t('Customers', 'Mga Suki')
+                      : t('Customers (Preview)', 'Mga Suki (Preview)'),
                   active: activeTab == AppTab.customers,
+                  muted: !actions.customersAvailable,
                   onTap: activeTab == AppTab.customers
                       ? null
                       : () => actions.onCustomers(context),
@@ -939,6 +990,142 @@ class _GlobalBottomBar extends StatelessWidget {
   }
 }
 
+class _GlobalNavRail extends StatelessWidget {
+  const _GlobalNavRail({required this.activeTab, required this.actions});
+
+  final AppTab? activeTab;
+  final GlobalNavActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = Language.of(context);
+    return Material(
+      key: const ValueKey('global-nav-rail'),
+      color: c.surface,
+      child: SafeArea(
+        right: false,
+        child: SizedBox(
+          width: 84,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 72,
+                  height: 48,
+                  child: FilledButton(
+                    key: const ValueKey('fab-new-sale'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: Size.zero,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: corners,
+                      ),
+                    ),
+                    onPressed: () => actions.onNewSale(context),
+                    child: Tooltip(
+                      message: t.newSale,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.add, size: 20),
+                            const SizedBox(width: 2),
+                            Text(
+                              t('Sell', 'Benta'),
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: _GlobalNavShortcut(
+                    key: const ValueKey('nav-dashboard'),
+                    icon: Icons.home_outlined,
+                    activeIcon: Icons.home_rounded,
+                    label: t('Home', 'Home'),
+                    tooltip: t('Dashboard', 'Dashboard'),
+                    active: activeTab == AppTab.dashboard,
+                    pillHighlight: true,
+                    onTap: () => actions.onDashboard(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: _GlobalNavShortcut(
+                    key: const ValueKey('nav-products'),
+                    icon: Icons.inventory_2_outlined,
+                    activeIcon: Icons.inventory_2_rounded,
+                    label: t('Products', 'Paninda'),
+                    tooltip: actions.productsAvailable
+                        ? t('Products', 'Paninda')
+                        : t('Products (Preview)', 'Paninda (Preview)'),
+                    active: activeTab == AppTab.products,
+                    pillHighlight: true,
+                    muted: !actions.productsAvailable,
+                    onTap: activeTab == AppTab.products
+                        ? null
+                        : () => actions.onProducts(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: _GlobalNavShortcut(
+                    key: const ValueKey('nav-customers'),
+                    icon: Icons.people_outline,
+                    activeIcon: Icons.people_rounded,
+                    label: t('Suki', 'Suki'),
+                    tooltip: actions.customersAvailable
+                        ? t('Customers', 'Mga Suki')
+                        : t('Customers (Preview)', 'Mga Suki (Preview)'),
+                    active: activeTab == AppTab.customers,
+                    pillHighlight: true,
+                    muted: !actions.customersAvailable,
+                    onTap: activeTab == AppTab.customers
+                        ? null
+                        : () => actions.onCustomers(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: _GlobalNavShortcut(
+                    key: const ValueKey('nav-more'),
+                    icon: Icons.more_horiz,
+                    activeIcon: Icons.more_horiz_rounded,
+                    label: t('More', 'Iba pa'),
+                    tooltip: t('More', 'Iba pa'),
+                    active:
+                        activeTab == AppTab.more ||
+                        activeTab == AppTab.settings,
+                    pillHighlight: true,
+                    onTap: activeTab == AppTab.more
+                        ? null
+                        : () => actions.onMore(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _GlobalNavShortcut extends StatelessWidget {
   const _GlobalNavShortcut({
     super.key,
@@ -948,6 +1135,8 @@ class _GlobalNavShortcut extends StatelessWidget {
     required this.tooltip,
     required this.onTap,
     this.active = false,
+    this.pillHighlight = false,
+    this.muted = false,
   });
 
   final IconData icon;
@@ -956,36 +1145,52 @@ class _GlobalNavShortcut extends StatelessWidget {
   final String tooltip;
   final VoidCallback? onTap;
   final bool active;
+  final bool pillHighlight;
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final color = active ? c.primaryStrong : c.textSecondary;
+    final color = muted
+        ? c.textMuted
+        : (active ? c.primaryStrong : c.textSecondary);
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(active ? activeIcon : icon, color: color, size: 23),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: kFontBody,
-                  color: color,
-                  fontSize: 11,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+      child: Opacity(
+        opacity: muted ? 0.55 : 1.0,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            decoration: pillHighlight && active
+                ? BoxDecoration(
+                    color: c.primarySoft,
+                    borderRadius: BorderRadius.circular(16),
+                  )
+                : null,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(active ? activeIcon : icon, color: color, size: 23),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontFamily: kFontBody,
+                      color: color,
+                      fontSize: 11,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1008,7 +1213,24 @@ class _SpinningSyncIconState extends State<_SpinningSyncIcon>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1100),
-  )..repeat();
+  );
+  bool _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (reduce != _reduceMotion ||
+        (!_reduceMotion && !_controller.isAnimating)) {
+      _reduceMotion = reduce;
+      if (_reduceMotion) {
+        _controller.stop();
+        _controller.value = 0;
+      } else {
+        _controller.repeat();
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -1019,16 +1241,22 @@ class _SpinningSyncIconState extends State<_SpinningSyncIcon>
   @override
   Widget build(BuildContext context) => Tooltip(
     message: widget.tooltip,
-    child: RotationTransition(
-      turns: _controller,
-      child: Icon(Icons.sync, color: widget.color, size: 22),
-    ),
+    child: _reduceMotion
+        ? Icon(Icons.sync, color: widget.color, size: 22)
+        : RotationTransition(
+            turns: _controller,
+            child: Icon(Icons.sync, color: widget.color, size: 22),
+          ),
   );
 }
 
 /// Shared local storefront illustration used on the Dashboard and Login hero cards.
+/// Set [watermark] to true on text-bearing hero cards so the illustration uses
+/// debossed deeper-emerald tones that never reduce foreground white-text contrast.
 class SariStorefrontArtwork extends StatelessWidget {
-  const SariStorefrontArtwork({super.key});
+  const SariStorefrontArtwork({super.key, this.watermark = false});
+
+  final bool watermark;
 
   @override
   Widget build(BuildContext context) => AspectRatio(
@@ -1037,15 +1265,21 @@ class SariStorefrontArtwork extends StatelessWidget {
       painter: _SariStorefrontPainter(
         context.colors,
         isDark: context.isDarkMode,
+        watermark: watermark,
       ),
     ),
   );
 }
 
 class _SariStorefrontPainter extends CustomPainter {
-  const _SariStorefrontPainter(this.colors, {required this.isDark});
+  const _SariStorefrontPainter(
+    this.colors, {
+    required this.isDark,
+    required this.watermark,
+  });
   final SariColors colors;
   final bool isDark;
+  final bool watermark;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1053,11 +1287,25 @@ class _SariStorefrontPainter extends CustomPainter {
     final p = Paint();
     void box(double x, double y, double w, double h, Color color) =>
         canvas.drawRect(Rect.fromLTWH(x, y, w, h), p..color = color);
-    final sun = isDark ? const Color(0xfffcd34d) : const Color(0xfffde68a);
-    final leaf = isDark ? const Color(0xff059669) : const Color(0xff34d399);
-    final wall = isDark ? const Color(0xffd1fae5) : const Color(0xffecfdf5);
-    final frame = isDark ? const Color(0xff022c22) : const Color(0xff0f172a);
-    final awningAlt = isDark ? const Color(0xffe2e8f0) : Colors.white;
+    final Color sun;
+    final Color leaf;
+    final Color wall;
+    final Color frame;
+    final Color awningAlt;
+    if (watermark) {
+      // Strictly darker than heroBg so overlaid white text always clears AA.
+      sun = isDark ? const Color(0xff022c22) : const Color(0xff064e3b);
+      leaf = isDark ? const Color(0xff011c16) : const Color(0xff022c22);
+      wall = isDark ? const Color(0xff043927) : const Color(0xff065f46);
+      frame = isDark ? const Color(0xff011c16) : const Color(0xff022c22);
+      awningAlt = isDark ? const Color(0xff043927) : const Color(0xff065f46);
+    } else {
+      sun = isDark ? const Color(0xfffcd34d) : const Color(0xfffde68a);
+      leaf = isDark ? const Color(0xff059669) : const Color(0xff34d399);
+      wall = isDark ? const Color(0xffd1fae5) : const Color(0xffecfdf5);
+      frame = isDark ? const Color(0xff022c22) : const Color(0xff0f172a);
+      awningAlt = isDark ? const Color(0xffe2e8f0) : Colors.white;
+    }
     canvas.drawCircle(const Offset(242, 50), 35, p..color = sun);
     for (final x in [30.0, 290.0]) {
       canvas.drawCircle(Offset(x, 145), 34, p..color = leaf);
@@ -1095,7 +1343,9 @@ class _SariStorefrontPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SariStorefrontPainter oldDelegate) =>
-      oldDelegate.colors != colors || oldDelegate.isDark != isDark;
+      oldDelegate.colors != colors ||
+      oldDelegate.isDark != isDark ||
+      oldDelegate.watermark != watermark;
 }
 
 /// Reusable friendly empty state with soft icon halo, title, optional helper,
@@ -1199,37 +1449,53 @@ class SariActionTile extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onTap,
+    this.iconColor,
+    this.iconBg,
+    this.compact,
   });
   final String label;
   final IconData icon;
   final VoidCallback onTap;
+  final Color? iconColor;
+  final Color? iconBg;
+  final bool? compact;
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final isCompact = compact ?? MediaQuery.sizeOf(context).height < 700;
     return Material(
-      color: c.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: controlCorners,
-        side: BorderSide(color: c.border),
-      ),
+      color: c.elevatedSurface,
+      borderRadius: controlCorners,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: 4,
-            vertical: MediaQuery.sizeOf(context).height < 700 ? 7 : 11,
+            horizontal: 6,
+            vertical: isCompact ? 7 : 10,
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: c.primaryStrong, size: 22),
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: iconBg ?? c.primarySoft,
+                  borderRadius: innerCorners,
+                ),
+                child: Icon(
+                  icon,
+                  color: iconColor ?? c.primaryStrong,
+                  size: 20,
+                ),
+              ),
               const SizedBox(height: 6),
               Text(
                 label,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,
+                  height: 1.15,
                   fontWeight: FontWeight.w600,
                   color: c.textPrimary,
                 ),

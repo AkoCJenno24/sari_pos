@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../../app/design.dart';
@@ -15,6 +16,7 @@ import '../domain/product_category.dart';
 import '../domain/product_search.dart';
 import 'categories_page.dart';
 import 'edit_product_page.dart';
+import 'inventory_page.dart';
 import 'product_icons.dart';
 import 'product_photo_crop_page.dart';
 
@@ -24,11 +26,15 @@ class ProductsPage extends StatefulWidget {
     super.key,
     this.scanner = const OfflineBarcodeScanner(),
     this.photoPicker,
+    this.showBackButton = true,
+    this.refreshTick,
   });
 
   final StoreWorkspace workspace;
   final BarcodeScanner scanner;
   final ProductPhotoPicker? photoPicker;
+  final bool showBackButton;
+  final ValueListenable<int>? refreshTick;
 
   @override
   State<ProductsPage> createState() => _ProductsPageState();
@@ -48,9 +54,35 @@ class _ProductsPageState extends State<ProductsPage> {
     })
   >
   _dataFuture = _loadData();
+  ({
+    List<StoreProduct> products,
+    List<StoreProduct> archived,
+    Map<String, String> categoryColors,
+  })?
+  _cachedData;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.refreshTick?.addListener(_onExternalRefresh);
+  }
+
+  @override
+  void didUpdateWidget(ProductsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      oldWidget.refreshTick?.removeListener(_onExternalRefresh);
+      widget.refreshTick?.addListener(_onExternalRefresh);
+    }
+  }
+
+  void _onExternalRefresh() {
+    if (mounted) _reload();
+  }
 
   @override
   void dispose() {
+    widget.refreshTick?.removeListener(_onExternalRefresh);
     _search.dispose();
     super.dispose();
   }
@@ -100,7 +132,7 @@ class _ProductsPageState extends State<ProductsPage> {
       includeArchived: true,
     );
     final categories = await widget.workspace.listProductCategories();
-    return (
+    final result = (
       products: [
         for (final p in allProducts)
           if (p.archivedAt == null) p,
@@ -114,6 +146,8 @@ class _ProductsPageState extends State<ProductsPage> {
           normalizeCategoryName(cat.name).toLowerCase(): cat.colorKey,
       },
     );
+    _cachedData = result;
+    return result;
   }
 
   Future<void> _showArchivedSheet(List<StoreProduct> archived) async {
@@ -213,7 +247,7 @@ class _ProductsPageState extends State<ProductsPage> {
     return DemoPage(
       title: t('Products', 'Paninda'),
       activeTab: AppTab.products,
-      back: () => Navigator.maybePop(context),
+      back: widget.showBackButton ? () => Navigator.maybePop(context) : null,
       trailing: IconButton(
         key: const ValueKey('add-product-button'),
         tooltip: t('Add Product', 'Magdagdag ng paninda'),
@@ -246,7 +280,7 @@ class _ProductsPageState extends State<ProductsPage> {
           >(
             future: _dataFuture,
             builder: (context, snapshot) {
-              if (snapshot.hasError) {
+              if (snapshot.hasError && _cachedData == null) {
                 return Center(
                   child: ListView(
                     shrinkWrap: true,
@@ -266,10 +300,11 @@ class _ProductsPageState extends State<ProductsPage> {
                   ),
                 );
               }
-              if (snapshot.connectionState != ConnectionState.done) {
+              if (snapshot.connectionState != ConnectionState.done &&
+                  _cachedData == null) {
                 return const SariLoadingView();
               }
-              final data = snapshot.data;
+              final data = snapshot.data ?? _cachedData;
               final all = data?.products ?? const [];
               final archived = data?.archived ?? const [];
               final categoryColors = data?.categoryColors ?? const {};
@@ -297,6 +332,10 @@ class _ProductsPageState extends State<ProductsPage> {
                   _favoritesOnly ||
                   activeCategory != null;
 
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+              final gridExtent =
+                  190.0 + ((textScale - 1.0).clamp(0.0, 0.8) * 70.0);
+
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -308,8 +347,8 @@ class _ProductsPageState extends State<ProductsPage> {
                     decoration: InputDecoration(
                       isDense: true,
                       hintText: t(
-                        'Search name, category, or barcode',
-                        'Hanapin ang pangalan, kategorya, o barcode',
+                        'Search products...',
+                        'Hanapin ang paninda...',
                       ),
                       prefixIcon: const Icon(Icons.search, size: 20),
                       suffixIcon: Row(
@@ -321,6 +360,7 @@ class _ProductsPageState extends State<ProductsPage> {
                               tooltip: t('Clear search', 'Burahin ang hanap'),
                               onPressed: () {
                                 _search.clear();
+                                FocusScope.of(context).unfocus();
                                 setState(() => _query = '');
                               },
                               icon: const Icon(Icons.close, size: 18),
@@ -339,7 +379,7 @@ class _ProductsPageState extends State<ProductsPage> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
@@ -347,7 +387,10 @@ class _ProductsPageState extends State<ProductsPage> {
                           key: const ValueKey('filter-all-products'),
                           label: '${t("All", "Lahat")} (${all.length})',
                           selected: !_favoritesOnly,
-                          onTap: () => setState(() => _favoritesOnly = false),
+                          onTap: () {
+                            FocusScope.of(context).unfocus();
+                            setState(() => _favoritesOnly = false);
+                          },
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -357,13 +400,16 @@ class _ProductsPageState extends State<ProductsPage> {
                           icon: Icons.star_outline_rounded,
                           label: '${t("Favorites", "Paborito")} ($favCount)',
                           selected: _favoritesOnly,
-                          onTap: () => setState(() => _favoritesOnly = true),
+                          onTap: () {
+                            FocusScope.of(context).unfocus();
+                            setState(() => _favoritesOnly = true);
+                          },
                         ),
                       ),
                     ],
                   ),
                   if (categories.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
@@ -375,8 +421,10 @@ class _ProductsPageState extends State<ProductsPage> {
                               t('All categories', 'Lahat ng kategorya'),
                             ),
                             selected: activeCategory == null,
-                            onSelected: (_) =>
-                                setState(() => _selectedCategory = null),
+                            onSelected: (_) {
+                              FocusScope.of(context).unfocus();
+                              setState(() => _selectedCategory = null);
+                            },
                           ),
                           for (final cat in categories) ...[
                             const SizedBox(width: 6),
@@ -385,9 +433,13 @@ class _ProductsPageState extends State<ProductsPage> {
                               visualDensity: VisualDensity.compact,
                               label: Text(cat),
                               selected: activeCategory == cat,
-                              onSelected: (selected) => setState(
-                                () => _selectedCategory = selected ? cat : null,
-                              ),
+                              onSelected: (selected) {
+                                FocusScope.of(context).unfocus();
+                                setState(
+                                  () =>
+                                      _selectedCategory = selected ? cat : null,
+                                );
+                              },
                             ),
                           ],
                           const SizedBox(width: 6),
@@ -406,7 +458,7 @@ class _ProductsPageState extends State<ProductsPage> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
@@ -456,7 +508,7 @@ class _ProductsPageState extends State<ProductsPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Expanded(
                     child: visible.isEmpty
                         ? SariEmptyState(
@@ -534,13 +586,13 @@ class _ProductsPageState extends State<ProductsPage> {
                           )
                         : _gridView
                         ? GridView.builder(
-                            padding: const EdgeInsets.only(bottom: 72),
+                            padding: const EdgeInsets.only(bottom: 16),
                             gridDelegate:
-                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount: 2,
                                   mainAxisSpacing: 10,
                                   crossAxisSpacing: 10,
-                                  mainAxisExtent: 176,
+                                  mainAxisExtent: gridExtent,
                                 ),
                             itemCount: visible.length,
                             itemBuilder: (context, index) {
@@ -573,7 +625,7 @@ class _ProductsPageState extends State<ProductsPage> {
                             },
                           )
                         : ListView.separated(
-                            padding: const EdgeInsets.only(bottom: 72),
+                            padding: const EdgeInsets.only(bottom: 16),
                             itemCount: visible.length,
                             separatorBuilder: (_, _) =>
                                 const SizedBox(height: 10),
@@ -756,6 +808,57 @@ class _ViewModeOption extends StatelessWidget {
   }
 }
 
+class _ProductStockBadge extends StatelessWidget {
+  const _ProductStockBadge(this.product);
+
+  final StoreProduct product;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!product.tracked) return const SizedBox.shrink();
+    final t = Language.of(context);
+    final c = context.colors;
+    final available = product.available ?? 0;
+    final (String label, Color bg, Color fg) = product.isOutOfStock
+        ? (
+            available < 0
+                ? t('Short ($available)', 'Kulang ($available)')
+                : t('Out of stock', 'Ubos na'),
+            c.dangerSoft,
+            c.danger,
+          )
+        : product.isLowStockOnly
+        ? (
+            t('Low · $available', 'Mababa · $available'),
+            c.warningSoft,
+            c.warning,
+          )
+        : (
+            t('$available pcs', '$available piraso'),
+            c.elevatedSurface,
+            c.textSecondary,
+          );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: fg,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}
+
 class _ProductGridCard extends StatelessWidget {
   const _ProductGridCard(
     this.product, {
@@ -769,88 +872,100 @@ class _ProductGridCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Material(
-      color: c.surface,
-      borderRadius: corners,
-      child: InkWell(
-        key: ValueKey('product-card-${product.name}'),
+    final hasBadges =
+        product.category != null || product.hasPackUnits || product.tracked;
+    return Container(
+      decoration: BoxDecoration(
         borderRadius: corners,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: corners,
-            border: Border.all(color: c.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ProductAvatar(
-                    imageKey: product.imageKey,
-                    radius: 22,
-                    iconSize: 24,
-                  ),
-                  const Spacer(),
-                  if (product.favorite)
-                    Icon(Icons.star, color: c.warning, size: 18),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: Text(
-                    product.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.strongStyle.copyWith(fontSize: 14.5),
-                  ),
-                ),
-              ),
-              if (product.category != null || product.hasPackUnits) ...[
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 3,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+        boxShadow: context.cardShadow,
+      ),
+      child: Material(
+        color: c.surface,
+        borderRadius: corners,
+        child: InkWell(
+          key: ValueKey('product-card-${product.name}'),
+          borderRadius: corners,
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              borderRadius: corners,
+              border: Border.all(color: c.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (product.category != null)
-                      CategoryBadge(
-                        name: product.category!,
-                        colorKey:
-                            categoryColorKey ??
-                            resolveCategoryColorKey(product.category!),
-                      ),
-                    if (product.hasPackUnits)
-                      Text(
-                        '+${product.packUnits.length} ${product.packUnits.length == 1 ? 'pack' : 'packs'}',
-                        style: TextStyle(
-                          color: c.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                    ProductAvatar(
+                      imageKey: product.imageKey,
+                      radius: 20,
+                      iconSize: 22,
+                    ),
+                    const Spacer(),
+                    if (product.favorite)
+                      Icon(Icons.star, color: c.warning, size: 18),
                   ],
                 ),
-              ],
-              const SizedBox(height: 6),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  pesos(product.price),
-                  style: TextStyle(
-                    color: c.primaryStrong,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                const SizedBox(height: 6),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Text(
+                      product.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.strongStyle.copyWith(
+                        fontSize: 14,
+                        height: 1.2,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+                if (hasBadges) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 3,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (product.category != null)
+                        CategoryBadge(
+                          name: product.category!,
+                          colorKey:
+                              categoryColorKey ??
+                              resolveCategoryColorKey(product.category!),
+                        ),
+                      if (product.tracked) _ProductStockBadge(product),
+                      if (product.hasPackUnits)
+                        Text(
+                          '+${product.packUnits.length} ${product.packUnits.length == 1 ? 'pack' : 'packs'}',
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    pesos(product.price),
+                    style: TextStyle(
+                      color: c.primaryStrong,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -871,101 +986,115 @@ class _ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Material(
-      color: c.surface,
-      borderRadius: corners,
-      child: InkWell(
-        key: ValueKey('product-card-${product.name}'),
+    final hasBadges =
+        product.category != null || product.hasPackUnits || product.tracked;
+    return Container(
+      decoration: BoxDecoration(
         borderRadius: corners,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          decoration: BoxDecoration(
-            borderRadius: corners,
-            border: Border.all(color: c.border),
-          ),
-          child: Row(
-            children: [
-              ProductAvatar(
-                imageKey: product.imageKey,
-                radius: 22,
-                iconSize: 24,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            product.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.strongStyle.copyWith(fontSize: 15),
-                          ),
-                        ),
-                        if (product.favorite) ...[
-                          const SizedBox(width: 4),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 1),
-                            child: Icon(Icons.star, color: c.warning, size: 17),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (product.category != null || product.hasPackUnits) ...[
-                      const SizedBox(height: 5),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (product.category != null)
-                            CategoryBadge(
-                              name: product.category!,
-                              colorKey:
-                                  categoryColorKey ??
-                                  resolveCategoryColorKey(product.category!),
-                            ),
-                          if (product.hasPackUnits)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: c.elevatedSurface,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '+${product.packUnits.length} ${product.packUnits.length == 1 ? 'pack' : 'packs'}',
-                                style: TextStyle(
-                                  color: c.textSecondary,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+        boxShadow: context.cardShadow,
+      ),
+      child: Material(
+        color: c.surface,
+        borderRadius: corners,
+        child: InkWell(
+          key: ValueKey('product-card-${product.name}'),
+          borderRadius: corners,
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: corners,
+              border: Border.all(color: c.border),
+            ),
+            child: Row(
+              children: [
+                ProductAvatar(
+                  imageKey: product.imageKey,
+                  radius: 22,
+                  iconSize: 24,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          text: product.name,
+                          children: [
+                            if (product.favorite)
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: Icon(
+                                    Icons.star,
+                                    color: c.warning,
+                                    size: 16,
+                                  ),
                                 ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.strongStyle.copyWith(
+                          fontSize: 15,
+                          height: 1.2,
+                        ),
                       ),
+                      if (hasBadges) ...[
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (product.category != null)
+                              CategoryBadge(
+                                name: product.category!,
+                                colorKey:
+                                    categoryColorKey ??
+                                    resolveCategoryColorKey(product.category!),
+                              ),
+                            if (product.tracked) _ProductStockBadge(product),
+                            if (product.hasPackUnits)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: c.elevatedSurface,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  '+${product.packUnits.length} ${product.packUnits.length == 1 ? 'pack' : 'packs'}',
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                pesos(product.price),
-                style: TextStyle(
-                  color: c.primaryStrong,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                const SizedBox(width: 10),
+                Text(
+                  pesos(product.price),
+                  style: TextStyle(
+                    color: c.primaryStrong,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1166,6 +1295,36 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
     }
   }
 
+  Future<void> _toggleFavorite() async {
+    if (_saving) return;
+    final res = validateProductUpdateInput(
+      name: _product.name,
+      tracked: _product.tracked,
+      category: _product.category ?? '',
+      favorite: !_product.favorite,
+      imageKey: _product.imageKey,
+      lowStockThresholdText: _product.lowStockThreshold != null
+          ? '${_product.lowStockThreshold}'
+          : '',
+      barcode: _product.barcode ?? '',
+    );
+    if (res.value == null) return;
+    setState(() => _saving = true);
+    try {
+      final updated = await widget.workspace.updateProduct(
+        _product.id,
+        res.value!,
+      );
+      if (!mounted) return;
+      _changed = true;
+      setState(() => _product = updated);
+    } catch (_) {
+      // Non-fatal: keep existing favorite state if local write fails.
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _editProduct() async {
     final updated = await Navigator.push<StoreProduct>(
       context,
@@ -1260,7 +1419,20 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
       activeTab: AppTab.products,
       showBottomNav: false,
       back: () => Navigator.pop(context, _changed),
+      trailing: IconButton(
+        key: const ValueKey('toggle-product-favorite'),
+        tooltip: _product.favorite
+            ? t('Remove from favorites', 'Alisin sa paborito')
+            : t('Add to favorites', 'Idagdag sa paborito'),
+        onPressed: _saving ? null : _toggleFavorite,
+        icon: Icon(
+          _product.favorite ? Icons.star_rounded : Icons.star_outline_rounded,
+          color: _product.favorite ? c.warning : c.textSecondary,
+          size: 26,
+        ),
+      ),
       child: ListView(
+        padding: const EdgeInsets.only(top: 4, bottom: 16),
         children: [
           Container(
             padding: const EdgeInsets.all(12),
@@ -1300,30 +1472,69 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                               color: c.primaryStrong,
                             ),
                           ),
-                          Text(
-                            _product.tracked
-                                ? t(
-                                    'On hand: ${_product.available ?? 0} pcs · Stock managed in Inventory',
-                                    'Stock: ${_product.available ?? 0} piraso · Pinamamahalaan sa Inventory',
-                                  )
-                                : t(
-                                    'Untracked product',
-                                    'Hindi binibilang ang stock',
+                          if (_product.tracked)
+                            InkWell(
+                              key: const ValueKey('product-manage-inventory'),
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        InventoryPage(widget.workspace),
                                   ),
-                            style: TextStyle(
-                              color: _product.isOutOfStock
-                                  ? c.danger
-                                  : (_product.isLowStockOnly
-                                        ? c.warning
-                                        : c.textSecondary),
-                              fontSize: 12.5,
-                              fontWeight:
-                                  (_product.isOutOfStock ||
-                                      _product.isLowStockOnly)
-                                  ? FontWeight.w700
-                                  : FontWeight.normal,
+                                );
+                                if (mounted) {
+                                  _changed = true;
+                                  await _refreshProduct();
+                                }
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
+                                child: Wrap(
+                                  spacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      t(
+                                        'On hand: ${_product.available ?? 0} pcs',
+                                        'Stock: ${_product.available ?? 0} piraso',
+                                      ),
+                                      style: TextStyle(
+                                        color: _product.isOutOfStock
+                                            ? c.danger
+                                            : (_product.isLowStockOnly
+                                                  ? c.warning
+                                                  : c.textSecondary),
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      '· ${t("Inventory", "Imbentaryo")} ›',
+                                      style: TextStyle(
+                                        color: c.primaryStrong,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else
+                            Text(
+                              t(
+                                'Untracked product',
+                                'Hindi binibilang ang stock',
+                              ),
+                              style: TextStyle(
+                                color: c.textSecondary,
+                                fontSize: 12.5,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -1335,9 +1546,15 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                     Expanded(
                       child: OutlinedButton.icon(
                         key: const ValueKey('edit-product-button'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
                         onPressed: _editProduct,
                         icon: const Icon(Icons.edit_outlined, size: 18),
-                        label: Text(t('Edit Product', 'Ayusin')),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(t('Edit', 'Ayusin'), maxLines: 1),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1346,10 +1563,14 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                         key: const ValueKey('delete-or-archive-product'),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: c.danger,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
                         onPressed: _deleteOrArchiveProduct,
                         icon: const Icon(Icons.delete_outline, size: 18),
-                        label: Text(t('Delete / Archive', 'Burahin')),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(t('Delete', 'Burahin'), maxLines: 1),
+                        ),
                       ),
                     ),
                   ],
@@ -1357,57 +1578,88 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             t('Selling units & prices', 'Mga unit at presyo'),
-            style: strong,
+            style: context.strongStyle.copyWith(fontSize: 15.5),
           ),
           gap,
           for (final unit in _product.allUnits)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 12),
                 decoration: BoxDecoration(
                   color: context.colors.surface,
                   borderRadius: corners,
                   border: Border.all(color: context.colors.border),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
                             unit.isBase
                                 ? '${unit.label} (1 pc)'
                                 : '${unit.label} (${unit.piecesPerUnit} pcs)',
-                            style: context.strongStyle,
+                            style: context.strongStyle.copyWith(fontSize: 15),
                           ),
-                          Text(
-                            unit.isBase
-                                ? pesos(unit.price)
-                                : '${pesos(unit.price)} · ~${pesos((unit.price + unit.piecesPerUnit ~/ 2) ~/ unit.piecesPerUnit)} / ${t("pc", "piraso")}',
-                            style: TextStyle(
-                              color: context.colors.primaryStrong,
-                              fontWeight: FontWeight.bold,
-                            ),
+                        ),
+                        TextButton(
+                          key: ValueKey('edit-price-${unit.label}'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          if (unit.barcode != null) Text(unit.barcode!),
-                        ],
+                          onPressed: () => _editPrice(unit),
+                          child: Text(t('Edit price', 'Palitan')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      unit.isBase
+                          ? pesos(unit.price)
+                          : '${pesos(unit.price)} · ~${pesos((unit.price + unit.piecesPerUnit ~/ 2) ~/ unit.piecesPerUnit)} / ${t("pc", "piraso")}',
+                      style: TextStyle(
+                        color: context.colors.primaryStrong,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                    TextButton(
-                      key: ValueKey('edit-price-${unit.label}'),
-                      onPressed: () => _editPrice(unit),
-                      child: Text(t('Edit price', 'Palitan')),
-                    ),
+                    if (unit.barcode != null) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.view_week_outlined,
+                            size: 15,
+                            color: c.textMuted,
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              unit.barcode!,
+                              style: context.captionStyle.copyWith(
+                                color: c.textSecondary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -1419,8 +1671,8 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  t('Add pack unit (Tingi)', 'Magdagdag ng pack unit'),
-                  style: context.strongStyle,
+                  t('Add pack / bulk unit', 'Magdagdag ng pack / kahon'),
+                  style: context.strongStyle.copyWith(fontSize: 15.5),
                 ),
                 gap,
                 if (_error != null) ...[
@@ -1455,7 +1707,7 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           isDense: true,
-                          labelText: t('Pieces / pack', 'Piraso / pack'),
+                          labelText: t('Qty / pack', 'Laman / pack'),
                         ),
                       ),
                     ),
@@ -1470,7 +1722,7 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           isDense: true,
-                          labelText: t('Pack price (₱)', 'Presyo (₱)'),
+                          labelText: t('Price (₱)', 'Presyo (₱)'),
                         ),
                       ),
                     ),
@@ -1888,158 +2140,18 @@ class _AddProductPageState extends State<AddProductPage> {
           children: [
             Expanded(
               child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.only(top: 4, bottom: 16),
                 children: [
                   Text(
                     t(
-                      'Only name and selling price are required. Photo, cost, and barcode are optional.',
-                      'Pangalan at presyo lang ang kailangan. Opsyonal ang larawan, puhunan, at barcode.',
+                      'Only name and selling price are required.',
+                      'Pangalan at presyo lang ang kailangan.',
                     ),
-                    style: TextStyle(color: c.textSecondary, fontSize: 13),
+                    style: TextStyle(color: c.textSecondary, fontSize: 12.5),
                   ),
-                  const SizedBox(height: 12),
-                  if (_error != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: c.dangerSoft,
-                        borderRadius: corners,
-                      ),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(
-                          color: c.danger,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    gap,
-                  ],
-                  // Product Photo Card
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: corners,
-                      border: Border.all(color: c.border),
-                    ),
-                    child: Row(
-                      children: [
-                        GestureDetector(
-                          onTap: hasPhoto && _rawPhotoBytes != null
-                              ? _adjustPhoto
-                              : null,
-                          child: ProductAvatar(
-                            key: const ValueKey('product-photo-preview'),
-                            imageKey: _imageKey,
-                            radius: 32,
-                            iconSize: 34,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                t(
-                                  'Product photo (optional)',
-                                  'Larawan ng paninda (opsyonal)',
-                                ),
-                                style: context.strongStyle.copyWith(
-                                  fontSize: 14,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  OutlinedButton.icon(
-                                    key: const ValueKey('product-photo-camera'),
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                    ),
-                                    onPressed: _saving || _pickingPhoto
-                                        ? null
-                                        : () => _pickPhoto(PhotoSource.camera),
-                                    icon: const Icon(
-                                      Icons.camera_alt_outlined,
-                                      size: 16,
-                                    ),
-                                    label: Text(t('Camera', 'Camera')),
-                                  ),
-                                  OutlinedButton.icon(
-                                    key: const ValueKey(
-                                      'product-photo-gallery',
-                                    ),
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                    ),
-                                    onPressed: _saving || _pickingPhoto
-                                        ? null
-                                        : () => _pickPhoto(PhotoSource.gallery),
-                                    icon: const Icon(
-                                      Icons.photo_library_outlined,
-                                      size: 16,
-                                    ),
-                                    label: Text(t('Gallery', 'Gallery')),
-                                  ),
-                                  if (hasPhoto && _rawPhotoBytes != null)
-                                    OutlinedButton.icon(
-                                      key: const ValueKey(
-                                        'product-photo-adjust',
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 6,
-                                        ),
-                                      ),
-                                      onPressed: _saving || _pickingPhoto
-                                          ? null
-                                          : _adjustPhoto,
-                                      icon: const Icon(Icons.crop, size: 16),
-                                      label: Text(t('Adjust', 'Ayusin')),
-                                    ),
-                                  if (hasPhoto)
-                                    TextButton.icon(
-                                      key: const ValueKey(
-                                        'product-photo-remove',
-                                      ),
-                                      style: TextButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        foregroundColor: c.danger,
-                                      ),
-                                      onPressed: _saving
-                                          ? null
-                                          : () => setState(() {
-                                              _imageKey = null;
-                                              _rawPhotoBytes = null;
-                                            }),
-                                      icon: const Icon(
-                                        Icons.delete_outline,
-                                        size: 16,
-                                      ),
-                                      label: Text(t('Remove', 'Alisin')),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   TextField(
                     key: const ValueKey('product-name'),
                     controller: _name,
@@ -2048,7 +2160,7 @@ class _AddProductPageState extends State<AddProductPage> {
                       labelText: t('Product name', 'Pangalan ng paninda'),
                     ),
                   ),
-                  gap,
+                  const SizedBox(height: 12),
                   TextField(
                     key: const ValueKey('product-price'),
                     controller: _price,
@@ -2062,7 +2174,149 @@ class _AddProductPageState extends State<AddProductPage> {
                       hintText: '15.00',
                     ),
                   ),
-                  gap,
+                  const SizedBox(height: 12),
+                  // Product Photo Card
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: corners,
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            GestureDetector(
+                              onTap: hasPhoto && _rawPhotoBytes != null
+                                  ? _adjustPhoto
+                                  : null,
+                              child: ProductAvatar(
+                                key: const ValueKey('product-photo-preview'),
+                                imageKey: _imageKey,
+                                radius: 24,
+                                iconSize: 26,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                t(
+                                  'Product photo (optional)',
+                                  'Larawan ng paninda (opsyonal)',
+                                ),
+                                style: context.strongStyle.copyWith(
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('product-photo-camera'),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  minimumSize: const Size(0, 42),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                onPressed: _saving || _pickingPhoto
+                                    ? null
+                                    : () => _pickPhoto(PhotoSource.camera),
+                                icon: const Icon(
+                                  Icons.camera_alt_outlined,
+                                  size: 16,
+                                ),
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(t('Camera', 'Camera')),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                key: const ValueKey('product-photo-gallery'),
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  minimumSize: const Size(0, 42),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                onPressed: _saving || _pickingPhoto
+                                    ? null
+                                    : () => _pickPhoto(PhotoSource.gallery),
+                                icon: const Icon(
+                                  Icons.photo_library_outlined,
+                                  size: 16,
+                                ),
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(t('Gallery', 'Gallery')),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (hasPhoto) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              if (_rawPhotoBytes != null)
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    key: const ValueKey('product-photo-adjust'),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      minimumSize: const Size(0, 40),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    onPressed: _saving || _pickingPhoto
+                                        ? null
+                                        : _adjustPhoto,
+                                    icon: const Icon(Icons.crop, size: 16),
+                                    label: Text(t('Adjust', 'Ayusin')),
+                                  ),
+                                ),
+                              if (_rawPhotoBytes != null)
+                                const SizedBox(width: 8),
+                              Expanded(
+                                child: TextButton.icon(
+                                  key: const ValueKey('product-photo-remove'),
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    minimumSize: const Size(0, 40),
+                                    foregroundColor: c.danger,
+                                  ),
+                                  onPressed: _saving
+                                      ? null
+                                      : () => setState(() {
+                                          _imageKey = null;
+                                          _rawPhotoBytes = null;
+                                        }),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 16,
+                                  ),
+                                  label: Text(t('Remove', 'Alisin')),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     key: const ValueKey('product-unit-cost'),
                     controller: _unitCost,
@@ -2091,14 +2345,18 @@ class _AddProductPageState extends State<AddProductPage> {
                       ),
                     ),
                   ),
-                  gap,
+                  const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         child: InputDecorator(
-                          decoration: const InputDecoration(
-                            contentPadding: EdgeInsets.symmetric(
+                          decoration: InputDecoration(
+                            labelText: t(
+                              'Category (optional)',
+                              'Kategorya (opsyonal)',
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 14,
                             ),
@@ -2176,7 +2434,7 @@ class _AddProductPageState extends State<AddProductPage> {
                       ),
                     ],
                   ),
-                  gap,
+                  const SizedBox(height: 12),
                   TextField(
                     key: const ValueKey('product-barcode'),
                     controller: _barcode,
@@ -2191,10 +2449,10 @@ class _AddProductPageState extends State<AddProductPage> {
                       ),
                     ),
                   ),
-                  gap,
+                  const SizedBox(height: 14),
                   Text(
-                    t('Icon (optional)', 'Larawan (opsyonal)'),
-                    style: strong,
+                    t('Icon (optional)', 'Icon (opsyonal)'),
+                    style: context.strongStyle.copyWith(fontSize: 15),
                   ),
                   gap,
                   Wrap(
@@ -2204,8 +2462,29 @@ class _AddProductPageState extends State<AddProductPage> {
                       for (final key in productIcons)
                         ChoiceChip(
                           key: ValueKey('icon-$key'),
-                          avatar: Icon(productVisual(key).icon, size: 18),
-                          label: Text(key),
+                          showCheckmark: false,
+                          avatar: Icon(
+                            productVisual(key).icon,
+                            size: 18,
+                            color: _imageKey == key
+                                ? c.primaryStrong
+                                : c.textSecondary,
+                          ),
+                          side: BorderSide(
+                            color: _imageKey == key ? c.primary : c.border,
+                            width: _imageKey == key ? 1.5 : 1,
+                          ),
+                          label: Text(
+                            productIconLabel(key, t.call),
+                            style: TextStyle(
+                              fontWeight: _imageKey == key
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: _imageKey == key
+                                  ? c.primaryStrong
+                                  : c.textPrimary,
+                            ),
+                          ),
                           selected: _imageKey == key,
                           onSelected: (selected) =>
                               setState(() => _imageKey = selected ? key : null),
@@ -2246,7 +2525,7 @@ class _AddProductPageState extends State<AddProductPage> {
                         ),
                       ),
                     ),
-                    gap,
+                    const SizedBox(height: 12),
                     TextField(
                       key: const ValueKey('product-threshold'),
                       controller: _threshold,
@@ -2273,30 +2552,38 @@ class _AddProductPageState extends State<AddProductPage> {
                 ],
               ),
             ),
-            if (_error != null) ...[
-              gap,
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: c.dangerSoft,
-                  borderRadius: controlCorners,
-                ),
-                child: Text(
-                  _error!,
-                  style: TextStyle(
-                    color: c.danger,
-                    fontWeight: FontWeight.bold,
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: c.dangerSoft,
+                        borderRadius: controlCorners,
+                      ),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: c.danger,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    gap,
+                  ],
+                  SafeArea(
+                    top: false,
+                    child: FilledButton(
+                      key: const ValueKey('save-product'),
+                      onPressed: _saving ? null : _save,
+                      child: Text(t('Save Product', 'I-save ang paninda')),
+                    ),
                   ),
-                ),
-              ),
-            ],
-            gap,
-            SafeArea(
-              top: false,
-              child: FilledButton(
-                key: const ValueKey('save-product'),
-                onPressed: _saving ? null : _save,
-                child: Text(t('Save Product', 'I-save ang paninda')),
+                ],
               ),
             ),
           ],

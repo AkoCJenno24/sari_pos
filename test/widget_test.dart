@@ -1249,7 +1249,10 @@ class FakeWorkspace implements SaleStore, StoreWorkspace {
     ownerCashWithdrawals: _ownerCashWithdrawals,
     withdrawalInKind: _withdrawalInKind,
     outstandingUtang: _customers.fold<int>(0, (s, c) => s + c.balance),
-    lowStockCount: _products.where((p) => p.isLowStock).length,
+    lowStockCount: _products.where((p) => p.isLowStockOnly).length,
+    outOfStockCount: _products.where((p) => p.isOutOfStock).length,
+    activeProductCount: _products.where((p) => !p.isArchived).length,
+    activeCustomerCount: _customers.where((c) => !c.isArchived).length,
     lastReceipt: _last,
   );
 }
@@ -1297,6 +1300,16 @@ void expectReceiptLine(String item, String amount) {
 }
 
 Future<void> openDrawerItem(WidgetTester tester, String key) async {
+  if (key == 'shortcut-products') {
+    await tester.tap(find.byKey(const ValueKey('nav-products')));
+    await tester.pumpAndSettle();
+    return;
+  }
+  if (key == 'shortcut-utang') {
+    await tester.tap(find.byKey(const ValueKey('nav-customers')));
+    await tester.pumpAndSettle();
+    return;
+  }
   await tester.tap(find.byKey(const ValueKey('nav-more')));
   await tester.pumpAndSettle();
   await tester.scrollUntilVisible(
@@ -1617,7 +1630,7 @@ void main() {
     expect(store.attempts.first, store.attempts.last);
     expect(find.text('Saved on device #2'), findsOneWidget);
     await tap(tester, 'Back to Dashboard');
-    expect(find.text('Dashboard'), findsOneWidget);
+    expect(find.text('Sari POS'), findsOneWidget);
     expect(find.text('Last saved sale #2'), findsNothing);
   });
   testWidgets('cashier script at 320 by 568', (tester) async {
@@ -1672,7 +1685,7 @@ void main() {
     expect(find.text('₱0.50'), findsOneWidget);
     await tap(tester, 'Confirm cash');
     await tap(tester, 'Back to Dashboard');
-    expect(find.text('Dashboard'), findsOneWidget);
+    expect(find.text('Sari POS'), findsOneWidget);
   });
 
   testWidgets(
@@ -1726,7 +1739,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('cash-1')));
       await tap(tester, '1');
     }
-    expect(find.text('₱1111111066.00'), findsOneWidget);
+    expect(find.text('₱1,111,111,066.00'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1745,12 +1758,12 @@ void main() {
       expect(find.text("Today's sales"), findsOneWidget);
       expect(find.text('0 sales'), findsOneWidget);
 
-      // Verify More tab lists the 7 categorized items and Settings toggles language.
+      // Verify More tab lists secondary tools (without duplicating Products/Suki) and Settings toggles language.
       await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('shortcut-products')), findsOneWidget);
+      expect(find.byKey(const ValueKey('shortcut-products')), findsNothing);
+      expect(find.byKey(const ValueKey('shortcut-utang')), findsNothing);
       expect(find.byKey(const ValueKey('shortcut-inventory')), findsOneWidget);
-      expect(find.byKey(const ValueKey('shortcut-utang')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-expenses')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-drawer')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-reports')), findsOneWidget);
@@ -1775,11 +1788,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Bumalik'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nav-dashboard')));
+      await tester.pumpAndSettle();
       expect(find.text('Benta ngayong araw'), findsOneWidget);
       expect(find.text('0 benta'), findsOneWidget);
 
       await openSettingsItem(tester, 'settings-language-toggle');
       await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nav-dashboard')));
       await tester.pumpAndSettle();
       expect(find.text("Today's sales"), findsOneWidget);
 
@@ -1801,6 +1818,8 @@ void main() {
         200,
         scrollable: formScroll.first,
       );
+      await tester.ensureVisible(find.byKey(const ValueKey('product-tracked')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('product-tracked')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('save-product')));
@@ -1836,9 +1855,13 @@ void main() {
       expect(find.text('Sardines'), findsOneWidget);
       expect(find.text('₱25.00'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Back'));
+      await tester.tap(find.byKey(const ValueKey('nav-dashboard')));
       await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView).first, const Offset(0, -220));
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('low-stock-alert')),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('low-stock-alert')), findsOneWidget);
       expect(find.text('1 low-stock item'), findsOneWidget);
@@ -2039,13 +2062,13 @@ void main() {
 
       await tap(tester, 'Review & Pay');
       expect(find.text('2 items'), findsOneWidget);
-      expect(find.text('₱13.00 · ₱13.00'), findsOneWidget);
-      expect(find.text('₱20.00 · ₱20.00'), findsOneWidget);
+      expect(find.text('₱13.00'), findsOneWidget);
+      expect(find.text('₱20.00'), findsOneWidget);
 
       // Increase Coffee to 2 -> subtotal updates, then remove all items down to empty.
       await tester.tap(find.byTooltip('Add one Coffee'));
       await tester.pumpAndSettle();
-      expect(find.text('₱13.00 · ₱26.00'), findsOneWidget);
+      expect(find.text('2 × ₱13.00 = ₱26.00'), findsOneWidget);
       expect(find.text('3 items'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Remove one Coffee'));
@@ -2163,8 +2186,23 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('GCash ₱150.00'), findsOneWidget);
-      expect(find.text('Maya ₱60.00'), findsOneWidget);
+      final digitalCard = find.byKey(const ValueKey('digital-receipts-card'));
+      expect(
+        find.descendant(of: digitalCard, matching: find.text('GCash')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: digitalCard, matching: find.text('₱150.00')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: digitalCard, matching: find.text('Maya')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: digitalCard, matching: find.text('₱60.00')),
+        findsOneWidget,
+      );
       expect(find.text('Totals only · no wallet balance'), findsOneWidget);
       expect(find.text('+₱210.00'), findsNothing);
     },
@@ -2197,9 +2235,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('box (24 pcs)'), findsOneWidget);
 
-      // Go back to Dashboard -> Inventory -> Receive Stock: 2 boxes @ ₱240 cash (₱480).
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
+      // Go back to Products, then open Inventory -> Receive Stock: 2 boxes @ ₱240 cash (₱480).
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await openDrawerItem(tester, 'shortcut-inventory');
@@ -2220,8 +2256,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('save-purchase')));
       await tester.pumpAndSettle();
 
-      // Back to Dashboard: cash movement reflects -₱480.00 from cash purchase.
+      // Back to More, then Home: cash movement reflects -₱480.00 from cash purchase.
       await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nav-dashboard')));
       await tester.pumpAndSettle();
       expect(find.text('-₱480.00'), findsOneWidget);
 
@@ -2387,7 +2425,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).first, const Offset(0, 300));
       await tester.pumpAndSettle();
-      expect(find.text('₱1250.00'), findsOneWidget);
+      expect(find.text('₱1,250.00'), findsOneWidget);
 
       // Record ₱50 notebook overstatement reduction -> ₱1,200.00.
       await openEntrySheet();
@@ -2409,7 +2447,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).first, const Offset(0, 300));
       await tester.pumpAndSettle();
-      expect(find.text('₱1200.00'), findsOneWidget);
+      expect(find.text('₱1,200.00'), findsOneWidget);
     },
   );
 
@@ -2531,8 +2569,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('save-expense')));
       await tester.pumpAndSettle();
 
-      // Back to Dashboard: ₱70 expenses, -₱30 cash movement (No opening cash).
+      // Back to More, then Dashboard: ₱70 expenses, -₱30 cash movement (No opening cash).
       await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('nav-dashboard')));
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).first, const Offset(0, 350));
       await tester.pumpAndSettle();
@@ -3135,7 +3175,7 @@ void main() {
   );
 
   testWidgets(
-    'Drawer live count badges show active product/customer counts, hide when 0, and refresh on return',
+    'More menu hides duplicate Products/Customers and updates live Inventory attention badge on return',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 740);
@@ -3147,52 +3187,33 @@ void main() {
       await tester.pumpWidget(SariPos(store: workspace, cloudGateway: gateway));
       await tester.pumpAndSettle();
 
-      // Initially: 2 products (Coffee, Soap), 0 customers -> customers badge hidden.
+      // Initially: 0 stock alerts -> Inventory attention badge hidden; Products/Customers not duplicated.
       await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('shortcut-products')), findsNothing);
+      expect(find.byKey(const ValueKey('shortcut-utang')), findsNothing);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('drawer-products-count')),
-          matching: find.text('2'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('drawer-customers-count')),
+        find.byKey(const ValueKey('drawer-inventory-attention-count')),
         findsNothing,
       );
 
-      // Navigate to Products, add a product, return -> badge updates live to 3.
-      await tester.tap(find.byKey(const ValueKey('shortcut-products')));
+      // Add an out-of-stock product via Products tab, return to More -> attention badge updates live to 1.
+      await tester.tap(find.byKey(const ValueKey('nav-products')));
       await tester.pumpAndSettle();
       await workspace.addProduct(
-        const NewProductInput(name: 'Vinegar', price: 2500, tracked: false),
-      );
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const ValueKey('nav-more')));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('drawer-products-count')),
-          matching: find.text('3'),
+        const NewProductInput(
+          name: 'Vinegar',
+          price: 2500,
+          tracked: true,
+          openingStock: 0,
         ),
-        findsOneWidget,
       );
-
-      // Navigate to Customers, add a customer, return -> badge appears with 1.
-      await tester.tap(find.byKey(const ValueKey('shortcut-utang')));
-      await tester.pumpAndSettle();
-      await workspace.addCustomer(const NewCustomerInput(nickname: 'Ate Ana'));
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
-          of: find.byKey(const ValueKey('drawer-customers-count')),
+          of: find.byKey(const ValueKey('drawer-inventory-attention-count')),
           matching: find.text('1'),
         ),
         findsOneWidget,

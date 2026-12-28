@@ -33,16 +33,23 @@ class _SelectionState extends State<Selection> {
   Checkout get checkout => widget.checkout;
   final _search = TextEditingController();
   Future<List<StoreProduct>>? _catalogFuture;
+  List<StoreProduct>? _cachedProducts;
   bool _favoritesOnly = false;
   String? _selectedCategory;
   bool _initializedTab = false;
   String? _scannerNotice;
 
+  Future<List<StoreProduct>> _loadCatalog(StoreWorkspace workspace) async {
+    final list = await workspace.listProducts();
+    _cachedProducts = list;
+    return list;
+  }
+
   @override
   void initState() {
     super.initState();
     if (checkout.store case final StoreWorkspace workspace) {
-      _catalogFuture = workspace.listProducts();
+      _catalogFuture = _loadCatalog(workspace);
     }
   }
 
@@ -136,7 +143,7 @@ class _SelectionState extends State<Selection> {
 
   Widget _catalog(AsyncSnapshot<List<StoreProduct>> snapshot, Sale sale) {
     final t = Language.of(context);
-    if (snapshot.hasError) {
+    if (snapshot.hasError && _cachedProducts == null) {
       return Center(
         child: SingleChildScrollView(
           child: Column(
@@ -161,9 +168,9 @@ class _SelectionState extends State<Selection> {
     // The built-in demo catalog is only for sessions without a workspace.
     final products = _catalogFuture == null
         ? _fallbackProducts()
-        : snapshot.data;
+        : (snapshot.data ?? _cachedProducts);
     if (products == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const SariLoadingView();
     }
     _syncInitialTab(products);
     final columns = MediaQuery.textScalerOf(context).scale(18) > 26 ? 1 : 2;
@@ -238,7 +245,7 @@ class _SelectionState extends State<Selection> {
             decoration: InputDecoration(
               isDense: true,
               constraints: const BoxConstraints(minHeight: 48),
-              hintText: t('Search name or barcode', 'Maghanap ng paninda'),
+              hintText: t('Search items...', 'Maghanap ng paninda...'),
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _search.text.isNotEmpty
                   ? IconButton(
@@ -246,6 +253,7 @@ class _SelectionState extends State<Selection> {
                       tooltip: t('Clear', 'Burahin'),
                       onPressed: () {
                         _search.clear();
+                        FocusScope.of(context).unfocus();
                         setState(() {});
                       },
                       icon: const Icon(Icons.close),
@@ -290,7 +298,11 @@ class _SelectionState extends State<Selection> {
         if (_search.text.trim().isEmpty || empty) ...[
           OutlinedButton.icon(
             key: const ValueKey('quick-sale-button'),
-            icon: const Icon(Icons.add),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(48, 44),
+              backgroundColor: context.colors.surface,
+            ),
+            icon: const Icon(Icons.add, size: 19),
             label: Text(t('Quick Sale', 'Mabilisang benta')),
             onPressed: () async {
               FocusScope.of(context).unfocus();
@@ -303,34 +315,62 @@ class _SelectionState extends State<Selection> {
           gap,
         ],
         if (_search.text.trim().isEmpty) ...[
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ChoiceChip(
-                  key: const ValueKey('filter-favorites'),
-                  label: Text(t('Favorites', 'Paborito')),
-                  selected: _favoritesOnly,
-                  onSelected: (_) => _chooseFilter(favorites: true),
+          Builder(
+            builder: (context) {
+              final c = context.colors;
+              Widget chip({
+                required Key key,
+                required String label,
+                required bool selected,
+                required VoidCallback onSelected,
+              }) => ChoiceChip(
+                key: key,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                side: BorderSide(
+                  color: selected ? c.primary : c.border,
+                  width: selected ? 1.5 : 1,
                 ),
-                gap,
-                ChoiceChip(
-                  key: const ValueKey('filter-all'),
-                  label: Text(t('All', 'Lahat')),
-                  selected: !_favoritesOnly && _selectedCategory == null,
-                  onSelected: (_) => _chooseFilter(),
-                ),
-                for (final category in categories) ...[
-                  gap,
-                  ChoiceChip(
-                    key: ValueKey('filter-cat-$category'),
-                    label: Text(category),
-                    selected: _selectedCategory == category,
-                    onSelected: (_) => _chooseFilter(category: category),
+                label: Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? c.primaryStrong : c.textPrimary,
                   ),
-                ],
-              ],
-            ),
+                ),
+                selected: selected,
+                onSelected: (_) => onSelected(),
+              );
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    chip(
+                      key: const ValueKey('filter-favorites'),
+                      label: t('Favorites', 'Paborito'),
+                      selected: _favoritesOnly,
+                      onSelected: () => _chooseFilter(favorites: true),
+                    ),
+                    gap,
+                    chip(
+                      key: const ValueKey('filter-all'),
+                      label: t('All', 'Lahat'),
+                      selected: !_favoritesOnly && _selectedCategory == null,
+                      onSelected: () => _chooseFilter(),
+                    ),
+                    for (final category in categories) ...[
+                      gap,
+                      chip(
+                        key: ValueKey('filter-cat-$category'),
+                        label: category,
+                        selected: _selectedCategory == category,
+                        onSelected: () => _chooseFilter(category: category),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
           gap,
         ],
@@ -358,7 +398,7 @@ class _SelectionState extends State<Selection> {
   void _refreshStock() {
     if (checkout.store case final StoreWorkspace workspace) {
       setState(() {
-        _catalogFuture = workspace.listProducts();
+        _catalogFuture = _loadCatalog(workspace);
       });
     }
   }
@@ -476,13 +516,17 @@ class _SelectionState extends State<Selection> {
                             '${sale.count} ${sale.count == 1 ? 'item' : 'items'}',
                             '${sale.count} piraso',
                           ),
-                          style: strong,
+                          style: context.strongStyle.copyWith(fontSize: 16),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Flexible(
-                        child: MoneyText(
-                          pesos(sale.total),
-                          style: context.kpiAmountStyle,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: MoneyText(
+                            pesos(sale.total),
+                            style: context.kpiAmountStyle,
+                          ),
                         ),
                       ),
                     ],
@@ -512,20 +556,26 @@ class _Tile extends StatelessWidget {
     final t = Language.of(context);
     final chosen = await showModalBottomSheet<ProductUnit>(
       context: context,
+      showDragHandle: true,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheet) => SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '${product.name} · ${t("Select unit", "Pumili ng unit")}',
-                style: context.strongStyle,
+                product.name,
+                style: context.strongStyle.copyWith(fontSize: 17),
               ),
-              gap,
+              const SizedBox(height: 2),
+              Text(
+                t('Select unit to add', 'Pumili ng unit na idadagdag'),
+                style: context.captionStyle,
+              ),
+              const SizedBox(height: 12),
               for (final unit in product.allUnits)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -533,6 +583,10 @@ class _Tile extends StatelessWidget {
                     key: ValueKey('pick-unit-${unit.label}'),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(48, 52),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                     ),
                     onPressed: () => Navigator.pop(sheet, unit),
                     child: Row(
@@ -548,12 +602,14 @@ class _Tile extends StatelessWidget {
                                     '${unit.label} (${unit.piecesPerUnit} pcs)',
                                     '${unit.label} (${unit.piecesPerUnit} piraso)',
                                   ),
-                            style: context.strongStyle,
+                            style: context.strongStyle.copyWith(fontSize: 15.5),
                           ),
                         ),
+                        const SizedBox(width: 12),
                         MoneyText(
                           pesos(unit.price),
                           style: context.strongStyle.copyWith(
+                            fontSize: 16,
                             color: context.colors.primaryStrong,
                           ),
                         ),
@@ -614,142 +670,175 @@ class _Tile extends StatelessWidget {
       button: true,
       label:
           '${product.name}, ${pesos(product.price)}, $q ${t("selected", "napili")}, ${stock ?? ""}, $units',
-      child: Material(
-        color: q > 0 ? c.primarySoft : c.surface,
-        shape: RoundedRectangleBorder(
+      child: Container(
+        decoration: BoxDecoration(
           borderRadius: corners,
-          side: BorderSide(
-            color: q > 0
-                ? c.primary
-                : isOutOfStock
-                ? c.danger.withValues(alpha: 0.45)
-                : c.border,
-            width: q > 0 ? 2 : 1.5,
-          ),
+          boxShadow: context.cardShadow,
         ),
-        child: InkWell(
-          borderRadius: corners,
-          onTap: () {
-            FocusScope.of(context).unfocus();
-            HapticFeedback.lightImpact();
-            if (product.hasPackUnits) {
-              _pickUnit(context);
-            } else {
-              checkout.add(saleProduct);
-            }
-          },
-          onLongPress: q > 0 ? decrementOne : null,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    ProductAvatar(
-                      imageKey: product.imageKey,
-                      radius: 18,
-                      iconSize: 22,
-                    ),
-                    const SizedBox(width: 4),
-                    if (product.favorite)
-                      Icon(Icons.star, color: c.warning, size: 15),
-                    const Spacer(),
-                    if (q > 0) ...[
-                      Material(
-                        color: c.surface,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: innerCorners,
-                          side: BorderSide(
-                            color: c.primary.withValues(alpha: 0.4),
-                          ),
-                        ),
-                        child: InkWell(
-                          key: ValueKey('dec-${product.name}'),
-                          borderRadius: innerCorners,
-                          onTap: decrementOne,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            child: Icon(
-                              Icons.remove,
-                              size: 16,
-                              color: c.primaryStrong,
-                              semanticLabel: t('Remove one', 'Magbawas ng isa'),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Flexible(
-                      flex: 5,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: q > 0 ? c.primary : c.badgeBg,
-                            borderRadius: innerCorners,
-                          ),
-                          child: Text(
-                            q > 0 ? '× $q' : '+',
-                            style: context.strongStyle.copyWith(
-                              fontSize: 14,
-                              color: q > 0 ? c.onPrimary : c.badgeFg,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                gap,
-                ExcludeSemantics(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+        child: Material(
+          color: q > 0 ? c.primarySoft : c.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: corners,
+            side: BorderSide(
+              color: q > 0
+                  ? c.primary
+                  : isOutOfStock
+                  ? c.danger.withValues(alpha: 0.45)
+                  : c.border,
+              width: q > 0 ? 2 : 1.2,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: corners,
+            onTap: () {
+              FocusScope.of(context).unfocus();
+              HapticFeedback.lightImpact();
+              if (product.hasPackUnits) {
+                _pickUnit(context);
+              } else {
+                checkout.add(saleProduct);
+              }
+            },
+            onLongPress: q > 0 ? decrementOne : null,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        product.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.strongStyle,
+                      ProductAvatar(
+                        imageKey: product.imageKey,
+                        radius: 17,
+                        iconSize: 20,
                       ),
-                      MoneyText(
-                        pesos(product.price),
-                        style: context.strongStyle.copyWith(
-                          color: c.primaryStrong,
-                          fontSize: 18,
-                        ),
-                      ),
-                      if (stock != null)
-                        Text(
-                          stock,
-                          style: context.captionStyle.copyWith(
-                            color: isOutOfStock
-                                ? c.danger
-                                : product.needsInventoryAttention
-                                ? c.warning
-                                : c.textSecondary,
-                            fontWeight: isOutOfStock
-                                ? FontWeight.w700
-                                : FontWeight.w500,
+                      if (product.favorite) ...[
+                        const SizedBox(width: 3),
+                        Icon(Icons.star, color: c.warning, size: 14),
+                      ],
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (q > 0) ...[
+                                  Material(
+                                    color: c.surface,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: innerCorners,
+                                      side: BorderSide(
+                                        color: c.primary.withValues(alpha: 0.4),
+                                      ),
+                                    ),
+                                    child: InkWell(
+                                      key: ValueKey('dec-${product.name}'),
+                                      borderRadius: innerCorners,
+                                      onTap: decrementOne,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 4,
+                                        ),
+                                        child: Icon(
+                                          Icons.remove,
+                                          size: 16,
+                                          color: c.primaryStrong,
+                                          semanticLabel: t(
+                                            'Remove one',
+                                            'Magbawas ng isa',
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: q > 0 ? c.primary : c.badgeBg,
+                                    borderRadius: innerCorners,
+                                  ),
+                                  child: Text(
+                                    q > 0 ? '× $q' : '+',
+                                    style: context.strongStyle.copyWith(
+                                      fontSize: 14,
+                                      color: q > 0 ? c.onPrimary : c.badgeFg,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      if (product.hasPackUnits)
-                        Text(
-                          q > 0 ? units : t('+ pack units', '+ may pack'),
-                          style: context.captionStyle,
-                        ),
+                      ),
                     ],
                   ),
-                ),
-              ],
+                  gap,
+                  ExcludeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.strongStyle.copyWith(
+                            fontSize: 15,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        MoneyText(
+                          pesos(product.price),
+                          style: context.strongStyle.copyWith(
+                            color: c.primaryStrong,
+                            fontSize: 17,
+                          ),
+                        ),
+                        if (stock != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            stock,
+                            style: context.captionStyle.copyWith(
+                              color: isOutOfStock
+                                  ? c.danger
+                                  : product.needsInventoryAttention
+                                  ? c.warning
+                                  : c.textSecondary,
+                              fontWeight: isOutOfStock
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                        if (product.hasPackUnits) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            q > 0
+                                ? '${t("In cart", "Napili")}: $units'
+                                : t('+ pack units', '+ may pack'),
+                            style: context.captionStyle.copyWith(
+                              color: q > 0 ? c.primaryStrong : c.textMuted,
+                              fontWeight: q > 0
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

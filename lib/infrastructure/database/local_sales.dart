@@ -4071,8 +4071,58 @@ ORDER BY o.seq DESC
     final dayCount = await db.dayCountForDate(today).getSingleOrNull();
     final losses = await db.dailyInventoryLosses(today).getSingle();
     final totalUtang = await db.totalOutstandingUtang().getSingle();
-    final products = await listProducts();
+    final stockCounts = await db
+        .customSelect(
+          'WITH active_stock AS ('
+          '  SELECT p.id, p.tracked, p.low_stock_threshold, '
+          '         COALESCE(SUM(m.pieces_delta), 0) AS avail '
+          '  FROM products p '
+          '  LEFT JOIN stock_moves m ON m.product_id = p.id '
+          '  WHERE p.archived_at IS NULL '
+          '  GROUP BY p.id'
+          ') '
+          'SELECT '
+          '  COUNT(*) AS active_products, '
+          '  COALESCE(SUM(CASE WHEN tracked = 1 AND avail <= 0 THEN 1 ELSE 0 END), 0) AS out_of_stock, '
+          '  COALESCE(SUM(CASE WHEN tracked = 1 AND avail > 0 AND low_stock_threshold IS NOT NULL AND avail < low_stock_threshold THEN 1 ELSE 0 END), 0) AS low_stock '
+          'FROM active_stock',
+        )
+        .getSingle();
+    final customerCountRow = await db
+        .customSelect(
+          'SELECT COUNT(*) AS active_customers FROM customers WHERE archived_at IS NULL',
+        )
+        .getSingle();
     final receipt = await latest();
+    String? lastReceiptBusinessDate;
+    int? lastReceiptRecordedAt;
+    String? lastReceiptMethod;
+    if (receipt != null) {
+      final meta = await db
+          .customSelect(
+            'SELECT o.business_date, o.recorded_at, p.method, p.applied, s.total '
+            'FROM operations o '
+            'JOIN sales s ON s.id = o.id '
+            'LEFT JOIN payments p ON p.id = o.id '
+            'WHERE o.id = ? LIMIT 1',
+            variables: [Variable.withString(receipt.id)],
+          )
+          .getSingleOrNull();
+      if (meta != null) {
+        lastReceiptBusinessDate = meta.read<String>('business_date');
+        lastReceiptRecordedAt = meta.read<int>('recorded_at');
+        final method = meta.readNullable<String>('method');
+        final applied = meta.readNullable<int>('applied') ?? 0;
+        final total = meta.read<int>('total');
+        if (method == null) {
+          lastReceiptMethod = 'utang';
+        } else if (applied < total) {
+          lastReceiptMethod = '$method+utang';
+        } else {
+          lastReceiptMethod = method;
+        }
+      }
+    }
     return DailySummary(
       businessDate: today,
       saleCount: salesRow.saleCount,
@@ -4101,8 +4151,14 @@ ORDER BY o.seq DESC
       ownerCashWithdrawals: ownerRow.cashWithdrawal,
       withdrawalInKind: ownerRow.withdrawalInKind,
       outstandingUtang: totalUtang,
-      lowStockCount: products.where((p) => p.isLowStock).length,
+      lowStockCount: stockCounts.read<int>('low_stock'),
+      outOfStockCount: stockCounts.read<int>('out_of_stock'),
+      activeProductCount: stockCounts.read<int>('active_products'),
+      activeCustomerCount: customerCountRow.read<int>('active_customers'),
       lastReceipt: receipt,
+      lastReceiptBusinessDate: lastReceiptBusinessDate,
+      lastReceiptRecordedAt: lastReceiptRecordedAt,
+      lastReceiptMethod: lastReceiptMethod,
     );
   }
 

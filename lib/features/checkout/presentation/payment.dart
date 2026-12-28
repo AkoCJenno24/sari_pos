@@ -593,7 +593,9 @@ class _PaymentState extends State<Payment> {
                           style: context.strongStyle.copyWith(fontSize: 15),
                         ),
                         Text(
-                          '${pesos(price)} · ${pesos(price * qty)}',
+                          qty == 1
+                              ? pesos(price)
+                              : '$qty × ${pesos(price)} = ${pesos(price * qty)}',
                           style: context.captionStyle,
                         ),
                       ],
@@ -915,37 +917,75 @@ class _PaymentState extends State<Payment> {
                 final cashControls = (
                   summary: _Summary(sale, compact: compact),
                   fields: <Widget>[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(t.cash),
-                              MoneyText(
-                                sale.cash.isEmpty ? '—' : '₱${sale.cash}',
-                                style: context.strongStyle,
-                              ),
-                            ],
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 10 : 12,
+                        vertical: compact ? 3 : 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: controlCorners,
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  t.cash,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.captionStyle,
+                                ),
+                                MoneyText(
+                                  sale.cash.isEmpty ? '—' : '₱${sale.cash}',
+                                  style: context.strongStyle.copyWith(
+                                    fontSize: compact ? 16 : 18,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        Flexible(
-                          child: TextButton(
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              checkout.exact();
-                            },
-                            child: Text(
-                              t('Exact Amount', 'Eksaktong halaga'),
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: FilledButton.tonal(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: c.primarySoft,
+                                foregroundColor: c.primaryStrong,
+                                minimumSize: Size(48, compact ? 34 : 40),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: compact ? 10 : 12,
+                                  vertical: compact ? 4 : 8,
+                                ),
+                                shape: const RoundedRectangleBorder(
+                                  borderRadius: controlCorners,
+                                ),
+                                textStyle: const TextStyle(
+                                  fontFamily: kFontHeading,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                checkout.exact();
+                              },
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  t('Exact Amount', 'Eksaktong halaga'),
+                                  maxLines: 1,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+                    SizedBox(height: compact ? 1 : 4),
                     if (invalid)
                       Semantics(
                         liveRegion: true,
@@ -1194,12 +1234,12 @@ class _Summary extends StatelessWidget {
     final short = balance != null && balance < 0;
     final color = short ? c.danger : c.onHero;
     final stacked =
-        MediaQuery.textScalerOf(context).scale(16) > 19 || sale.cash.length > 8;
+        MediaQuery.textScalerOf(context).scale(16) > 22 || sale.cash.length > 8;
     final fields = [
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(t.total, style: TextStyle(color: color)),
+          Text(t.total, style: TextStyle(color: color, fontSize: 13)),
           MoneyText(
             pesos(sale.total),
             style: context.amountStyle.copyWith(color: color),
@@ -1207,7 +1247,9 @@ class _Summary extends StatelessWidget {
         ],
       ),
       Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: stacked
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.end,
         children: [
           Text(
             sale.isPartialUtang
@@ -1215,7 +1257,11 @@ class _Summary extends StatelessWidget {
                 : short
                 ? t('Short', 'Kulang')
                 : t.change,
-            style: TextStyle(color: color, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              color: color,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
           ),
           MoneyText(
             sale.isPartialUtang

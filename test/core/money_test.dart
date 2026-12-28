@@ -30,6 +30,13 @@ void main() {
     expect(signedPesos(4500), '+₱45.00');
     expect(signedPesos(0), '₱0.00');
     expect(signedPesos(-20000), '-₱200.00');
+    expect(pesos(99999), '₱999.99');
+    expect(pesos(100000), '₱1,000.00');
+    expect(pesos(1245050), '₱12,450.50');
+    expect(pesos(-10000000), '-₱100,000.00');
+    expect(signedPesos(125000), '+₱1,250.00');
+    expect(decimalAmount(1245050), '12450.50');
+    expect(decimalAmount(-10000000), '-100000.00');
   });
   test('cart and cash calculations use whole pieces and centavos', () {
     const coffee = (name: 'Coffee', price: 1300);

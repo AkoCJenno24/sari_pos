@@ -323,129 +323,8 @@ class _EditProductPageState extends State<EditProductPage> {
               child: ListView(
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.only(top: 6, bottom: 16),
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: corners,
-                      border: Border.all(color: c.border),
-                    ),
-                    child: Row(
-                      children: [
-                        GestureDetector(
-                          onTap: hasPhoto && _rawPhotoBytes != null
-                              ? _adjustPhoto
-                              : null,
-                          child: ProductAvatar(
-                            imageKey: _imageKey,
-                            radius: 32,
-                            iconSize: 34,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                t('Product photo', 'Larawan ng paninda'),
-                                style: context.strongStyle.copyWith(
-                                  fontSize: 14,
-                                ),
-                              ),
-                              if (hasPhoto && _rawPhotoBytes == null)
-                                Text(
-                                  t(
-                                    'Choose Camera or Gallery to replace & crop.',
-                                    'Pumili ng Camera o Gallery para palitan at i-crop.',
-                                  ),
-                                  style: TextStyle(
-                                    color: c.textSecondary,
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                    ),
-                                    onPressed: _saving || _pickingPhoto
-                                        ? null
-                                        : () => _pickPhoto(PhotoSource.camera),
-                                    icon: const Icon(
-                                      Icons.camera_alt_outlined,
-                                      size: 16,
-                                    ),
-                                    label: Text(t('Camera', 'Camera')),
-                                  ),
-                                  OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 6,
-                                      ),
-                                    ),
-                                    onPressed: _saving || _pickingPhoto
-                                        ? null
-                                        : () => _pickPhoto(PhotoSource.gallery),
-                                    icon: const Icon(
-                                      Icons.photo_library_outlined,
-                                      size: 16,
-                                    ),
-                                    label: Text(t('Gallery', 'Gallery')),
-                                  ),
-                                  if (hasPhoto && _rawPhotoBytes != null)
-                                    OutlinedButton.icon(
-                                      style: OutlinedButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 6,
-                                        ),
-                                      ),
-                                      onPressed: _saving || _pickingPhoto
-                                          ? null
-                                          : _adjustPhoto,
-                                      icon: const Icon(Icons.crop, size: 16),
-                                      label: Text(t('Adjust', 'Ayusin')),
-                                    ),
-                                  if (hasPhoto)
-                                    TextButton.icon(
-                                      style: TextButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                        foregroundColor: c.danger,
-                                      ),
-                                      onPressed: _saving
-                                          ? null
-                                          : () => setState(() {
-                                              _imageKey = null;
-                                              _rawPhotoBytes = null;
-                                            }),
-                                      icon: const Icon(
-                                        Icons.delete_outline,
-                                        size: 16,
-                                      ),
-                                      label: Text(t('Remove', 'Alisin')),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   TextField(
                     key: const ValueKey('edit-product-name'),
                     controller: _name,
@@ -454,14 +333,167 @@ class _EditProductPageState extends State<EditProductPage> {
                       labelText: t('Product name', 'Pangalan ng paninda'),
                     ),
                   ),
-                  gap,
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: corners,
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            GestureDetector(
+                              onTap: hasPhoto && _rawPhotoBytes != null
+                                  ? _adjustPhoto
+                                  : null,
+                              child: ProductAvatar(
+                                imageKey: _imageKey,
+                                radius: 24,
+                                iconSize: 26,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    t('Product photo', 'Larawan ng paninda'),
+                                    style: context.strongStyle.copyWith(
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  if (hasPhoto && _rawPhotoBytes == null)
+                                    Text(
+                                      t(
+                                        'Choose Camera or Gallery to replace & crop.',
+                                        'Pumili ng Camera o Gallery para palitan at i-crop.',
+                                      ),
+                                      style: TextStyle(
+                                        color: c.textSecondary,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  minimumSize: const Size(0, 42),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                onPressed: _saving || _pickingPhoto
+                                    ? null
+                                    : () => _pickPhoto(PhotoSource.camera),
+                                icon: const Icon(
+                                  Icons.camera_alt_outlined,
+                                  size: 16,
+                                ),
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(t('Camera', 'Camera')),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  minimumSize: const Size(0, 42),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                onPressed: _saving || _pickingPhoto
+                                    ? null
+                                    : () => _pickPhoto(PhotoSource.gallery),
+                                icon: const Icon(
+                                  Icons.photo_library_outlined,
+                                  size: 16,
+                                ),
+                                label: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(t('Gallery', 'Gallery')),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (hasPhoto) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              if (_rawPhotoBytes != null)
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      minimumSize: const Size(0, 40),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                    ),
+                                    onPressed: _saving || _pickingPhoto
+                                        ? null
+                                        : _adjustPhoto,
+                                    icon: const Icon(Icons.crop, size: 16),
+                                    label: Text(t('Adjust', 'Ayusin')),
+                                  ),
+                                ),
+                              if (_rawPhotoBytes != null)
+                                const SizedBox(width: 8),
+                              Expanded(
+                                child: TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    minimumSize: const Size(0, 40),
+                                    foregroundColor: c.danger,
+                                  ),
+                                  onPressed: _saving
+                                      ? null
+                                      : () => setState(() {
+                                          _imageKey = null;
+                                          _rawPhotoBytes = null;
+                                        }),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 16,
+                                  ),
+                                  label: Text(t('Remove', 'Alisin')),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         child: InputDecorator(
-                          decoration: const InputDecoration(
-                            contentPadding: EdgeInsets.symmetric(
+                          decoration: InputDecoration(
+                            labelText: t(
+                              'Category (optional)',
+                              'Kategorya (opsyonal)',
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 14,
                             ),
@@ -535,7 +567,7 @@ class _EditProductPageState extends State<EditProductPage> {
                       ),
                     ],
                   ),
-                  gap,
+                  const SizedBox(height: 12),
                   TextField(
                     key: const ValueKey('edit-product-barcode'),
                     controller: _barcode,
@@ -551,7 +583,7 @@ class _EditProductPageState extends State<EditProductPage> {
                     ),
                   ),
                   if (widget.product.tracked) ...[
-                    gap,
+                    const SizedBox(height: 12),
                     TextField(
                       key: const ValueKey('edit-product-threshold'),
                       controller: _threshold,
@@ -564,10 +596,10 @@ class _EditProductPageState extends State<EditProductPage> {
                       ),
                     ),
                   ],
-                  gap,
+                  const SizedBox(height: 14),
                   Text(
-                    t('Icon (optional)', 'Larawan (opsyonal)'),
-                    style: strong,
+                    t('Icon (optional)', 'Icon (opsyonal)'),
+                    style: context.strongStyle.copyWith(fontSize: 15),
                   ),
                   gap,
                   Wrap(
@@ -576,8 +608,29 @@ class _EditProductPageState extends State<EditProductPage> {
                     children: [
                       for (final key in productIcons)
                         ChoiceChip(
-                          avatar: Icon(productVisual(key).icon, size: 18),
-                          label: Text(key),
+                          showCheckmark: false,
+                          avatar: Icon(
+                            productVisual(key).icon,
+                            size: 18,
+                            color: _imageKey == key
+                                ? c.primaryStrong
+                                : c.textSecondary,
+                          ),
+                          side: BorderSide(
+                            color: _imageKey == key ? c.primary : c.border,
+                            width: _imageKey == key ? 1.5 : 1,
+                          ),
+                          label: Text(
+                            productIconLabel(key, t.call),
+                            style: TextStyle(
+                              fontWeight: _imageKey == key
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: _imageKey == key
+                                  ? c.primaryStrong
+                                  : c.textPrimary,
+                            ),
+                          ),
                           selected: _imageKey == key,
                           onSelected: (selected) =>
                               setState(() => _imageKey = selected ? key : null),
@@ -592,37 +645,46 @@ class _EditProductPageState extends State<EditProductPage> {
                     value: _favorite,
                     onChanged: (v) => setState(() => _favorite = v),
                   ),
+                  const SizedBox(height: 12),
                 ],
               ),
             ),
-            if (_error != null) ...[
-              gap,
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: c.dangerSoft,
-                  borderRadius: controlCorners,
-                ),
-                child: Text(
-                  _error!,
-                  style: TextStyle(
-                    color: c.danger,
-                    fontWeight: FontWeight.bold,
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_error != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: c.dangerSoft,
+                        borderRadius: controlCorners,
+                      ),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: c.danger,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    gap,
+                  ],
+                  SafeArea(
+                    top: false,
+                    child: FilledButton(
+                      key: const ValueKey('save-edited-product'),
+                      onPressed: _saving ? null : _save,
+                      child: Text(
+                        _saving
+                            ? t('Saving...', 'Sine-save...')
+                            : t('Save Changes', 'I-save ang pagbabago'),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
-            gap,
-            SafeArea(
-              top: false,
-              child: FilledButton(
-                key: const ValueKey('save-edited-product'),
-                onPressed: _saving ? null : _save,
-                child: Text(
-                  _saving
-                      ? t('Saving...', 'Sine-save...')
-                      : t('Save Changes', 'I-save ang pagbabago'),
-                ),
+                ],
               ),
             ),
           ],

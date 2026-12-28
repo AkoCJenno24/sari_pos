@@ -4189,4 +4189,113 @@ void main() {
     expect(frozen, isNotNull);
     expect(frozen!.colorKey, 'violet');
   });
+
+  test('dailySummary separates out-of-stock from low-stock and populates latest receipt metadata', () async {
+    final db = StoreDatabase(NativeDatabase.memory(), seedDemoData: false);
+    final now = DateTime.utc(2026, 12, 28, 6, 30); // 2:30 PM Manila
+    final store = LocalSales(db, clock: () => now);
+    addTearDown(store.close);
+
+    // Out-of-stock tracked item with NO threshold configured must still count as outOfStockCount.
+    await store.addProduct(
+      const NewProductInput(
+        name: 'Sugar Pack',
+        price: 4500,
+        tracked: true,
+        openingStock: 0,
+      ),
+    );
+    // Low-stock positive tracked item.
+    final coffee = await store.addProduct(
+      const NewProductInput(
+        name: 'Coffee Sachet',
+        price: 1500,
+        unitCost: 1000,
+        tracked: true,
+        openingStock: 3,
+        lowStockThreshold: 5,
+      ),
+    );
+    // Healthy tracked item.
+    await store.addProduct(
+      const NewProductInput(
+        name: 'Bath Soap',
+        price: 2500,
+        tracked: true,
+        openingStock: 10,
+        lowStockThreshold: 3,
+      ),
+    );
+
+    final sale = Sale.empty().adjust(coffee.toSaleProduct()).enter('50');
+    await store.save('dash-meta-sale-1', sale);
+
+    final summary = await store.dailySummary();
+    expect(summary.outOfStockCount, 1);
+    expect(summary.lowStockCount, 1);
+    expect(summary.inventoryAttentionCount, 2);
+    expect(summary.lastReceipt, isNotNull);
+    expect(summary.lastReceiptMethod, 'cash');
+    expect(summary.lastReceiptBusinessDate, '2026-12-28');
+    expect(summary.lastReceiptRecordedAt, now.millisecondsSinceEpoch);
+    expect(summary.lastReceipt!.received, 5000);
+    expect(summary.lastReceipt!.change, 3500);
+  });
+
+  test(
+    'dailySummary separates out-of-stock from low-stock and populates latest receipt metadata',
+    () async {
+      final db = StoreDatabase(NativeDatabase.memory(), seedDemoData: false);
+      final now = DateTime.utc(2026, 12, 28, 6, 30); // 2:30 PM Manila
+      final store = LocalSales(db, clock: () => now);
+      addTearDown(store.close);
+
+      // Out-of-stock tracked item with NO threshold configured must still count as outOfStockCount.
+      await store.addProduct(
+        const NewProductInput(
+          name: 'Sugar Pack',
+          price: 4500,
+          tracked: true,
+          openingStock: 0,
+        ),
+      );
+      // Low-stock positive tracked item.
+      final coffee = await store.addProduct(
+        const NewProductInput(
+          name: 'Coffee Sachet',
+          price: 1500,
+          unitCost: 1000,
+          tracked: true,
+          openingStock: 3,
+          lowStockThreshold: 5,
+        ),
+      );
+      // Healthy tracked item.
+      await store.addProduct(
+        const NewProductInput(
+          name: 'Bath Soap',
+          price: 2500,
+          tracked: true,
+          openingStock: 10,
+          lowStockThreshold: 3,
+        ),
+      );
+
+      final sale = Sale.empty()
+          .adjust(coffee.toSaleProduct())
+          .enter('50');
+      await store.save('dash-meta-sale-1', sale);
+
+      final summary = await store.dailySummary();
+      expect(summary.outOfStockCount, 1);
+      expect(summary.lowStockCount, 1);
+      expect(summary.inventoryAttentionCount, 2);
+      expect(summary.lastReceipt, isNotNull);
+      expect(summary.lastReceiptMethod, 'cash');
+      expect(summary.lastReceiptBusinessDate, '2026-12-28');
+      expect(summary.lastReceiptRecordedAt, now.millisecondsSinceEpoch);
+      expect(summary.lastReceipt!.received, 5000);
+      expect(summary.lastReceipt!.change, 3500);
+    },
+  );
 }

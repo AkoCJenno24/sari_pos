@@ -8,8 +8,9 @@ import '../../history/domain/phase3_extensions.dart';
 import '../domain/cash_and_expenses.dart';
 
 class ExpensesPage extends StatefulWidget {
-  const ExpensesPage(this.workspace, {super.key});
+  const ExpensesPage(this.workspace, {super.key, this.autoFocusAmount = false});
   final StoreWorkspace workspace;
+  final bool autoFocusAmount;
 
   @override
   State<ExpensesPage> createState() => _ExpensesPageState();
@@ -282,6 +283,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
                 TextField(
                   key: const ValueKey('expense-amount'),
                   controller: _amount,
+                  autofocus: widget.autoFocusAmount,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),

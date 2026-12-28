@@ -13,6 +13,16 @@ bool isProductPhotoKey(String? key) =>
 String? productPhotoPath(String? key) =>
     isProductPhotoKey(key) ? key!.substring(kProductPhotoPrefix.length) : null;
 
+String productIconLabel(String key, String Function(String, String) t) =>
+    switch (key) {
+      'coffee' => t('Coffee', 'Kape'),
+      'soap' => t('Soap', 'Sabon'),
+      'drink' => t('Drink', 'Inumin'),
+      'snack' => t('Snack', 'Meryenda'),
+      'canned' => t('Canned', 'De-lata'),
+      _ => t('Grocery', 'Grocery'),
+    };
+
 ({IconData icon, Color fg, Color bg}) productVisual(
   String? key, {
   bool dark = false,

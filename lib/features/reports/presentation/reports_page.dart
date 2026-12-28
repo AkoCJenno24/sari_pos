@@ -9,7 +9,7 @@ import '../application/report_exporter.dart';
 import '../domain/reports.dart';
 import 'report_period_selector.dart';
 
-enum _ReportSection {
+enum ReportSection {
   all,
   profitLoss,
   payments,
@@ -27,12 +27,14 @@ class ReportsPage extends StatefulWidget {
     this.exporter = const OfflineReportExporter(),
     this.clock = DateTime.now,
     this.isPremium = false,
+    this.initialSection = ReportSection.all,
   });
 
   final StoreWorkspace workspace;
   final ReportExporter exporter;
   final DateTime Function() clock;
   final bool isPremium;
+  final ReportSection initialSection;
 
   @override
   State<ReportsPage> createState() => _ReportsPageState();
@@ -40,7 +42,7 @@ class ReportsPage extends StatefulWidget {
 
 class _ReportsPageState extends State<ReportsPage> {
   ReportPreset _preset = ReportPreset.today;
-  _ReportSection _section = _ReportSection.all;
+  late ReportSection _section = widget.initialSection;
   late ReportDateRange _range = resolvePresetRange(
     ReportPreset.today,
     widget.clock(),
@@ -48,19 +50,19 @@ class _ReportsPageState extends State<ReportsPage> {
   late Future<StoreReport> _reportFuture = _load();
   bool _exporting = false;
 
-  String _sectionLabel(Language t, _ReportSection s) => switch (s) {
-    _ReportSection.all => t('All (8)', 'Lahat (8)'),
-    _ReportSection.profitLoss => t('Profit & Loss', 'Benta & Tubo'),
-    _ReportSection.payments => t('Payments', 'Bayad'),
-    _ReportSection.expenses => t('Expenses', 'Gastos'),
-    _ReportSection.utang => t('Utang', 'Utang'),
-    _ReportSection.cash => t('Cash', 'Cash'),
-    _ReportSection.products => t('Products', 'Paninda'),
-    _ReportSection.inventory => t('Inventory', 'Stock'),
+  String _sectionLabel(Language t, ReportSection s) => switch (s) {
+    ReportSection.all => t('All (8)', 'Lahat (8)'),
+    ReportSection.profitLoss => t('Profit & Loss', 'Benta & Tubo'),
+    ReportSection.payments => t('Payments', 'Bayad'),
+    ReportSection.expenses => t('Expenses', 'Gastos'),
+    ReportSection.utang => t('Utang', 'Utang'),
+    ReportSection.cash => t('Cash', 'Cash'),
+    ReportSection.products => t('Products', 'Paninda'),
+    ReportSection.inventory => t('Inventory', 'Stock'),
   };
 
-  bool _showSection(_ReportSection target) =>
-      _section == _ReportSection.all || _section == target;
+  bool _showSection(ReportSection target) =>
+      _section == ReportSection.all || _section == target;
 
   Future<void> _openCostCorrections() async {
     final revised = await Navigator.push<bool>(
@@ -211,7 +213,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    for (final s in _ReportSection.values) ...[
+                    for (final s in ReportSection.values) ...[
                       ChoiceChip(
                         key: ValueKey('report-section-${s.name}'),
                         visualDensity: VisualDensity.compact,
@@ -232,7 +234,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_showSection(_ReportSection.profitLoss)) ...[
+                        if (_showSection(ReportSection.profitLoss)) ...[
                           _ReportCard(
                             title: t(
                               '1. Sales & 2. Profit and Loss',
@@ -368,7 +370,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           ),
                           gap,
                         ],
-                        if (_showSection(_ReportSection.payments)) ...[
+                        if (_showSection(ReportSection.payments)) ...[
                           _ReportCard(
                             title: t(
                               '3. Payment Breakdown',
@@ -401,7 +403,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           ),
                           gap,
                         ],
-                        if (_showSection(_ReportSection.expenses)) ...[
+                        if (_showSection(ReportSection.expenses)) ...[
                           _ReportCard(
                             title: t(
                               '4. Expenses by Category',
@@ -425,7 +427,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           ),
                           gap,
                         ],
-                        if (_showSection(_ReportSection.utang)) ...[
+                        if (_showSection(ReportSection.utang)) ...[
                           _ReportCard(
                             title: t('5. Utang Summary', '5. Buod ng Utang'),
                             children: [
@@ -440,7 +442,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           ),
                           gap,
                         ],
-                        if (_showSection(_ReportSection.cash)) ...[
+                        if (_showSection(ReportSection.cash)) ...[
                           _ReportCard(
                             title: t('6. Cash Movement', '6. Galaw ng Cash'),
                             children: [
@@ -492,7 +494,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           ),
                           gap,
                         ],
-                        if (_showSection(_ReportSection.products)) ...[
+                        if (_showSection(ReportSection.products)) ...[
                           _ReportCard(
                             title: t('7. Product Sales', '7. Benta ng Paninda'),
                             children: [
@@ -513,7 +515,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           ),
                           gap,
                         ],
-                        if (_showSection(_ReportSection.inventory))
+                        if (_showSection(ReportSection.inventory))
                           _ReportCard(
                             title: t('8. Inventory', '8. Imbentaryo'),
                             children: [

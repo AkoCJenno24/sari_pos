@@ -80,7 +80,7 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
             labelText: t('Selling price (₱)', 'Presyo ng benta (₱)'),
           ),
         ),
-        gap,
+        const SizedBox(height: 12),
         TextField(
           key: const ValueKey('quick-sale-name'),
           controller: _name,
@@ -89,7 +89,7 @@ class _QuickSaleDialogState extends State<_QuickSaleDialog> {
             labelText: t('Item name (optional)', 'Pangalan (opsyonal)'),
           ),
         ),
-        gap,
+        const SizedBox(height: 12),
         TextField(
           key: const ValueKey('quick-sale-cost'),
           controller: _cost,

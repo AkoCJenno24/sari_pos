@@ -19,7 +19,13 @@ class DailySummary {
     this.withdrawalInKind = 0,
     this.outstandingUtang = 0,
     this.lowStockCount = 0,
+    this.outOfStockCount = 0,
+    this.activeProductCount = 0,
+    this.activeCustomerCount = 0,
     this.lastReceipt,
+    this.lastReceiptBusinessDate,
+    this.lastReceiptRecordedAt,
+    this.lastReceiptMethod,
   });
 
   final String businessDate;
@@ -39,7 +45,15 @@ class DailySummary {
   final int withdrawalInKind;
   final int outstandingUtang;
   final int lowStockCount;
+  final int outOfStockCount;
+  final int activeProductCount;
+  final int activeCustomerCount;
   final SavedReceipt? lastReceipt;
+  final String? lastReceiptBusinessDate;
+  final int? lastReceiptRecordedAt;
+  final String? lastReceiptMethod;
+
+  int get inventoryAttentionCount => outOfStockCount + lowStockCount;
 
   bool get hasOpeningCash => openingCash != null;
   int? get expectedCash =>
