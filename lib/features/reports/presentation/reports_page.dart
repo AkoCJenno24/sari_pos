@@ -159,21 +159,35 @@ class _ReportsPageState extends State<ReportsPage> {
     final t = Language.of(context);
     return DemoPage(
       title: t('Reports', 'Mga ulat'),
+      showBottomNav: false,
       back: () => Navigator.maybePop(context),
       child: FutureBuilder<StoreReport>(
         future: _reportFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Center(
-              child: FilledButton(
-                onPressed: () => setState(() => _reportFuture = _load()),
-                child: Text(t('Retry', 'Subukang muli')),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  Text(
+                    t(
+                      'Could not load reports. Check storage and retry.',
+                      'Hindi mabuksan ang mga ulat. Subukang muli.',
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  gap,
+                  FilledButton(
+                    onPressed: () => setState(() => _reportFuture = _load()),
+                    child: Text(t('Retry', 'Subukang muli')),
+                  ),
+                ],
               ),
             );
           }
           if (snapshot.connectionState != ConnectionState.done ||
               !snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return const SariLoadingView();
           }
           final r = snapshot.data!;
           final c = context.colors;
@@ -534,23 +548,42 @@ class _ReportsPageState extends State<ReportsPage> {
                         key: const ValueKey('export-csv-button'),
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                         ),
                         onPressed: _exporting
                             ? null
                             : () => _export(r, ExportFormat.csv),
-                        icon: const Icon(Icons.table_chart_outlined),
-                        label: Text(t('Export CSV', 'I-export CSV')),
+                        icon: const Icon(Icons.table_chart_outlined, size: 18),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            t('Export CSV', 'I-export CSV'),
+                            maxLines: 1,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: FilledButton.icon(
                         key: const ValueKey('export-pdf-button'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
                         onPressed: _exporting
                             ? null
                             : () => _export(r, ExportFormat.pdf),
-                        icon: const Icon(Icons.picture_as_pdf_outlined),
-                        label: Text(t('Export PDF', 'I-export PDF')),
+                        icon: const Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 18,
+                        ),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            t('Export PDF', 'I-export PDF'),
+                            maxLines: 1,
+                          ),
+                        ),
                       ),
                     ),
                   ],

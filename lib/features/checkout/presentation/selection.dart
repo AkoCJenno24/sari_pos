@@ -523,7 +523,7 @@ class _Tile extends StatelessWidget {
             children: [
               Text(
                 '${product.name} · ${t("Select unit", "Pumili ng unit")}',
-                style: strong,
+                style: context.strongStyle,
               ),
               gap,
               for (final unit in product.allUnits)
@@ -540,8 +540,14 @@ class _Tile extends StatelessWidget {
                         Expanded(
                           child: Text(
                             unit.isBase
-                                ? '${unit.label} (1 pc)'
-                                : '${unit.label} (${unit.piecesPerUnit} pcs)',
+                                ? t(
+                                    '${unit.label} (1 pc)',
+                                    '${unit.label} (1 piraso)',
+                                  )
+                                : t(
+                                    '${unit.label} (${unit.piecesPerUnit} pcs)',
+                                    '${unit.label} (${unit.piecesPerUnit} piraso)',
+                                  ),
                             style: context.strongStyle,
                           ),
                         ),
@@ -594,16 +600,32 @@ class _Tile extends StatelessWidget {
                 '$available piraso',
               ) +
               (product.isLowStock ? t(' · Low', ' · Kaunti') : '');
+    final isOutOfStock = product.tracked && available != null && available <= 0;
+    void decrementOne() {
+      HapticFeedback.selectionClick();
+      if (baseQty > 0) {
+        checkout.remove(saleProduct);
+      } else if (packs.isNotEmpty) {
+        checkout.removeUnit(packs.last.key);
+      }
+    }
+
     return Semantics(
       button: true,
-      liveRegion: q > 0,
       label:
           '${product.name}, ${pesos(product.price)}, $q ${t("selected", "napili")}, ${stock ?? ""}, $units',
       child: Material(
         color: q > 0 ? c.primarySoft : c.surface,
         shape: RoundedRectangleBorder(
           borderRadius: corners,
-          side: BorderSide(color: q > 0 ? c.primary : c.border, width: 2),
+          side: BorderSide(
+            color: q > 0
+                ? c.primary
+                : isOutOfStock
+                ? c.danger.withValues(alpha: 0.45)
+                : c.border,
+            width: q > 0 ? 2 : 1.5,
+          ),
         ),
         child: InkWell(
           borderRadius: corners,
@@ -616,73 +638,118 @@ class _Tile extends StatelessWidget {
               checkout.add(saleProduct);
             }
           },
-          child: ExcludeSemantics(
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      ProductAvatar(
-                        imageKey: product.imageKey,
-                        radius: 18,
-                        iconSize: 22,
-                      ),
-                      const SizedBox(width: 4),
-                      if (product.favorite)
-                        Icon(Icons.star, color: c.warning, size: 15),
-                      const Spacer(),
-                      Flexible(
-                        flex: 5,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Container(
+          onLongPress: q > 0 ? decrementOne : null,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    ProductAvatar(
+                      imageKey: product.imageKey,
+                      radius: 18,
+                      iconSize: 22,
+                    ),
+                    const SizedBox(width: 4),
+                    if (product.favorite)
+                      Icon(Icons.star, color: c.warning, size: 15),
+                    const Spacer(),
+                    if (q > 0) ...[
+                      Material(
+                        color: c.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: innerCorners,
+                          side: BorderSide(
+                            color: c.primary.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: InkWell(
+                          key: ValueKey('dec-${product.name}'),
+                          borderRadius: innerCorners,
+                          onTap: decrementOne,
+                          child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 7,
                               vertical: 3,
                             ),
-                            decoration: BoxDecoration(
-                              color: q > 0 ? c.primary : c.badgeBg,
-                              borderRadius: innerCorners,
-                            ),
-                            child: Text(
-                              q > 0 ? '× $q' : '+',
-                              style: context.strongStyle.copyWith(
-                                fontSize: 14,
-                                color: q > 0 ? c.onPrimary : c.badgeFg,
-                              ),
+                            child: Icon(
+                              Icons.remove,
+                              size: 16,
+                              color: c.primaryStrong,
+                              semanticLabel: t('Remove one', 'Magbawas ng isa'),
                             ),
                           ),
                         ),
                       ),
+                      const SizedBox(width: 4),
                     ],
-                  ),
-                  gap,
-                  Text(product.name, style: context.strongStyle),
-                  MoneyText(
-                    pesos(product.price),
-                    style: context.strongStyle.copyWith(
-                      color: c.primaryStrong,
-                      fontSize: 18,
-                    ),
-                  ),
-                  if (stock != null)
-                    Text(
-                      stock,
-                      style: context.captionStyle.copyWith(
-                        color: product.needsInventoryAttention
-                            ? c.warning
-                            : c.textSecondary,
+                    Flexible(
+                      flex: 5,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: q > 0 ? c.primary : c.badgeBg,
+                            borderRadius: innerCorners,
+                          ),
+                          child: Text(
+                            q > 0 ? '× $q' : '+',
+                            style: context.strongStyle.copyWith(
+                              fontSize: 14,
+                              color: q > 0 ? c.onPrimary : c.badgeFg,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  if (product.hasPackUnits)
-                    Text(
-                      q > 0 ? units : t('+ pack units', '+ may pack'),
-                      style: context.captionStyle,
-                    ),
-                ],
-              ),
+                  ],
+                ),
+                gap,
+                ExcludeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        product.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.strongStyle,
+                      ),
+                      MoneyText(
+                        pesos(product.price),
+                        style: context.strongStyle.copyWith(
+                          color: c.primaryStrong,
+                          fontSize: 18,
+                        ),
+                      ),
+                      if (stock != null)
+                        Text(
+                          stock,
+                          style: context.captionStyle.copyWith(
+                            color: isOutOfStock
+                                ? c.danger
+                                : product.needsInventoryAttention
+                                ? c.warning
+                                : c.textSecondary,
+                            fontWeight: isOutOfStock
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      if (product.hasPackUnits)
+                        Text(
+                          q > 0 ? units : t('+ pack units', '+ may pack'),
+                          style: context.captionStyle,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),

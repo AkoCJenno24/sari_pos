@@ -321,24 +321,9 @@ class _EditProductPageState extends State<EditProductPage> {
           children: [
             Expanded(
               child: ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 children: [
-                  if (_error != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: c.dangerSoft,
-                        borderRadius: corners,
-                      ),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(
-                          color: c.danger,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    gap,
-                  ],
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -610,6 +595,23 @@ class _EditProductPageState extends State<EditProductPage> {
                 ],
               ),
             ),
+            if (_error != null) ...[
+              gap,
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: c.dangerSoft,
+                  borderRadius: controlCorners,
+                ),
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    color: c.danger,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
             gap,
             SafeArea(
               top: false,

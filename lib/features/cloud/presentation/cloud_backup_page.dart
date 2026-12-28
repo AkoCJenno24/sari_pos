@@ -309,6 +309,7 @@ class _CloudBackupPageState extends State<CloudBackupPage> {
           ),
           FilledButton(
             key: const ValueKey('confirm-cloud-restore'),
+            style: dialogDangerButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(t('Restore Now', 'I-restore')),
           ),

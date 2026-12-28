@@ -32,10 +32,17 @@ class InventoryPage extends StatefulWidget {
 
 class _InventoryPageState extends State<InventoryPage> {
   late InventoryFilter _filter = widget.initialFilter;
+  final TextEditingController _search = TextEditingController();
   late Future<
     ({List<StoreProduct> products, Map<String, String> categoryColors})
   >
   _dataFuture = _loadData();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<({List<StoreProduct> products, Map<String, String> categoryColors})>
   _loadData() async {
@@ -89,7 +96,7 @@ class _InventoryPageState extends State<InventoryPage> {
             );
           }
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const SariLoadingView();
           }
           final data = snapshot.data;
           final all = data?.products ?? const [];
@@ -109,13 +116,25 @@ class _InventoryPageState extends State<InventoryPage> {
             (sum, p) => sum + (p.inventoryValue ?? 0),
           );
 
-          final visible = switch (_filter) {
+          final baseVisible = switch (_filter) {
             InventoryFilter.all => tracked,
             InventoryFilter.attention => attentionList,
             InventoryFilter.lowOnly => lowOnlyList,
             InventoryFilter.outOfStock => outOfStockList,
             InventoryFilter.missingCost => missingCostList,
           };
+          final query = _search.text.trim().toLowerCase();
+          final visible = query.isEmpty
+              ? baseVisible
+              : baseVisible
+                    .where(
+                      (p) =>
+                          p.name.toLowerCase().contains(query) ||
+                          (p.category?.toLowerCase().contains(query) ??
+                              false) ||
+                          (p.barcode?.toLowerCase().contains(query) ?? false),
+                    )
+                    .toList();
 
           final showSubFilters =
               lowOnlyList.isNotEmpty ||
@@ -224,6 +243,32 @@ class _InventoryPageState extends State<InventoryPage> {
                 ),
               ],
               const SizedBox(height: 8),
+              if (tracked.length > 3 || _search.text.isNotEmpty) ...[
+                TextField(
+                  key: const ValueKey('inventory-search'),
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search),
+                    hintText: t(
+                      'Search inventory...',
+                      'Maghanap sa imbentaryo...',
+                    ),
+                    suffixIcon: _search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: t('Clear search', 'Burahin'),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() {});
+                            },
+                            icon: const Icon(Icons.close),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               Row(
                 children: [
                   Expanded(
@@ -428,33 +473,38 @@ class _InventoryStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: c.textSecondary,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 2),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            value,
-            style: TextStyle(
-              color: valueColor ?? c.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                color: c.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-        ),
-      ],
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: TextStyle(
+                color: valueColor ?? c.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -480,14 +530,12 @@ class _InventoryToolbarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
     final bg = selected
         ? (dangerAccent ? c.danger : c.primary)
         : (accent ? c.primarySoft : c.surface);
     final fg = selected
-        ? (dangerAccent
-              ? (isDark ? const Color(0xFF450A0A) : Colors.white)
-              : c.onPrimary)
+        ? (dangerAccent ? scheme.onError : c.onPrimary)
         : (accent
               ? c.primaryStrong
               : (dangerAccent ? c.danger : c.textPrimary));
@@ -504,7 +552,7 @@ class _InventoryToolbarButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),

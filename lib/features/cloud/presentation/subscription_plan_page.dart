@@ -666,13 +666,15 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: isHighlighted ? c.badgeBg : c.primarySoft,
+              color: isHighlighted
+                  ? c.onPrimary.withValues(alpha: 0.18)
+                  : c.primarySoft,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
               _tierBadge(ent, t),
               style: TextStyle(
-                color: isHighlighted ? c.badgeFg : c.primary,
+                color: isHighlighted ? c.onPrimary : c.primaryStrong,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,

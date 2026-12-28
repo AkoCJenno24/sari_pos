@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/design.dart';
 import '../../../core/money.dart';
@@ -288,6 +289,7 @@ Future<void> _handleCreditLimit(
         ),
         FilledButton(
           key: const ValueKey('checkout-limit-override'),
+          style: dialogConfirmButtonStyle(dialog),
           onPressed: () => Navigator.pop(dialog, true),
           child: Text(t('Override & Confirm', 'Ituloy pa rin')),
         ),
@@ -307,62 +309,124 @@ Future<CustomerAccount?> _pickCustomer(
   final t = Language.of(context);
   final customers = await workspace.listCustomers();
   if (!context.mounted) return null;
+  var query = '';
   final chosen = await showModalBottomSheet<CustomerAccount>(
     context: context,
-    builder: (sheet) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(t('Select customer', 'Pumili ng suki'), style: strong),
-            gap,
-            if (customers.isEmpty)
-              Text(
-                t(
-                  'No customers yet. Add one below.',
-                  'Wala pang suki. Magdagdag sa ibaba.',
-                ),
-              )
-            else
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheet) => StatefulBuilder(
+      builder: (sheet, setSheetState) {
+        final q = query.trim().toLowerCase();
+        final filtered = q.isEmpty
+            ? customers
+            : customers
+                  .where(
+                    (c) =>
+                        c.nickname.toLowerCase().contains(q) ||
+                        (c.mobile?.toLowerCase().contains(q) ?? false),
+                  )
+                  .toList();
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheet).bottom,
+          ),
+          child: SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheet).height * 0.78,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final c in customers)
-                      ListTile(
-                        key: ValueKey('pick-customer-${c.nickname}'),
-                        title: Text(c.nickname, style: strong),
-                        subtitle: Text(
-                          '${t("Balance", "Utang")}: ${pesos(c.balance)}'
-                          '${c.creditLimit != null ? ' · ${t("Limit", "Limit")}: ${pesos(c.creditLimit!)}' : ''}',
+                    Text(
+                      t('Select customer', 'Pumili ng suki'),
+                      style: sheet.strongStyle,
+                    ),
+                    gap,
+                    if (customers.length > 3) ...[
+                      TextField(
+                        key: const ValueKey('pick-customer-search'),
+                        onChanged: (v) => setSheetState(() => query = v),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.search),
+                          hintText: t('Search suki...', 'Maghanap ng suki...'),
                         ),
-                        onTap: () => Navigator.pop(sheet, c),
                       ),
+                      gap,
+                    ],
+                    if (customers.isEmpty)
+                      Text(
+                        t(
+                          'No customers yet. Add one below.',
+                          'Wala pang suki. Magdagdag sa ibaba.',
+                        ),
+                      )
+                    else if (filtered.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          t('No matching customer.', 'Walang nahanap na suki.'),
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView(
+                          shrinkWrap: true,
+                          children: [
+                            for (final c in filtered)
+                              ListTile(
+                                key: ValueKey('pick-customer-${c.nickname}'),
+                                title: Text(
+                                  c.nickname,
+                                  style: sheet.strongStyle,
+                                ),
+                                subtitle: Text(
+                                  '${t("Balance", "Utang")}: ${pesos(c.balance)}'
+                                  '${c.creditLimit != null ? ' · ${t("Limit", "Limit")}: ${pesos(c.creditLimit!)}' : ''}',
+                                ),
+                                onTap: () => Navigator.pop(sheet, c),
+                              ),
+                          ],
+                        ),
+                      ),
+                    gap,
+                    OutlinedButton.icon(
+                      key: const ValueKey('checkout-add-customer'),
+                      onPressed: () async {
+                        final beforeIds = customers.map((c) => c.id).toSet();
+                        final added = await Navigator.push<bool>(
+                          sheet,
+                          MaterialPageRoute<bool>(
+                            builder: (_) => AddCustomerPage(workspace),
+                          ),
+                        );
+                        if (added == true && sheet.mounted) {
+                          final updated = await workspace.listCustomers();
+                          CustomerAccount? created;
+                          for (final c in updated) {
+                            if (!beforeIds.contains(c.id)) {
+                              created = c;
+                              break;
+                            }
+                          }
+                          if (sheet.mounted) Navigator.pop(sheet, created);
+                        }
+                      },
+                      icon: const Icon(Icons.person_add_outlined),
+                      label: Text(t('Add Customer', 'Magdagdag ng suki')),
+                    ),
                   ],
                 ),
               ),
-            gap,
-            OutlinedButton.icon(
-              key: const ValueKey('checkout-add-customer'),
-              onPressed: () async {
-                final added = await Navigator.push<bool>(
-                  sheet,
-                  MaterialPageRoute<bool>(
-                    builder: (_) => AddCustomerPage(workspace),
-                  ),
-                );
-                if (added == true && sheet.mounted) {
-                  Navigator.pop(sheet);
-                }
-              },
-              icon: const Icon(Icons.person_add_outlined),
-              label: Text(t('Add Customer', 'Magdagdag ng suki')),
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     ),
   );
   return chosen;
@@ -844,7 +908,7 @@ class _PaymentState extends State<Payment> {
             return LayoutBuilder(
               builder: (context, box) {
                 final compact = box.maxHeight < 600;
-                final keyHeight = compact ? 46.0 : 52.0;
+                final keyHeight = compact ? 48.0 : 52.0;
                 final partialCash =
                     (sale.received ?? 0) > 0 &&
                     (sale.received ?? 0) < sale.total;
@@ -860,14 +924,17 @@ class _PaymentState extends State<Payment> {
                               Text(t.cash),
                               MoneyText(
                                 sale.cash.isEmpty ? '—' : '₱${sale.cash}',
-                                style: strong,
+                                style: context.strongStyle,
                               ),
                             ],
                           ),
                         ),
                         Flexible(
                           child: TextButton(
-                            onPressed: checkout.exact,
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              checkout.exact();
+                            },
                             child: Text(
                               t('Exact Amount', 'Eksaktong halaga'),
                               style: const TextStyle(
@@ -911,9 +978,14 @@ class _PaymentState extends State<Payment> {
                                   child: InkWell(
                                     key: ValueKey('cash-$key'),
                                     borderRadius: corners,
-                                    onTap: key == '<'
-                                        ? checkout.delete
-                                        : () => checkout.key(key),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      if (key == '<') {
+                                        checkout.delete();
+                                      } else {
+                                        checkout.key(key);
+                                      }
+                                    },
                                     child: ConstrainedBox(
                                       constraints: BoxConstraints(
                                         minHeight: keyHeight,

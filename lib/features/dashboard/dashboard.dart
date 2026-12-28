@@ -382,9 +382,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           );
         }
         if (snapshot.connectionState != ConnectionState.done) {
-          return const DemoPage(
-            child: Center(child: CircularProgressIndicator()),
-          );
+          return const DemoPage(child: SariLoadingView());
         }
         final data = snapshot.data ?? const DailySummary(businessDate: '');
         return ValueListenableBuilder(
@@ -821,6 +819,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     final c = context.colors;
     final workspace = _workspace;
     final compact = MediaQuery.sizeOf(context).height < 700;
+    final narrow = MediaQuery.sizeOf(context).width < 360;
     Future<void> open(Widget page) async {
       await Navigator.push(
         context,
@@ -852,407 +851,416 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         ],
       ),
       activeTab: AppTab.dashboard,
-      drawer: Drawer(child: SafeArea(child: _storeMenu(context, workspace))),
       trailing: IconButton(
         key: const ValueKey('connectivity-indicator'),
         onPressed: _checkConnectivity,
         tooltip: _isOnline ? t('Online', 'Online') : t('Offline', 'Offline'),
         icon: Icon(
-          Icons.offline_bolt_outlined,
+          _isOnline ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
           color: _isOnline ? c.primary : c.textMuted,
-          size: 26,
+          size: 24,
         ),
       ),
-      child: ListView(
-        padding: const EdgeInsets.only(top: 4, bottom: 56),
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: corners,
-              boxShadow: context.cardShadow,
-            ),
-            child: Material(
-              key: const ValueKey('dashboard-sales-hero'),
-              color: c.heroBg,
-              borderRadius: corners,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: workspace == null
-                    ? null
-                    : () => open(AnalyticsPage(workspace, gateway: _gateway)),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      flex: compact ? 65 : 60,
-                      child: Padding(
-                        padding: compact
-                            ? const EdgeInsets.fromLTRB(12, 8, 0, 8)
-                            : const EdgeInsets.fromLTRB(16, 14, 0, 14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              t("Today's sales", 'Benta ngayong araw'),
-                              style: TextStyle(
-                                color: c.onHero,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            MoneyText(
-                              pesos(summary.salesTotal),
-                              style: context.displayStyle.copyWith(
-                                color: c.onHero,
-                                fontSize: compact ? 27 : 32,
-                              ),
-                            ),
-                            SizedBox(height: compact ? 3 : 8),
-                            Wrap(
-                              spacing: compact ? 4 : 8,
-                              runSpacing: 5,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  t(
-                                    '${summary.saleCount} ${summary.saleCount == 1 ? 'sale' : 'sales'}',
-                                    '${summary.saleCount} benta',
-                                  ),
-                                  style: TextStyle(
-                                    color: c.onHero,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+      child: RefreshIndicator(
+        onRefresh: () async {
+          _refresh();
+          await _summaryFuture;
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(top: 4, bottom: 56),
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: corners,
+                boxShadow: context.cardShadow,
+              ),
+              child: Material(
+                key: const ValueKey('dashboard-sales-hero'),
+                color: c.heroBg,
+                borderRadius: corners,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: workspace == null
+                      ? null
+                      : () => open(AnalyticsPage(workspace, gateway: _gateway)),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        flex: (compact || narrow) ? 70 : 62,
+                        child: Padding(
+                          padding: compact
+                              ? const EdgeInsets.fromLTRB(12, 8, 0, 8)
+                              : const EdgeInsets.fromLTRB(16, 14, 0, 14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                t("Today's sales", 'Benta ngayong araw'),
+                                style: TextStyle(
+                                  color: c.onHero,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                if (workspace != null)
-                                  Container(
-                                    key: const ValueKey(
-                                      'dashboard-analytics-cue',
+                              ),
+                              MoneyText(
+                                pesos(summary.salesTotal),
+                                style: context.displayStyle.copyWith(
+                                  color: c.onHero,
+                                  fontSize: compact ? 27 : 32,
+                                ),
+                              ),
+                              SizedBox(height: compact ? 3 : 8),
+                              Wrap(
+                                spacing: compact ? 4 : 8,
+                                runSpacing: 5,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    t(
+                                      '${summary.saleCount} ${summary.saleCount == 1 ? 'sale' : 'sales'}',
+                                      '${summary.saleCount} benta',
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: c.onHero.withValues(alpha: .16),
-                                      borderRadius: controlCorners,
+                                    style: TextStyle(
+                                      color: c.onHero,
+                                      fontWeight: FontWeight.w600,
                                     ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            'Analytics',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: c.onHero,
-                                              fontWeight: FontWeight.w600,
+                                  ),
+                                  if (workspace != null)
+                                    Container(
+                                      key: const ValueKey(
+                                        'dashboard-analytics-cue',
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.onHero.withValues(alpha: .16),
+                                        borderRadius: controlCorners,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              'Analytics',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: c.onHero,
+                                                fontWeight: FontWeight.w600,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        Icon(
-                                          Icons.chevron_right,
-                                          size: 15,
-                                          color: c.onHero,
-                                        ),
-                                      ],
+                                          Icon(
+                                            Icons.chevron_right,
+                                            size: 15,
+                                            color: c.onHero,
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      flex: compact ? 35 : 40,
-                      child: const AspectRatio(
-                        aspectRatio: 1.35,
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          alignment: Alignment.topCenter,
-                          clipBehavior: Clip.hardEdge,
-                          child: SizedBox(
-                            width: 320,
-                            height: 170,
-                            child: SariStorefrontArtwork(),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                      Expanded(
+                        flex: (compact || narrow) ? 30 : 38,
+                        child: const AspectRatio(
+                          aspectRatio: 1.35,
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            alignment: Alignment.topCenter,
+                            clipBehavior: Clip.hardEdge,
+                            child: SizedBox(
+                              width: 320,
+                              height: 170,
+                              child: SariStorefrontArtwork(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _MetricCard(
-                    label: t('Known profit', 'Tubo'),
-                    value: pesos(summary.operatingProfit),
-                    icon: Icons.trending_up_rounded,
-                    iconColor: c.primary,
-                    iconBg: c.primarySoft,
-                    subtitle: summary.hasMissingCosts
-                        ? t(
-                            '${pesos(summary.unknownCostSales)} missing cost',
-                            '${pesos(summary.unknownCostSales)} walang puhunan',
-                          )
-                        : summary.inventoryLosses > 0
-                        ? t(
-                            'Includes ${pesos(summary.inventoryLosses)} stock loss',
-                            'May ${pesos(summary.inventoryLosses)} lugi sa stock',
-                          )
-                        : null,
-                    onTap: workspace == null
-                        ? null
-                        : () => open(ReportsPage(workspace)),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _MetricCard(
-                    label: t('Expenses', 'Gastos'),
-                    value: pesos(summary.expensesTotal),
-                    icon: Icons.receipt_long_outlined,
-                    iconColor: c.info,
-                    iconBg: c.infoSoft,
-                    onTap: workspace == null
-                        ? null
-                        : () => open(ExpensesPage(workspace)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _MetricCard(
-                    label: summary.hasOpeningCash
-                        ? t('Expected cash', 'Inaasahang cash')
-                        : t('Cash movement', 'Galaw ng cash'),
-                    value: summary.hasOpeningCash
-                        ? pesos(summary.expectedCash!)
-                        : signedPesos(summary.cashMovement),
-                    icon: Icons.account_balance_wallet_outlined,
-                    iconColor: c.primary,
-                    iconBg: c.primarySoft,
-                    subtitle: summary.hasOpeningCash
-                        ? null
-                        : t('No opening cash', 'Walang panukli'),
-                    onTap: workspace == null
-                        ? null
-                        : () => open(CashDrawerPage(workspace)),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _MetricCard(
-                    label: t('Utang', 'Utang'),
-                    value: pesos(summary.outstandingUtang),
-                    icon: Icons.assignment_outlined,
-                    iconColor: c.warning,
-                    iconBg: c.warningSoft,
-                    onTap: workspace == null
-                        ? null
-                        : () => open(
-                            CustomersPage(
-                              workspace,
-                              checkout: checkout,
-                              scanner: widget.scanner,
-                            ),
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          if (workspace != null) ...[
-            SizedBox(height: compact ? 8 : 14),
-            Text(
-              t('Quick actions', 'Mga mabilisang gawain'),
-              style: context.strongStyle,
-            ),
-            gap,
+            const SizedBox(height: 12),
             IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                    child: SariActionTile(
-                      key: const ValueKey('quick-collect'),
-                      label: t('Collect utang', 'Maningil'),
-                      icon: Icons.payments_outlined,
-                      onTap: () => open(
-                        CustomersPage(
-                          workspace,
-                          checkout: checkout,
-                          scanner: widget.scanner,
-                        ),
-                      ),
+                    child: _MetricCard(
+                      label: t('Known profit', 'Tubo'),
+                      value: pesos(summary.operatingProfit),
+                      icon: Icons.trending_up_rounded,
+                      iconColor: c.primary,
+                      iconBg: c.primarySoft,
+                      subtitle: summary.hasMissingCosts
+                          ? t(
+                              '${pesos(summary.unknownCostSales)} missing cost',
+                              '${pesos(summary.unknownCostSales)} walang puhunan',
+                            )
+                          : summary.inventoryLosses > 0
+                          ? t(
+                              'Includes ${pesos(summary.inventoryLosses)} stock loss',
+                              'May ${pesos(summary.inventoryLosses)} lugi sa stock',
+                            )
+                          : null,
+                      onTap: workspace == null
+                          ? null
+                          : () => open(ReportsPage(workspace)),
                     ),
                   ),
-                  gap,
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: SariActionTile(
-                      key: const ValueKey('quick-expense'),
-                      label: t('Add expense', 'Magdagdag ng gastos'),
+                    child: _MetricCard(
+                      label: t('Expenses', 'Gastos'),
+                      value: pesos(summary.expensesTotal),
                       icon: Icons.receipt_long_outlined,
-                      onTap: () => open(ExpensesPage(workspace)),
-                    ),
-                  ),
-                  gap,
-                  Expanded(
-                    child: SariActionTile(
-                      key: const ValueKey('quick-receive'),
-                      label: t('Receive stock', 'Tumanggap ng stock'),
-                      icon: Icons.inventory_2_outlined,
-                      onTap: () => open(ReceiveStockPage(workspace)),
+                      iconColor: c.info,
+                      iconBg: c.infoSoft,
+                      onTap: workspace == null
+                          ? null
+                          : () => open(ExpensesPage(workspace)),
                     ),
                   ),
                 ],
               ),
             ),
-          ],
-          if (summary.lowStockCount > 0 && workspace != null) ...[
-            const SizedBox(height: 12),
-            Material(
-              color: c.warningSoft,
-              borderRadius: corners,
-              child: InkWell(
-                key: const ValueKey('low-stock-alert'),
-                borderRadius: corners,
-                onTap: () async {
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => InventoryPage(
-                        workspace,
-                        initialFilter: InventoryFilter.attention,
-                      ),
+            const SizedBox(height: 10),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _MetricCard(
+                      label: summary.hasOpeningCash
+                          ? t('Expected cash', 'Inaasahang cash')
+                          : t('Cash movement', 'Galaw ng cash'),
+                      value: summary.hasOpeningCash
+                          ? pesos(summary.expectedCash!)
+                          : signedPesos(summary.cashMovement),
+                      icon: Icons.account_balance_wallet_outlined,
+                      iconColor: c.primary,
+                      iconBg: c.primarySoft,
+                      subtitle: summary.hasOpeningCash
+                          ? null
+                          : t('No opening cash', 'Walang panukli'),
+                      onTap: workspace == null
+                          ? null
+                          : () => open(CashDrawerPage(workspace)),
                     ),
-                  );
-                  if (mounted) _refresh();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Icon(Icons.warning_amber_rounded, color: c.warning),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          t(
-                            '${summary.lowStockCount} low-stock ${summary.lowStockCount == 1 ? 'item' : 'items'}',
-                            '${summary.lowStockCount} panindang mababa ang stock',
-                          ),
-                          style: TextStyle(
-                            color: c.warning,
-                            fontWeight: FontWeight.bold,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _MetricCard(
+                      label: t('Utang', 'Utang'),
+                      value: pesos(summary.outstandingUtang),
+                      icon: Icons.assignment_outlined,
+                      iconColor: c.warning,
+                      iconBg: c.warningSoft,
+                      onTap: workspace == null
+                          ? null
+                          : () => open(
+                              CustomersPage(
+                                workspace,
+                                checkout: checkout,
+                                scanner: widget.scanner,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            if (workspace != null) ...[
+              SizedBox(height: compact ? 8 : 14),
+              Text(
+                t('Quick actions', 'Mga mabilisang gawain'),
+                style: context.strongStyle,
+              ),
+              gap,
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: SariActionTile(
+                        key: const ValueKey('quick-collect'),
+                        label: t('Collect utang', 'Maningil'),
+                        icon: Icons.payments_outlined,
+                        onTap: () => open(
+                          CustomersPage(
+                            workspace,
+                            checkout: checkout,
+                            scanner: widget.scanner,
                           ),
                         ),
                       ),
-                      Icon(Icons.chevron_right, color: c.warning),
-                    ],
+                    ),
+                    gap,
+                    Expanded(
+                      child: SariActionTile(
+                        key: const ValueKey('quick-expense'),
+                        label: t('Add expense', 'Mag-gastos'),
+                        icon: Icons.receipt_long_outlined,
+                        onTap: () => open(ExpensesPage(workspace)),
+                      ),
+                    ),
+                    gap,
+                    Expanded(
+                      child: SariActionTile(
+                        key: const ValueKey('quick-receive'),
+                        label: t('Receive stock', 'Tanggap stock'),
+                        icon: Icons.inventory_2_outlined,
+                        onTap: () => open(ReceiveStockPage(workspace)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (summary.lowStockCount > 0 && workspace != null) ...[
+              const SizedBox(height: 12),
+              Material(
+                color: c.warningSoft,
+                borderRadius: corners,
+                child: InkWell(
+                  key: const ValueKey('low-stock-alert'),
+                  borderRadius: corners,
+                  onTap: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => InventoryPage(
+                          workspace,
+                          initialFilter: InventoryFilter.attention,
+                        ),
+                      ),
+                    );
+                    if (mounted) _refresh();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Icon(Icons.warning_amber_rounded, color: c.warning),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            t(
+                              '${summary.lowStockCount} low-stock ${summary.lowStockCount == 1 ? 'item' : 'items'}',
+                              '${summary.lowStockCount} panindang mababa ang stock',
+                            ),
+                            style: TextStyle(
+                              color: c.warning,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        Icon(Icons.chevron_right, color: c.warning),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
-          if (summary.hasDigitalReceipts) ...[
-            const SizedBox(height: 12),
-            Container(
-              key: const ValueKey('digital-receipts-card'),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: corners,
-                border: Border.all(color: c.border),
+            ],
+            if (summary.hasDigitalReceipts) ...[
+              const SizedBox(height: 12),
+              Container(
+                key: const ValueKey('digital-receipts-card'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: c.surface,
+                  borderRadius: corners,
+                  border: Border.all(color: c.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t('Digital receipts', 'Bayad sa e-wallet'),
+                      style: context.strongStyle,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'GCash ${pesos(summary.gcashTotal)}',
+                            style: TextStyle(
+                              color: c.info,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            'Maya ${pesos(summary.mayaTotal)}',
+                            style: TextStyle(
+                              color: c.info,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      t(
+                        'Totals only · no wallet balance',
+                        'Kabuuan lang · walang wallet balance',
+                      ),
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
+                    ),
+                  ],
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    t('Digital receipts', 'Bayad sa e-wallet'),
+            ],
+
+            if (summary.lastReceipt case final receipt?) ...[
+              const SizedBox(height: 14),
+              Text(
+                t('Latest sale', 'Huling benta'),
+                style: context.strongStyle,
+              ),
+              gap,
+              Material(
+                color: c.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: corners,
+                  side: BorderSide(color: c.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const ValueKey('latest-sale'),
+                  title: Text(
+                    t(
+                      'Sale #${receipt.sequence}',
+                      'Benta #${receipt.sequence}',
+                    ),
+                  ),
+                  subtitle: workspace == null
+                      ? null
+                      : Text(t('View history', 'Kasaysayan')),
+                  trailing: MoneyText(
+                    pesos(receipt.total),
                     style: context.strongStyle,
                   ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'GCash ${pesos(summary.gcashTotal)}',
-                          style: TextStyle(
-                            color: c.info,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Maya ${pesos(summary.mayaTotal)}',
-                          style: TextStyle(
-                            color: c.info,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    t(
-                      'Totals only · no wallet balance',
-                      'Kabuuan lang · walang wallet balance',
-                    ),
-                    style: TextStyle(color: c.textSecondary, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          if (summary.lastReceipt case final receipt?) ...[
-            const SizedBox(height: 14),
-            Text(
-              t('Recent sales', 'Mga huling benta'),
-              style: context.strongStyle,
-            ),
-            gap,
-            Material(
-              color: c.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: corners,
-                side: BorderSide(color: c.border),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                key: const ValueKey('latest-sale'),
-                title: Text(
-                  t('Sale #${receipt.sequence}', 'Benta #${receipt.sequence}'),
+                  onTap: workspace == null
+                      ? null
+                      : () => open(HistoryPage(workspace)),
                 ),
-                subtitle: workspace == null
-                    ? null
-                    : Text(t('View history', 'Kasaysayan')),
-                trailing: MoneyText(
-                  pesos(receipt.total),
-                  style: context.strongStyle,
-                ),
-                onTap: workspace == null
-                    ? null
-                    : () => open(HistoryPage(workspace)),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

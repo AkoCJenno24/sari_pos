@@ -242,12 +242,9 @@ class _CustomersPageState extends State<CustomersPage> {
                           TextButton.icon(
                             key: const ValueKey('show-archived-customers'),
                             style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
+                                horizontal: 8,
                               ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
                             onPressed: () => _showArchivedSheet(archived),
                             icon: const Icon(Icons.archive_outlined, size: 15),
@@ -536,7 +533,7 @@ class _CustomerFilterButton extends StatelessWidget {
         borderRadius: controlCorners,
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 38),
+          constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           decoration: BoxDecoration(
             borderRadius: controlCorners,
@@ -868,7 +865,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           ),
           FilledButton(
             key: const ValueKey('confirm-delete-or-archive-customer'),
-            style: dialogConfirmButtonStyle(dialog),
+            style: dialogDangerButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(t('Continue', 'Ituloy')),
           ),
@@ -1315,30 +1312,38 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
+              onPressed: _saving ? null : () => Navigator.pop(dialog, false),
               child: Text(t('Cancel', 'Kanselahin')),
             ),
             FilledButton(
               key: const ValueKey('confirm-reversal'),
-              onPressed: () async {
-                if (selectedReason == null) {
-                  setDialogState(() {
-                    dialogError = t(
-                      'Select a reason first.',
-                      'Pumili muna ng dahilan.',
-                    );
-                  });
-                  return;
-                }
-                await widget.workspace.reverseRepayment(
-                  RepaymentReversalInput(
-                    repaymentOperationId: record.operationId,
-                    reason: selectedReason!,
-                    notes: notesText,
-                  ),
-                );
-                if (dialog.mounted) Navigator.pop(dialog, true);
-              },
+              style: dialogDangerButtonStyle(dialog),
+              onPressed: _saving
+                  ? null
+                  : () async {
+                      if (selectedReason == null) {
+                        setDialogState(() {
+                          dialogError = t(
+                            'Select a reason first.',
+                            'Pumili muna ng dahilan.',
+                          );
+                        });
+                        return;
+                      }
+                      setDialogState(() => _saving = true);
+                      try {
+                        await widget.workspace.reverseRepayment(
+                          RepaymentReversalInput(
+                            repaymentOperationId: record.operationId,
+                            reason: selectedReason!,
+                            notes: notesText,
+                          ),
+                        );
+                        if (dialog.mounted) Navigator.pop(dialog, true);
+                      } finally {
+                        if (mounted) setState(() => _saving = false);
+                      }
+                    },
               child: Text(t('Reverse', 'I-reverse')),
             ),
           ],
@@ -1370,6 +1375,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           ),
           FilledButton(
             key: const ValueKey('limit-override-confirm'),
+            style: dialogConfirmButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(t('Override & Confirm', 'Ituloy pa rin')),
           ),
@@ -1379,23 +1385,30 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
     return ok == true;
   }
 
-  Future<void> _submitEntry() async {
-    if (_saving) return;
+  Future<bool> _submitEntry({
+    void Function(VoidCallback)? setSheetState,
+  }) async {
+    if (_saving) return false;
     final t = Language.of(context);
+    void update(VoidCallback fn) {
+      setState(fn);
+      setSheetState?.call(() {});
+    }
+
     final type = _entryType;
     if (type == null) {
-      setState(() {
+      update(() {
         _error = t(
           'Choose an entry type first.',
           'Pumili muna ng uri ng entry.',
         );
       });
-      return;
+      return false;
     }
 
     if (type == ManualDebtEntryType.merchandise) {
       final checkout = widget.checkout;
-      if (checkout == null) return;
+      if (checkout == null) return false;
       checkout.reset();
       checkout.selectMethod(PaymentMethod.utang);
       checkout.selectCustomer(id: _customer.id, nickname: _customer.nickname);
@@ -1406,7 +1419,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
         ),
       );
       if (mounted) await _reload();
-      return;
+      return true;
     }
 
     if (type == ManualDebtEntryType.openingBalance) {
@@ -1416,13 +1429,13 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
         notes: _notes.text,
       );
       if (res.error != null) {
-        setState(() {
+        update(() {
           _error = t(
             'Enter a valid amount above ₱0.00.',
             'Maglagay ng tamang halaga na mas mataas sa ₱0.00.',
           );
         });
-        return;
+        return false;
       }
       var input = res.value!;
       final limitCheck = evaluateCreditLimit(
@@ -1432,7 +1445,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       );
       if (limitCheck.exceedsLimit) {
         final override = await _confirmLimitOverride(limitCheck);
-        if (!override || !mounted) return;
+        if (!override || !mounted) return false;
         input = OpeningBalanceInput(
           customerId: input.customerId,
           amount: input.amount,
@@ -1440,7 +1453,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           limitOverride: true,
         );
       }
-      setState(() {
+      update(() {
         _saving = true;
         _error = null;
       });
@@ -1449,10 +1462,10 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
         _amount.clear();
         _notes.clear();
         await _reload();
+        return true;
       } finally {
-        if (mounted) setState(() => _saving = false);
+        if (mounted) update(() => _saving = false);
       }
-      return;
     }
 
     // Balance correction
@@ -1465,7 +1478,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       notes: _notes.text,
     );
     if (res.error != null) {
-      setState(() {
+      update(() {
         _error = switch (res.error!) {
           DebtEntryValidationError.missingReason => t(
             'Select a reason for this balance correction.',
@@ -1481,7 +1494,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
           ),
         };
       });
-      return;
+      return false;
     }
     var input = res.value!;
     if (input.amountDelta > 0) {
@@ -1492,7 +1505,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       );
       if (limitCheck.exceedsLimit) {
         final override = await _confirmLimitOverride(limitCheck);
-        if (!override || !mounted) return;
+        if (!override || !mounted) return false;
         input = DebtCorrectionInput(
           customerId: input.customerId,
           amountDelta: input.amountDelta,
@@ -1502,7 +1515,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
         );
       }
     }
-    setState(() {
+    update(() {
       _saving = true;
       _error = null;
     });
@@ -1511,9 +1524,163 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
       _amount.clear();
       _notes.clear();
       await _reload();
+      return true;
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) update(() => _saving = false);
     }
+  }
+
+  Future<void> _showUtangEntrySheet() async {
+    final t = Language.of(context);
+    setState(() => _error = null);
+    await showEntrySheet<void>(
+      context,
+      child: StatefulBuilder(
+        builder: (sheet, setSheetState) {
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  t('Record utang entry', 'Magdagdag ng utang'),
+                  style: sheet.strongStyle,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('entry-type-opening'),
+                      label: Text(t('Opening balance', 'Panimulang utang')),
+                      selected:
+                          _entryType == ManualDebtEntryType.openingBalance,
+                      onSelected: (_) => setSheetState(() {
+                        _entryType = ManualDebtEntryType.openingBalance;
+                        _error = null;
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('entry-type-merchandise'),
+                      label: Text(t('Merchandise', 'Paninda')),
+                      selected: _entryType == ManualDebtEntryType.merchandise,
+                      onSelected: (_) => setSheetState(() {
+                        _entryType = ManualDebtEntryType.merchandise;
+                        _error = null;
+                      }),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('entry-type-correction'),
+                      label: Text(t('Adjustment', 'Pagtatama')),
+                      selected:
+                          _entryType == ManualDebtEntryType.balanceCorrection,
+                      onSelected: (_) => setSheetState(() {
+                        _entryType = ManualDebtEntryType.balanceCorrection;
+                        _error = null;
+                      }),
+                    ),
+                  ],
+                ),
+                if (_entryType == ManualDebtEntryType.balanceCorrection) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      ChoiceChip(
+                        key: const ValueKey('corr-reduce'),
+                        label: Text(t('Reduce balance', 'Bawasan')),
+                        selected: _reduceDebt,
+                        onSelected: (_) =>
+                            setSheetState(() => _reduceDebt = true),
+                      ),
+                      ChoiceChip(
+                        key: const ValueKey('corr-increase'),
+                        label: Text(t('Increase balance', 'Dagdagan')),
+                        selected: !_reduceDebt,
+                        onSelected: (_) =>
+                            setSheetState(() => _reduceDebt = false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final r in DebtCorrectionReason.values)
+                        ChoiceChip(
+                          key: ValueKey('debt-reason-${r.code}'),
+                          label: Text(_reasonLabel(t, r)),
+                          selected: _correctionReason == r,
+                          onSelected: (_) =>
+                              setSheetState(() => _correctionReason = r),
+                        ),
+                    ],
+                  ),
+                ],
+                if (_entryType == ManualDebtEntryType.openingBalance ||
+                    _entryType == ManualDebtEntryType.balanceCorrection) ...[
+                  gap,
+                  TextField(
+                    key: const ValueKey('debt-entry-amount'),
+                    controller: _amount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: t('Amount (₱)', 'Halaga (₱)'),
+                    ),
+                  ),
+                  gap,
+                  TextField(
+                    key: const ValueKey('debt-entry-notes'),
+                    controller: _notes,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: t('Notes (optional)', 'Tala (opsyonal)'),
+                    ),
+                  ),
+                ],
+                if (_error != null) ...[
+                  gap,
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: sheet.colors.danger,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                FilledButton(
+                  key: const ValueKey('submit-debt-entry'),
+                  onPressed: _saving
+                      ? null
+                      : () async {
+                          final ok = await _submitEntry(
+                            setSheetState: setSheetState,
+                          );
+                          if (ok && sheet.mounted) {
+                            Navigator.pop(sheet);
+                          }
+                        },
+                  child: Text(
+                    _entryType == ManualDebtEntryType.merchandise
+                        ? t(
+                            'Open Checkout on Utang',
+                            'Buksan ang Benta (Utang)',
+                          )
+                        : t('Save Entry', 'I-save'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -1531,6 +1698,7 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
         icon: Icon(Icons.delete_outline, color: context.colors.danger),
       ),
       child: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
           Container(
             padding: const EdgeInsets.all(12),
@@ -1586,15 +1754,22 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                 if (_customer.mobile != null) Text(_customer.mobile!),
                 if (_customer.address != null) Text(_customer.address!),
                 if (_customer.notes != null) Text(_customer.notes!),
+                const SizedBox(height: 8),
                 if (_customer.balance > 0) ...[
-                  const SizedBox(height: 6),
                   FilledButton.icon(
                     key: const ValueKey('record-repayment-button'),
                     onPressed: _showRepaymentDialog,
                     icon: const Icon(Icons.payments_outlined),
                     label: Text(t('Record Payment', 'Tanggapin ang bayad')),
                   ),
+                  const SizedBox(height: 8),
                 ],
+                OutlinedButton.icon(
+                  key: const ValueKey('open-utang-entry-sheet'),
+                  onPressed: _saving ? null : _showUtangEntrySheet,
+                  icon: const Icon(Icons.add_circle_outline),
+                  label: Text(t('Record utang entry', 'Magdagdag ng utang')),
+                ),
               ],
             ),
           ),
@@ -1656,13 +1831,22 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
               );
             },
           ),
-          Text(t('Activity', 'Mga transaksyon'), style: strong),
+          Text(t('Activity', 'Mga transaksyon'), style: context.strongStyle),
           const SizedBox(height: 6),
           FutureBuilder<List<DebtActivityRecord>>(
             future: _activityFuture,
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Text(
+                  t(
+                    'Could not load utang activity. Please retry.',
+                    'Hindi mabuksan ang mga transaksyon. Subukang muli.',
+                  ),
+                  style: TextStyle(color: context.colors.danger),
+                );
+              }
               if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
+                return const SariLoadingView();
               }
               final items = snapshot.data ?? const [];
               if (items.isEmpty) {
@@ -1751,148 +1935,6 @@ class _CustomerDetailPageState extends State<CustomerDetailPage> {
                 ],
               );
             },
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: context.colors.surface,
-              borderRadius: corners,
-              border: Border.all(color: context.colors.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  t('Record utang entry', 'Magdagdag ng utang'),
-                  style: context.strongStyle,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    ChoiceChip(
-                      key: const ValueKey('entry-type-opening'),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(t('Opening balance', 'Panimulang utang')),
-                      selected:
-                          _entryType == ManualDebtEntryType.openingBalance,
-                      onSelected: (_) => setState(() {
-                        _entryType = ManualDebtEntryType.openingBalance;
-                        _error = null;
-                      }),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('entry-type-merchandise'),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(t('Merchandise', 'Paninda')),
-                      selected: _entryType == ManualDebtEntryType.merchandise,
-                      onSelected: (_) => setState(() {
-                        _entryType = ManualDebtEntryType.merchandise;
-                        _error = null;
-                      }),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('entry-type-correction'),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(t('Adjustment', 'Pagtatama')),
-                      selected:
-                          _entryType == ManualDebtEntryType.balanceCorrection,
-                      onSelected: (_) => setState(() {
-                        _entryType = ManualDebtEntryType.balanceCorrection;
-                        _error = null;
-                      }),
-                    ),
-                  ],
-                ),
-                if (_entryType == ManualDebtEntryType.balanceCorrection) ...[
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      ChoiceChip(
-                        key: const ValueKey('corr-reduce'),
-                        visualDensity: VisualDensity.compact,
-                        label: Text(t('Reduce balance', 'Bawasan')),
-                        selected: _reduceDebt,
-                        onSelected: (_) => setState(() => _reduceDebt = true),
-                      ),
-                      ChoiceChip(
-                        key: const ValueKey('corr-increase'),
-                        visualDensity: VisualDensity.compact,
-                        label: Text(t('Increase balance', 'Dagdagan')),
-                        selected: !_reduceDebt,
-                        onSelected: (_) => setState(() => _reduceDebt = false),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final r in DebtCorrectionReason.values)
-                        ChoiceChip(
-                          key: ValueKey('debt-reason-${r.code}'),
-                          visualDensity: VisualDensity.compact,
-                          label: Text(_reasonLabel(t, r)),
-                          selected: _correctionReason == r,
-                          onSelected: (_) =>
-                              setState(() => _correctionReason = r),
-                        ),
-                    ],
-                  ),
-                ],
-                if (_entryType == ManualDebtEntryType.openingBalance ||
-                    _entryType == ManualDebtEntryType.balanceCorrection) ...[
-                  gap,
-                  TextField(
-                    key: const ValueKey('debt-entry-amount'),
-                    controller: _amount,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: t('Amount (₱)', 'Halaga (₱)'),
-                    ),
-                  ),
-                  gap,
-                  TextField(
-                    key: const ValueKey('debt-entry-notes'),
-                    controller: _notes,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: t('Notes (optional)', 'Tala (opsyonal)'),
-                    ),
-                  ),
-                ],
-                if (_error != null) ...[
-                  gap,
-                  Text(
-                    _error!,
-                    style: TextStyle(
-                      color: context.colors.danger,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-                gap,
-                FilledButton(
-                  key: const ValueKey('submit-debt-entry'),
-                  onPressed: _saving ? null : _submitEntry,
-                  child: Text(
-                    _entryType == ManualDebtEntryType.merchandise
-                        ? t(
-                            'Open Checkout on Utang',
-                            'Buksan ang Benta (Utang)',
-                          )
-                        : t('Save Entry', 'I-save'),
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),

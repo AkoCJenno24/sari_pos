@@ -100,6 +100,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
           ),
           FilledButton(
             key: const ValueKey('user-profile-name-save'),
+            style: dialogConfirmButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog, draftName.trim()),
             child: Text(t('Save', 'I-save')),
           ),
@@ -166,6 +167,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
           ),
           FilledButton(
             key: const ValueKey('confirm-reset-password-button'),
+            style: dialogConfirmButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(t('Send Reset Link', 'Ipadala ang Link')),
           ),
@@ -238,6 +240,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
           ),
           FilledButton(
             key: const ValueKey('confirm-logout-button'),
+            style: dialogConfirmButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(t('Log Out', 'Mag-log Out')),
           ),
@@ -295,14 +298,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
             ),
             FilledButton(
               key: const ValueKey('confirm-delete-account-button'),
-              style: dialogConfirmButtonStyle(dialog).copyWith(
-                backgroundColor: WidgetStatePropertyAll(context.colors.danger),
-                foregroundColor: WidgetStatePropertyAll(
-                  Theme.of(dialog).brightness == Brightness.dark
-                      ? const Color(0xFF450A0A)
-                      : Colors.white,
-                ),
-              ),
+              style: dialogDangerButtonStyle(dialog),
               onPressed: typed.toUpperCase() == 'DELETE'
                   ? () => Navigator.pop(dialog, true)
                   : null,

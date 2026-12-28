@@ -430,13 +430,9 @@ class _ProductsPageState extends State<ProductsPage> {
                               TextButton.icon(
                                 key: const ValueKey('show-archived-products'),
                                 style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
+                                    horizontal: 8,
                                   ),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
                                 onPressed: () => _showArchivedSheet(archived),
                                 icon: const Icon(
@@ -647,8 +643,8 @@ class _ProductToolbarButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: borderColor),
@@ -747,10 +743,10 @@ class _ViewModeOption extends StatelessWidget {
           borderRadius: BorderRadius.circular(9),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             child: Icon(
               icon,
-              size: 18,
+              size: 20,
               color: selected ? c.primary : c.textSecondary,
             ),
           ),
@@ -1190,7 +1186,6 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
 
   Future<void> _deleteOrArchiveProduct() async {
     final t = Language.of(context);
-    final c = context.colors;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -1210,7 +1205,7 @@ class _ProductUnitsPageState extends State<ProductUnitsPage> {
           ),
           FilledButton(
             key: const ValueKey('confirm-delete-product'),
-            style: FilledButton.styleFrom(backgroundColor: c.danger),
+            style: dialogDangerButtonStyle(dialog),
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(t('Continue', 'Ituloy')),
           ),
@@ -2278,6 +2273,23 @@ class _AddProductPageState extends State<AddProductPage> {
                 ],
               ),
             ),
+            if (_error != null) ...[
+              gap,
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: c.dangerSoft,
+                  borderRadius: controlCorners,
+                ),
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    color: c.danger,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
             gap,
             SafeArea(
               top: false,

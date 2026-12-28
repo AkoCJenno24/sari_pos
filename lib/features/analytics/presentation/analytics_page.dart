@@ -890,16 +890,18 @@ class _KpiTile extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Text(
                   label,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: c.textSecondary,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
+                    height: 1.2,
                   ),
                 ),
               ),
@@ -915,10 +917,20 @@ class _KpiTile extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          MoneyText(value, style: context.strongStyle.copyWith(fontSize: 21)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: MoneyText(
+              value,
+              style: context.strongStyle.copyWith(fontSize: 21),
+            ),
+          ),
           const SizedBox(height: 4),
           if (d != null)
-            Row(
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -938,16 +950,13 @@ class _KpiTile extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: subtitleColor ?? c.textSecondary,
-                      fontSize: 11.5,
-                    ),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: subtitleColor ?? c.textSecondary,
+                    fontSize: 11.5,
                   ),
                 ),
               ],
@@ -955,7 +964,7 @@ class _KpiTile extends StatelessWidget {
           else
             Text(
               subtitle,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: subtitleColor ?? c.textSecondary,

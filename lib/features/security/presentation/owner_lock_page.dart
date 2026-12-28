@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/design.dart';
@@ -158,6 +159,7 @@ class _OwnerLockOverlayState extends State<OwnerLockOverlay> {
                 controller: _pin,
                 obscureText: true,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _tryPin(),
                 decoration: InputDecoration(
@@ -534,7 +536,7 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                       gap,
                       FilledButton(
                         key: const ValueKey('enable-lock-button'),
-                        onPressed: _enableWithPin,
+                        onPressed: _saving ? null : _enableWithPin,
                         child: Text(
                           _config.enabled
                               ? t('Update PIN', 'Palitan ang PIN')
@@ -553,7 +555,7 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                               ),
                             ),
                             value: _config.biometricEnabled,
-                            onChanged: _toggleBiometric,
+                            onChanged: _saving ? null : _toggleBiometric,
                           )
                         else
                           Padding(
@@ -575,13 +577,15 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size(48, 48),
                           ),
-                          onPressed: () => Navigator.pop(context, true),
+                          onPressed: _saving
+                              ? null
+                              : () => Navigator.pop(context, true),
                           icon: const Icon(Icons.lock_outline),
                           label: Text(t('Lock App Now', 'I-lock Ngayon')),
                         ),
                         TextButton(
                           key: const ValueKey('disable-lock-button'),
-                          onPressed: _disableLock,
+                          onPressed: _saving ? null : _disableLock,
                           child: Text(
                             t('Disable App Lock', 'I-off ang App Lock'),
                           ),

@@ -399,13 +399,16 @@ class PaymentMixBar extends StatelessWidget {
 
   final List<PaymentMixSlice> slices;
 
-  Color _colorFor(SariColors c, String method) => switch (method) {
-    'cash' => c.primary,
-    'gcash' => c.info,
-    'maya' => c.success,
-    'utang' => c.warning,
-    _ => c.textMuted,
-  };
+  Color _colorFor(BuildContext context, SariColors c, String method) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return switch (method) {
+      'cash' => c.primary,
+      'gcash' => c.info,
+      'maya' => isDark ? const Color(0xffa78bfa) : const Color(0xff7c3aed),
+      'utang' => c.warning,
+      _ => c.textMuted,
+    };
+  }
 
   String _labelFor(Language t, String method) => switch (method) {
     'cash' => t('Cash', 'Cash'),
@@ -429,18 +432,26 @@ class PaymentMixBar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            height: 14,
-            child: Row(
-              children: [
-                for (final s in slices)
-                  Expanded(
-                    flex: math.max(1, (s.sharePercent * 10).round()),
-                    child: Container(color: _colorFor(c, s.method)),
-                  ),
-              ],
+        Semantics(
+          label: slices
+              .map(
+                (s) =>
+                    '${_labelFor(t, s.method)} ${s.sharePercent.toStringAsFixed(0)}%',
+              )
+              .join(', '),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              height: 14,
+              child: Row(
+                children: [
+                  for (final s in slices)
+                    Expanded(
+                      flex: math.max(1, (s.sharePercent * 10).round()),
+                      child: Container(color: _colorFor(context, c, s.method)),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -454,7 +465,7 @@ class PaymentMixBar extends StatelessWidget {
                   width: 10,
                   height: 10,
                   decoration: BoxDecoration(
-                    color: _colorFor(c, s.method),
+                    color: _colorFor(context, c, s.method),
                     shape: BoxShape.circle,
                   ),
                 ),

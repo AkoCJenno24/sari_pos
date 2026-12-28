@@ -123,6 +123,17 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
       _notes.clear();
       _changed = true;
       await _reload();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                t('Stock adjustment saved.', 'Na-save ang pagbabago sa stock.'),
+              ),
+            ),
+          );
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -412,13 +423,25 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
               ),
             ),
             const SizedBox(height: 16),
-            Text(t('Adjustment history', 'Kasaysayan ng stock'), style: strong),
+            Text(
+              t('Adjustment history', 'Kasaysayan ng stock'),
+              style: context.strongStyle,
+            ),
             gap,
             FutureBuilder<List<StockAdjustmentRecord>>(
               future: _historyFuture,
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Text(
+                    t(
+                      'Could not load adjustment history.',
+                      'Hindi mabuksan ang kasaysayan ng stock.',
+                    ),
+                    style: TextStyle(color: c.danger),
+                  );
+                }
                 if (snapshot.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const SariLoadingView();
                 }
                 final history = snapshot.data ?? const [];
                 if (history.isEmpty) {

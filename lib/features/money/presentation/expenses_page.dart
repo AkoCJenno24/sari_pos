@@ -181,7 +181,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
             ),
             FilledButton(
               key: const ValueKey('confirm-correct-expense'),
-              style: dialogConfirmButtonStyle(dialog),
+              style: dialogDangerButtonStyle(dialog),
               onPressed: submitting
                   ? null
                   : () async {

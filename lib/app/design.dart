@@ -134,7 +134,7 @@ class SariColors extends ThemeExtension<SariColors> {
     elevatedSurface: Color(0xff273549),
     border: Color(0xff334155),
     textPrimary: Color(0xfff8fafc),
-    textSecondary: Color(0xff94a3b8),
+    textSecondary: Color(0xffcbd5e1),
     textMuted: Color(0xff94a3b8),
     primary: Color(0xff10b981),
     primaryStrong: Color(0xff34d399),
@@ -315,13 +315,13 @@ extension SariColorsX on BuildContext {
 }
 
 /// Compact confirm button style for AlertDialog actions so dialogs stay
-/// balanced on narrow 360px phones instead of using the 52px full-width CTA.
+/// balanced on narrow 360px phones while preserving 48dp touch height.
 ButtonStyle dialogConfirmButtonStyle(BuildContext context) {
   final c = context.colors;
   return FilledButton.styleFrom(
     backgroundColor: c.primary,
     foregroundColor: c.onPrimary,
-    minimumSize: const Size(64, 42),
+    minimumSize: const Size(64, 48),
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
     textStyle: const TextStyle(
       fontFamily: kFontHeading,
@@ -329,6 +329,41 @@ ButtonStyle dialogConfirmButtonStyle(BuildContext context) {
       fontWeight: FontWeight.w700,
     ),
     shape: const RoundedRectangleBorder(borderRadius: controlCorners),
+  );
+}
+
+/// Destructive confirm button style for AlertDialog actions with proper
+/// disabled-state contrast and dark-mode `onError` foreground.
+ButtonStyle dialogDangerButtonStyle(BuildContext context) {
+  final c = context.colors;
+  final scheme = Theme.of(context).colorScheme;
+  return ButtonStyle(
+    backgroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return c.danger.withValues(alpha: 0.32);
+      }
+      return c.danger;
+    }),
+    foregroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return c.textMuted;
+      }
+      return scheme.onError;
+    }),
+    minimumSize: const WidgetStatePropertyAll(Size(64, 48)),
+    padding: const WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    ),
+    textStyle: const WidgetStatePropertyAll(
+      TextStyle(
+        fontFamily: kFontHeading,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    shape: const WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: controlCorners),
+    ),
   );
 }
 
@@ -516,6 +551,7 @@ ThemeData _buildTheme(Brightness brightness, SariColors c) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: c.primaryStrong,
+        minimumSize: const Size(48, 48),
         side: BorderSide(color: c.border),
         textStyle: const TextStyle(
           fontFamily: kFontHeading,

@@ -95,8 +95,29 @@ class _HistoryPageState extends State<HistoryPage> {
       child: FutureBuilder<List<FinancialHistoryEntry>>(
         future: _historyFuture,
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  Text(
+                    t(
+                      'Could not load financial history. Check storage and retry.',
+                      'Hindi mabuksan ang kasaysayan. Subukang muli.',
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  gap,
+                  FilledButton(
+                    onPressed: _reload,
+                    child: Text(t('Retry', 'Subukang muli')),
+                  ),
+                ],
+              ),
+            );
+          }
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const SariLoadingView();
           }
           final allEntries = snapshot.data ?? const [];
           final filtered = filterHistoryEntries(allEntries, _filter);
@@ -456,6 +477,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
             ),
             FilledButton(
               key: const ValueKey('confirm-void-sale'),
+              style: dialogDangerButtonStyle(dialog),
               onPressed: () async {
                 if (reason == null) {
                   setDialogState(() {
@@ -621,6 +643,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
             ),
             FilledButton(
               key: const ValueKey('confirm-return-line'),
+              style: dialogConfirmButtonStyle(dialog),
               onPressed: () async {
                 final res = await widget.workspace.returnSale(
                   ReturnSaleInput(
@@ -827,7 +850,9 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                           minimumSize: const Size(48, 48),
                           foregroundColor: c.danger,
                         ),
-                        onPressed: () => _showVoidDialog(detail),
+                        onPressed: hasReturns
+                            ? null
+                            : () => _showVoidDialog(detail),
                         icon: const Icon(Icons.cancel_outlined),
                         label: Text(t('Void Sale', 'I-void ang Benta')),
                       ),

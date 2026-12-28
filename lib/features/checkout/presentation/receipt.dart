@@ -203,7 +203,13 @@ class Receipt extends StatelessWidget {
                         if (sale.isPartialUtang &&
                             sale.isWallet &&
                             sale.reference.trim().isNotEmpty)
-                          Text('Reference: ${sale.reference.trim()}'),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              '${t("Reference", "Reference")}: ${sale.reference.trim()}',
+                              style: context.captionStyle,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -242,13 +248,31 @@ class Receipt extends StatelessWidget {
                           ])
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Text(
-                                '${line.$1} × ${line.$2} · ${pesos(line.$3 * line.$1)}',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.textPrimary,
-                                ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${line.$1} × ${line.$2}',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: c.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  MoneyText(
+                                    pesos(line.$3 * line.$1),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.textPrimary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                         ],
