@@ -7,6 +7,10 @@ The owner selected Option A and approved the [product requirements](PRD.md) as t
 
 The owner approved [Tindahan](UX_DIRECTIONS.md) as the dashboard and checkout design direction. The prototype uses the recommended minimal dashboard for owner review.
 
+## Mobile redesign approval
+
+On 28 December 2026, the owner approved the mobile version reviewed on the itel S688LN. The corresponding workspace source is commit `17ded81`. The remaining [physical device checks](../TASKS.md#phase-9--consistency-and-device-validation) are tracked separately from design approval.
+
 ## What the owner should be able to do
 Run one store on one phone, in English or Filipino. Complete sales offline after setup, collect utang, count stock by pack or piece and understand daily cash and profit. Use an internal Android pilot with fictional transactions. Verify iOS before broader mobile availability.
 

@@ -5,6 +5,11 @@ Next | Generate `android/upload-keystore.jks` + `android/key.properties`, host `
 POS-001 owner acceptance | Approved 15 December 2026.
 POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December 2026 (verified on physical itel S688LN, Android 15, live Supabase `sari-pos` release APK).
 
+## 2026-12-28 | Mobile redesign approved
+
+- The owner approved the mobile version after Sari POS launched on the connected itel S688LN and Flutter attached to its existing debug build. The reviewed workspace matched the tracked files at `17ded81` on GitHub, including the redesign and its automated tests.
+- The [owner decision](docs/OWNER_REVIEW.md#mobile-redesign-approval) covers the mobile UI. The Android and iOS device matrix is still open. Record the remaining language, theme, keyboard, camera, torch and one-handed checks in [Phase 9](TASKS.md#phase-9--consistency-and-device-validation).
+
 ## 2026-12-23 | Mobile UI Phase 9 · Consistency validation & offline trading day reconciliation
 
 - Added cross-phase automated validation in [phase9_consistency_validation_test.dart](test/features/phase9_consistency_validation_test.dart) covering 11 redesigned screens (`Dashboard`, `ProductsPage`, `InventoryPage`, `CustomersPage`, `ExpensesPage`, `CashDrawerPage`, `HistoryPage`, `ReportsPage`, `AnalyticsPage`, `SettingsPage`, `OwnerLockOverlay`) across `320 × 568`, `390 × 844`, and `430 × 932` in English Light and Filipino Dark themes with up to `1.5x` text scaling and `labeledTapTargetGuideline` checks.

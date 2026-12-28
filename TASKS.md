@@ -60,7 +60,8 @@ The nine phases below cover the Flutter mobile interface. They are separate from
 - [x] Check navigation, spacing, contrast, tap targets, screen-reader labels, large text, loading, empty and error states across all phases.
 - [ ] Check English and Filipino in both themes at 320 × 568, 390 × 844 and larger sizes. Verify keyboard, camera, torch and one-handed use on Android and iOS.
 - [x] Run an offline trading day with fictional data. Restart and reconcile sales, payments, drawer cash, stock, utang, returns and reports. Verify duplicate submission protection.
-- [ ] Record device results, remaining issues and owner decisions in STATUS.md before closing the redesign.
+- [x] Record owner approval of the mobile redesign in STATUS.md (28 December 2026).
+- [ ] Record the remaining physical device results and any issues in STATUS.md before closing validation.
 
 ### Checks for each phase
 
