@@ -7,7 +7,8 @@ POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December
 
 ## 2026-12-28 | Mobile redesign approved
 
-- The owner approved the mobile version after Sari POS launched on the connected itel S688LN and Flutter attached to its existing debug build. The reviewed workspace matched the tracked files at `17ded81` on GitHub, including the redesign and its automated tests.
+- The owner approved the app running on the itel S688LN. Commit `9889bdf` restores the 22 Dart files that differed from the original workspace at `17ded81`. All 75 app Dart files loaded by the main isolate matched the recovered source after normalizing line endings. Five web-only Dart files were left unchanged. This comparison does not verify native code or APK build provenance.
+- Updated widget tests for the More tab, receipt rows, utang entry sheet and cash drawer tabs. All 193 Flutter tests passed. Flutter analysis reported 45 informational deprecation notices and no warnings or errors. Review the deprecated imports in a separate SDK migration.
 - The [owner decision](docs/OWNER_REVIEW.md#mobile-redesign-approval) covers the mobile UI. The Android and iOS device matrix is still open. Record the remaining language, theme, keyboard, camera, torch and one-handed checks in [Phase 9](TASKS.md#phase-9--consistency-and-device-validation).
 
 ## 2026-12-23 | Mobile UI Phase 9 · Consistency validation & offline trading day reconciliation

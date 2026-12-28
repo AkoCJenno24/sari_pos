@@ -1289,16 +1289,20 @@ Future<void> tap(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+void expectReceiptLine(String item, String amount) {
+  final row = find
+      .ancestor(of: find.text(item), matching: find.byType(Row))
+      .first;
+  expect(find.descendant(of: row, matching: find.text(amount)), findsOneWidget);
+}
+
 Future<void> openDrawerItem(WidgetTester tester, String key) async {
-  await tester.tap(find.byKey(const ValueKey('menu-button')));
+  await tester.tap(find.byKey(const ValueKey('nav-more')));
   await tester.pumpAndSettle();
   await tester.scrollUntilVisible(
     find.byKey(ValueKey(key)),
     120,
-    scrollable: find.descendant(
-      of: find.byType(Drawer),
-      matching: find.byType(Scrollable),
-    ),
+    scrollable: find.byType(Scrollable).first,
   );
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(ValueKey(key)));
@@ -1322,7 +1326,7 @@ Future<void> start(WidgetTester tester, {bool filipino = false}) async {
   tester.view.physicalSize = const Size(320, 568);
   addTearDown(tester.view.reset);
   await tester.pumpWidget(SariPos(initialFilipino: filipino));
-  expect(find.byKey(const ValueKey('menu-button')), findsOneWidget);
+  expect(find.byKey(const ValueKey('nav-more')), findsOneWidget);
   await tester.tap(find.byKey(const ValueKey('fab-new-sale')));
   await tester.pumpAndSettle();
 }
@@ -1741,8 +1745,8 @@ void main() {
       expect(find.text("Today's sales"), findsOneWidget);
       expect(find.text('0 sales'), findsOneWidget);
 
-      // Verify hamburger drawer lists the 7 categorized items and Settings toggles language.
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      // Verify More tab lists the 7 categorized items and Settings toggles language.
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('shortcut-products')), findsOneWidget);
       expect(find.byKey(const ValueKey('shortcut-inventory')), findsOneWidget);
@@ -1755,10 +1759,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('shortcut-settings')),
         120,
-        scrollable: find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ),
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('shortcut-settings')), findsOneWidget);
@@ -2068,7 +2069,7 @@ void main() {
       await tap(tester, 'Exact Amount');
       expect(find.text('₱0.00'), findsOneWidget);
       await tap(tester, 'Confirm cash');
-      expect(find.text('2 × Coffee · ₱26.00'), findsOneWidget);
+      expectReceiptLine('2 × Coffee', '₱26.00');
 
       // A fresh basket also reloads stock after the completed sale.
       await tap(tester, 'New Sale');
@@ -2084,7 +2085,7 @@ void main() {
       }
       expect(find.text('₱31.00'), findsOneWidget);
       await tap(tester, 'Confirm cash');
-      expect(find.text('1 × Soap · ₱19.00'), findsOneWidget);
+      expectReceiptLine('1 × Soap', '₱19.00');
       await tap(tester, 'Back to Dashboard');
 
       expect(find.text('2 sales'), findsOneWidget);
@@ -2238,8 +2239,8 @@ void main() {
       expect(find.text('Coffee (box)'), findsOneWidget);
       await tap(tester, 'Exact Amount');
       await tap(tester, 'Confirm cash');
-      expect(find.text('1 × Coffee (box) · ₱280.00'), findsOneWidget);
-      expect(find.text('1 × Coffee · ₱13.00'), findsOneWidget);
+      expectReceiptLine('1 × Coffee (box)', '₱280.00');
+      expectReceiptLine('1 × Coffee', '₱13.00');
     },
   );
 
@@ -2350,7 +2351,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('customer-card-Mang Ben')));
       await tester.pumpAndSettle();
 
+      Future<void> openEntrySheet() async {
+        final button = find.byKey(const ValueKey('open-utang-entry-sheet'));
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
       // Verify allowed entry types and absence of cash lending / overdue labels.
+      await openEntrySheet();
       expect(find.byKey(const ValueKey('entry-type-opening')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('entry-type-merchandise')),
@@ -2381,6 +2390,7 @@ void main() {
       expect(find.text('₱1250.00'), findsOneWidget);
 
       // Record ₱50 notebook overstatement reduction -> ₱1,200.00.
+      await openEntrySheet();
       await tester.tap(find.byKey(const ValueKey('entry-type-correction')));
       await tester.pumpAndSettle();
       await tester.tap(
@@ -2540,6 +2550,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('save-opening-cash')));
       await tester.pumpAndSettle();
 
+      final owner = find.byKey(const ValueKey('drawer-tab-owner'));
+      await tester.ensureVisible(owner);
+      await tester.tap(owner);
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const ValueKey('owner-amount')));
       await tester.enterText(find.byKey(const ValueKey('owner-amount')), '500');
       await tester.ensureVisible(find.byKey(const ValueKey('save-owner-move')));
@@ -3034,7 +3048,7 @@ void main() {
         SariPos(store: workspace, cloudGateway: gateway, requireAuth: true),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('drawer-subscription-badge')),
@@ -3066,7 +3080,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(find.text('Premium'), findsOneWidget);
 
@@ -3092,7 +3106,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(find.text('Premium - 7 Days left'), findsOneWidget);
 
@@ -3114,7 +3128,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(find.text('Free'), findsOneWidget);
     },
@@ -3134,7 +3148,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Initially: 2 products (Coffee, Soap), 0 customers -> customers badge hidden.
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
@@ -3157,7 +3171,7 @@ void main() {
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
@@ -3174,7 +3188,7 @@ void main() {
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(
         find.descendant(
@@ -3216,7 +3230,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('drawer-analytics-premium-badge')),
@@ -3250,7 +3264,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('drawer-analytics-premium-badge')),
@@ -3881,7 +3895,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Drawer shows Inventory with red attention count badge "1".
-      await tester.tap(find.byKey(const ValueKey('menu-button')));
+      await tester.tap(find.byKey(const ValueKey('nav-more')));
       await tester.pumpAndSettle();
       final badgeFinder = find.byKey(
         const ValueKey('drawer-inventory-attention-count'),

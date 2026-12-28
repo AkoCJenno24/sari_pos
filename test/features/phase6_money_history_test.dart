@@ -159,6 +159,11 @@ void main() {
       );
       expect(find.text('₱400.00'), findsOneWidget);
       expect(find.text('Drawer Cash Counts'), findsOneWidget);
+      final owner = find.byKey(const ValueKey('drawer-tab-owner'));
+      await tester.ensureVisible(owner);
+      await tester.tap(owner);
+      await tester.pumpAndSettle();
+      expect(find.text('Drawer Cash Counts'), findsNothing);
 
       await tester.scrollUntilVisible(
         find.text('Capital, Withdrawals & Personal Stock'),
