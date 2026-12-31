@@ -4,6 +4,7 @@ Current phase | Production-readiness hardening complete for Android (`ph.saripos
 Next | Generate `android/upload-keystore.jks` + `android/key.properties`, host `docs/PRIVACY_POLICY.md` and `docs/TERMS_OF_SERVICE.md`, enable Supabase custom SMTP + Leaked Password Protection, and run Google Play Internal Testing QA.
 POS-001 owner acceptance | Approved 15 December 2026.
 POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December 2026 (verified on physical itel S688LN, Android 15, live Supabase `sari-pos` release APK).
+Mobile UI redesign (Phases 1–9) & Dec 2026 polish owner acceptance | Approved 31 December 2026 (owner confirmed all changes and features accepted; verified on physical itel S688LN, Android 15, commit `329b7bf`).
 
 ## 2026-12-28 | Mobile Dashboard persistent tab shell, deduplicated More & unified title (`F1–F3`)
 
@@ -13,7 +14,7 @@ POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December
   - **Unified empty store-name fallback (`F3`):** Changed the Dashboard header empty fallback from `'Dashboard'` to `'Sari POS'`, matching the `More` header.
 - Verification: formatted all 5 touched Dart files (`dart format`), `flutter analyze` returned **0 issues**, all **201 / 201** Flutter tests passed (updating top-level tab & fallback assertions and adding persistent-search + system-Back checks in [ui_audit_test.dart](test/ui_audit_test.dart) and [widget_test.dart](test/widget_test.dart)), closed the open critique snapshot (`2026-12-28T21-37-06Z__lib-features-dashboard-dashboard-dart.md`), and hot-restarted live on physical `itel S688LN` (Android 15).
 - Unresolved / Next: Full native APK rebuild is needed to exercise the `AndroidManifest.xml` predictive-Back flag on device; physical Light/Dark & English/Filipino verification remains open under [Phase 9](TASKS.md#phase-9--consistency-and-device-validation).
-- Owner acceptance: Pending owner visual review on physical `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 ## 2026-12-28 | Mobile Dashboard clarity, distinct shortcuts, ledger guide & preview cues (`F2–F5`)
 
@@ -24,7 +25,7 @@ POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December
   - **Preview-mode nav cues (`F5`):** Added `productsAvailable` / `customersAvailable` flags to `GlobalNavActions` so `_GlobalBottomBar` and `_GlobalNavRail` visually mute `Products` and `Suki` with `(Preview)` tooltips when `workspace == null`.
 - Verification: formatted all 4 touched Dart files (`dart format`), `flutter analyze` returned **0 issues**, all **201 / 201** Flutter tests passed (including the new `F2–F5` regression test in [ui_audit_test.dart](test/ui_audit_test.dart)), and hot-restarted live on physical `itel S688LN` (Android 15).
 - Unresolved / Next: `F1` (persistent `IndexedStack` tab shell) was kept off-limits per owner preference; full native APK rebuild is needed for `AndroidManifest.xml` predictive Back; physical Light/Dark & English/Filipino checks remain open under [Phase 9](TASKS.md#phase-9--consistency-and-device-validation).
-- Owner acceptance: Pending owner visual review on physical `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 ## 2026-12-28 | Mobile Dashboard audit hardening, optimization, typography, adaptivity & polish
 
@@ -36,7 +37,7 @@ POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December
   - **Polish (`P3`):** Replaced translucent dark-mode soft tints (`primarySoft`, `accentSoft`, `successSoft`, `warningSoft`, `dangerSoft`, `infoSoft`, `badgeBg`) in `SariColors.dark` with opaque pre-blended WCAG AA+ hex tokens, and localized `Cash Drawer` (`Cash sa kaha`) and `Premium grace period` (`Palugit ng Premium`) in Filipino.
 - Verification: formatted all 6 touched Dart files (`dart format`), `flutter analyze` returned **0 issues**, all **200 / 200** Flutter tests passed (including the new regression test covering opaque AA dark tokens, `48dp` targets + `8dp` spacing, SQLite active counts, and `>= 12px` badges in [ui_audit_test.dart](test/ui_audit_test.dart)), and hot-restarted live on physical `itel S688LN` (Android 15).
 - Unresolved / Next: Full native APK rebuild is needed to activate the `AndroidManifest.xml` predictive-Back flag on device; physical Light/Dark & English/Filipino verification on `itel S688LN` remains open under [Phase 9](TASKS.md#phase-9--consistency-and-device-validation).
-- Owner acceptance: Pending owner visual review on physical `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 ## 2026-12-28 | Mobile Dashboard visual distillation & card deep-links (`/impeccable distill`)
 
@@ -46,7 +47,7 @@ POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December
   - **Single empty-morning cash prompt (`F9`):** Narrowed `dashboard-morning-prompt` to genuinely untouched mornings (`saleCount == 0 && expensesTotal == 0 && cashMovement == 0 && !hasOpeningCash`) and muted `Cash flow`'s `No opening cash` subtitle while the morning banner is shown.
 - Verification: formatted all 4 touched Dart files (`dart format`), `flutter analyze` returned **0 issues**, all **199 / 199** Flutter tests passed (including the new deep-link and quiet-KPI test in [ui_audit_test.dart](test/ui_audit_test.dart)), and hot-reloaded live onto physical `itel S688LN` (Android 15).
 - Unresolved / Next: Remaining critique items (`F4` `/impeccable audit` for touch targets & semantics, `F5` `/impeccable harden` for post-cache refresh error handling & initial error/loading framing, `F8`/`F12` copy & glossary, and `/impeccable polish`) remain open.
-- Owner acceptance: Pending owner visual review on physical `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 ## 2026-12-28 | Mobile Dashboard adaptive layout & navigation refinement (`/impeccable adapt`)
 
@@ -57,7 +58,7 @@ POS-002 – POS-028, POS-032 – POS-035 owner acceptance | Approved 15 December
   - **Platform motion & predictive Back (`F10`):** Made `_SpinningSyncIcon` and `_instantTabRoute` honor `MediaQuery.disableAnimationsOf(context)` (Reduce Motion / Android Remove Animations), and enabled `android:enableOnBackInvokedCallback="true"` in [AndroidManifest.xml](android/app/src/main/AndroidManifest.xml) for Android 15 predictive Back (applied on next full native build).
 - Verification: formatted all 3 touched Dart files (`dart format`), `flutter analyze` returned **0 issues**, all **198 / 198** Flutter tests passed (including the new `More` tab stack + `768×1024` tablet & `800×360` landscape 2-pane rail test in [ui_audit_test.dart](test/ui_audit_test.dart)), and hot-reloaded live onto physical `itel S688LN` (Android 15).
 - Unresolved / Next: Full native rebuild is needed to exercise the new `AndroidManifest.xml` predictive-Back flag on device; tablet/iOS hardware verification and remaining critique items (`F3` `/impeccable distill`, `F4` `/impeccable audit`, `F5` `/impeccable harden`, and `/impeccable polish`) remain open.
-- Owner acceptance: Pending owner visual review on physical `itel S688LN` (portrait & landscape rotation).
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 ## 2026-12-28 | Mobile Dashboard color & contrast refinement (`/impeccable colorize`)
 
@@ -754,7 +755,7 @@ The owner explicitly approved POS-001. POS-002 can proceed. No physical device r
 - Not done: F1/F10/F13 (earlier distill pass already simplified the screen; owner direction needed), F4 (KPI chevrons were removed deliberately in an earlier pass), F9, F11, F12 (need owner decisions or storage design).
 - Verification: `dart format` clean; `flutter test` **201 / 201** passed; `flutter analyze` reports 46 infos, all `deprecated_member_use` for `package:flutter/material.dart` across the repo (SDK deprecation, one more in the new file), no errors or warnings. Not run on a physical device.
 - Next: owner decides on F2 scope labelling and F8 closing-cash display in a layout that keeps the alert visible; then `/impeccable polish`.
-- Owner acceptance: Pending.
+- Owner acceptance: Approved 31 December 2026 by owner.
 
 
 ## 2026-12-31 | App-wide P1 foundations pass (`/impeccable critique lib` -> `typeset`, `audit`, `harden`, `polish`)
@@ -766,7 +767,7 @@ The owner explicitly approved POS-001. POS-002 can proceed. No physical device r
   - **F4 & F5 (Error recovery & launch safety):** Wrapped `AuthGate._loadAccount()` in [auth_gate.dart](lib/features/auth/presentation/auth_gate.dart) with `try/catch` and a `SariEmptyState` retry screen, and standardized 10 full-page `snapshot.hasError` branches (`customers_page.dart`, `analytics_page.dart`, `receive_stock_page.dart`, `selection.dart`, `categories_page.dart`, `inventory_page.dart`, `products_page.dart`, `history_page.dart`, `cash_drawer_page.dart`, `reports_page.dart`) onto `SariEmptyState`.
 - Verification: `dart format` clean across all 19 touched files; `flutter analyze` returned **0 errors / 0 warnings** (46 pre-existing SDK `deprecated_member_use` infos for `package:flutter/material.dart`); `flutter test` **201 / 201** passed; hot-reloaded live onto connected `itel S688LN` (Android 15).
 - Unresolved / Next: P2/P3 items from the `lib/` critique (`F6` dashboard KPI scope, `F7` wide/tablet layouts on secondary screens, `F8` raw hex colors outside `SariColors`, `F11` pull-to-refresh on secondary lists, `F12` `ThemeMode.system`, `F14` `Receipt` predictive Back, `F16` splitting large presentation files) remain open. Re-run `/impeccable critique lib` after visual review to check score progression.
-- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 
 ## 2026-12-31 | App-wide Quick UX & visual wins (`F7`, `F8`, `F11`; `F10` preserved)
@@ -779,7 +780,7 @@ The owner explicitly approved POS-001. POS-002 can proceed. No physical device r
   - **F10 (`Receipt` Back preserved):** Left `Receipt`'s `PopScope(canPop: false)` untouched because `widget_test.dart:1521` explicitly enforces the POS safety invariant (`Back immediately after confirmation keeps the receipt` so sukli/change is never accidentally dismissed).
 - Verification: `dart format` clean across all 8 touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
 - Unresolved / Next: Remaining open items from the `lib/` critique are `F1` (Dashboard KPI time-scope clarity), `F2` (consolidate inline `fontSize` overrides into `Theme.textTheme`), `F3` (list-card `MergeSemantics`), `F4` (move raw hex colors into `SariColors`), `F5` (wide/tablet layouts on secondary screens), and `F6`/`F9`/`F12`/`F13`/`F14`.
-- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 
 ## 2026-12-31 | App-wide accessibility & design-token hygiene (`F3`, `F4`)
@@ -790,7 +791,7 @@ The owner explicitly approved POS-001. POS-002 can proceed. No physical device r
   - **F3 (List-card `MergeSemantics`):** Wrapped primary interactive list cards (`_ProductGridCard`, `_ProductCard`, `customer-card-*`, `history-entry-*`) and the Settings `Current Status` summary card in `MergeSemantics` / `Semantics(button: ...)` across [products_page.dart](lib/features/catalog/presentation/products_page.dart), [customers_page.dart](lib/features/customers/presentation/customers_page.dart), [history_page.dart](lib/features/history/presentation/history_page.dart), and [settings_page.dart](lib/features/settings/presentation/settings_page.dart).
 - Verification: `dart format` clean across all 8 touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
 - Unresolved / Next: Remaining open items are `F1` (Dashboard KPI time-scope clarity), `F2` (inline `fontSize` consolidation), `F5` (wide/tablet layouts on secondary screens), `F6` (Filipino labels + inline help), `F7`–`F10`. Re-run `/impeccable critique lib` to verify the next score progression.
-- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 
 ## 2026-12-31 | Wide-screen caps & contextual inline help (`F3`, `F4`)
@@ -801,7 +802,7 @@ The owner explicitly approved POS-001. POS-002 can proceed. No physical device r
   - **F4 (Contextual `?` help sheets):** Added trailing `?` help icon buttons with bilingual bottom sheets explaining Expected Drawer Cash / Closing Variance / Owner Moves on [cash_drawer_page.dart](lib/features/money/presentation/cash_drawer_page.dart) (`cash-drawer-help-button`) and Count Correction / Stock Loss on [stock_adjustment_page.dart](lib/features/catalog/presentation/stock_adjustment_page.dart) (`stock-adjustment-help-button`).
 - Verification: `dart format` clean across all 8 touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
 - Unresolved / Next: Re-run `/impeccable critique lib` to verify progression into the **Excellent (36+/40)** band.
-- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
 
 
 ## 2026-12-31 | Final Dashboard & checkout shortage polish (`F1`, `F3`, `F5`, `F6`)
@@ -813,4 +814,4 @@ The owner explicitly approved POS-001. POS-002 can proceed. No physical device r
   - **F6 (Header `?` guide):** Added `dashboard-header-help` (`?` icon button) beside the connectivity icon in Dashboard's top bar, matching Cash Drawer and Stock Adjustments while keeping the bottom guide button intact.
   - **F3 (1-tap shortage recovery):** After saving stock counts in `payment.dart`'s inline "Update Stock" dialog, re-checks shortages and automatically completes the sale (`_submit`) when no shortage remains.
 - Verification: `dart format` clean across both touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
-- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+- Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
