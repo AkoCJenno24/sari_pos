@@ -494,7 +494,7 @@ class _OwnerLockSettingsPageState extends State<OwnerLockSettingsPage> {
                                 color: _config.enabled
                                     ? context.colors.primaryStrong
                                     : context.colors.textSecondary,
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),

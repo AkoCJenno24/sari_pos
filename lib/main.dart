@@ -58,7 +58,7 @@ Future<void> main() async {
       biometric: NativeBiometricAuthenticator(),
       cloudGateway: cloudGateway,
       initialFilipino: savedFilipino ?? false,
-      initialDarkMode: savedDarkMode ?? false,
+      initialDarkMode: savedDarkMode,
       requireAuth: true,
     ),
   );
@@ -72,7 +72,7 @@ class SariPos extends StatefulWidget {
     this.biometric,
     this.cloudGateway,
     this.initialFilipino = false,
-    this.initialDarkMode = false,
+    this.initialDarkMode,
     this.requireAuth = false,
   });
   final SaleStore? store;
@@ -80,7 +80,7 @@ class SariPos extends StatefulWidget {
   final BiometricAuthenticator? biometric;
   final CloudGateway? cloudGateway;
   final bool initialFilipino;
-  final bool initialDarkMode;
+  final bool? initialDarkMode;
   final bool requireAuth;
   @override
   State<SariPos> createState() => _SariPosState();
@@ -90,7 +90,7 @@ class _SariPosState extends State<SariPos> {
   late final checkout = Checkout(widget.store);
   late final navController = GlobalNavController();
   late bool filipino = widget.initialFilipino;
-  late bool darkMode = widget.initialDarkMode;
+  late bool? darkMode = widget.initialDarkMode;
   @override
   void dispose() {
     checkout.dispose();
@@ -105,27 +105,34 @@ class _SariPosState extends State<SariPos> {
     debugShowCheckedModeBanner: false,
     theme: lightTheme,
     darkTheme: darkTheme,
-    themeMode: darkMode ? ThemeMode.dark : ThemeMode.light,
-    builder: (context, child) => GlobalNavScope(
-      controller: navController,
-      child: AppThemeMode(
-        darkMode: darkMode,
-        toggle: () {
-          final next = !darkMode;
-          setState(() => darkMode = next);
-          saveDarkModePreference(next);
-        },
-        child: Language(
-          filipino: filipino,
+    themeMode: darkMode == null
+        ? ThemeMode.system
+        : (darkMode! ? ThemeMode.dark : ThemeMode.light),
+    builder: (context, child) {
+      final effectiveDark =
+          darkMode ??
+          (MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+      return GlobalNavScope(
+        controller: navController,
+        child: AppThemeMode(
+          darkMode: effectiveDark,
           toggle: () {
-            final next = !filipino;
-            setState(() => filipino = next);
-            saveFilipinoPreference(next);
+            final next = !effectiveDark;
+            setState(() => darkMode = next);
+            saveDarkModePreference(next);
           },
-          child: child!,
+          child: Language(
+            filipino: filipino,
+            toggle: () {
+              final next = !filipino;
+              setState(() => filipino = next);
+              saveFilipinoPreference(next);
+            },
+            child: child!,
+          ),
         ),
-      ),
-    ),
+      );
+    },
     home: AuthGate(
       checkout: checkout,
       scanner: widget.scanner ?? const OfflineBarcodeScanner(),

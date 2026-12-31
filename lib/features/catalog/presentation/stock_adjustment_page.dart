@@ -183,6 +183,78 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
     if (discard == true && mounted) Navigator.pop(context, _changed);
   }
 
+  Future<void> _showAdjustmentHelp(BuildContext context) async {
+    final t = Language.of(context);
+    final c = context.colors;
+    Widget item(String heading, String body) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(heading, style: context.strongStyle.copyWith(fontSize: 15)),
+          const SizedBox(height: 2),
+          Text(
+            body,
+            style: context.captionStyle.copyWith(
+              fontSize: 13.5,
+              color: c.textSecondary,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: SingleChildScrollView(
+            child: Column(
+              key: const ValueKey('stock-adjustment-help-sheet'),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  t(
+                    'How stock adjustments work',
+                    'Paano gumagana ang ayos ng stock',
+                  ),
+                  style: context.titleStyle,
+                ),
+                const SizedBox(height: 12),
+                item(
+                  t('Count correction', 'Tamang bilang'),
+                  t(
+                    'Use when your shelf count differs from the app. Enter the exact pieces on hand to bring stock back in sync.',
+                    'Gamitin kapag iba ang bilang sa estante kaysa sa app. Ilagay ang eksaktong piraso na hawak.',
+                  ),
+                ),
+                item(
+                  t(
+                    'Damaged, expired, or missing',
+                    'Sira, expired, o nawawala',
+                  ),
+                  t(
+                    'Deducts lost units and records stock loss against today’s net profit whenever a unit cost is saved.',
+                    'Nagbabawas ng nasirang stock at nagtatala ng lugi sa tubo ngayong araw kapag may nakatalang puhunan.',
+                  ),
+                ),
+                const SizedBox(height: 4),
+                FilledButton(
+                  onPressed: () => Navigator.pop(sheet),
+                  child: Text(t('Got it', 'Naintindihan')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
@@ -225,7 +297,17 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
         title: t('Adjust Stock', 'Ayusin ang stock'),
         activeTab: AppTab.products,
         showBottomNav: false,
+        maxContentWidth: 640,
         back: _saving ? null : _confirmExit,
+        trailing: IconButton(
+          key: const ValueKey('stock-adjustment-help-button'),
+          tooltip: t('How stock adjustments work', 'Gabay sa ayos ng stock'),
+          onPressed: () => _showAdjustmentHelp(context),
+          icon: Icon(
+            Icons.help_outline_rounded,
+            color: context.colors.textSecondary,
+          ),
+        ),
         child: ListView(
           children: [
             Container(
@@ -264,7 +346,7 @@ class _StockAdjustmentPageState extends State<StockAdjustmentPage> {
                             color: _product.hasMissingCost
                                 ? c.warning
                                 : c.textSecondary,
-                            fontSize: 11.5,
+                            fontSize: 12,
                             fontWeight: _product.hasMissingCost
                                 ? FontWeight.w700
                                 : FontWeight.normal,

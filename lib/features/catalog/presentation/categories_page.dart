@@ -9,48 +9,7 @@ import '../domain/product_category.dart';
 ({Color bg, Color fg, Color swatch}) categoryBadgeStyle(
   String colorKey, {
   required bool dark,
-}) => switch (colorKey) {
-  'emerald' => (
-    bg: dark ? const Color(0x66065f46) : const Color(0xffd1fae5),
-    fg: dark ? const Color(0xff6ee7b7) : const Color(0xff065f46),
-    swatch: const Color(0xff10b981),
-  ),
-  'sky' => (
-    bg: dark ? const Color(0x66075985) : const Color(0xffe0f2fe),
-    fg: dark ? const Color(0xff7dd3fc) : const Color(0xff0369a1),
-    swatch: const Color(0xff0ea5e9),
-  ),
-  'amber' => (
-    bg: dark ? const Color(0x6692400e) : const Color(0xfffef3c7),
-    fg: dark ? const Color(0xfffcd34d) : const Color(0xff92400e),
-    swatch: const Color(0xfff59e0b),
-  ),
-  'orange' => (
-    bg: dark ? const Color(0x669a3412) : const Color(0xffffedd5),
-    fg: dark ? const Color(0xfffdba74) : const Color(0xff9a3412),
-    swatch: const Color(0xfff97316),
-  ),
-  'rose' => (
-    bg: dark ? const Color(0x669f1239) : const Color(0xffffe4e6),
-    fg: dark ? const Color(0xfffda4af) : const Color(0xff9f1239),
-    swatch: const Color(0xfff43f5e),
-  ),
-  'violet' => (
-    bg: dark ? const Color(0x665b21b6) : const Color(0xffede9fe),
-    fg: dark ? const Color(0xffc4b5fd) : const Color(0xff5b21b6),
-    swatch: const Color(0xff8b5cf6),
-  ),
-  'teal' => (
-    bg: dark ? const Color(0x66115e59) : const Color(0xffccfbf1),
-    fg: dark ? const Color(0xff5eead4) : const Color(0xff115e59),
-    swatch: const Color(0xff14b8a6),
-  ),
-  _ => (
-    bg: dark ? const Color(0x66334155) : const Color(0xfff1f5f9),
-    fg: dark ? const Color(0xffcbd5e1) : const Color(0xff334155),
-    swatch: const Color(0xff64748b),
-  ),
-};
+}) => sariCategoryPalette(colorKey, dark: dark);
 
 /// Compact colored category pill used on product cards and detail summaries.
 class CategoryBadge extends StatelessWidget {
@@ -75,7 +34,7 @@ class CategoryBadge extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: palette.fg,
-          fontSize: 11.5,
+          fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -559,23 +518,14 @@ class _CategoriesPageState extends State<CategoriesPage> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (snapshot.hasError) {
-                  return Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          t(
-                            'Cannot load categories. Please retry.',
-                            'Hindi mabuksan ang mga kategorya. Subukang muli.',
-                          ),
-                        ),
-                        gap,
-                        FilledButton(
-                          onPressed: _reload,
-                          child: Text(t('Retry', 'Subukang muli')),
-                        ),
-                      ],
+                  return SariEmptyState(
+                    icon: Icons.error_outline_rounded,
+                    title: t(
+                      'Cannot load categories. Please retry.',
+                      'Hindi mabuksan ang mga kategorya. Subukang muli.',
                     ),
+                    actionLabel: t('Retry', 'Subukang muli'),
+                    onAction: _reload,
                   );
                 }
                 final categories = snapshot.data ?? const [];

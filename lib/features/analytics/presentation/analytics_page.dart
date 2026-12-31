@@ -114,6 +114,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     final t = Language.of(context);
     return DemoPage(
       title: t('Analytics', 'Analytics'),
+      maxContentWidth: 640,
       back: () => Navigator.maybePop(context),
       child:
           FutureBuilder<
@@ -122,11 +123,18 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             future: _future,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return Center(
-                  child: FilledButton(
-                    onPressed: () => setState(() => _future = _load()),
-                    child: Text(t('Retry', 'Subukang muli')),
+                return SariEmptyState(
+                  icon: Icons.error_outline_rounded,
+                  title: t(
+                    'Cannot load analytics',
+                    'Hindi mabuksan ang analytics',
                   ),
+                  subtitle: t(
+                    'Check device storage and retry.',
+                    'Tingnan ang espasyo at subukang muli.',
+                  ),
+                  actionLabel: t('Retry', 'Subukang muli'),
+                  onAction: () => setState(() => _future = _load()),
                 );
               }
               if (snapshot.connectionState != ConnectionState.done ||
@@ -182,7 +190,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                       t('PREMIUM FEATURE', 'PARA SA PREMIUM'),
                       style: TextStyle(
                         color: c.badgeFg,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.6,
                       ),
@@ -301,9 +309,18 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
         ),
         const SizedBox(height: 10),
         Expanded(
-          child: _tabIndex == 0
-              ? _buildSalesTab(context, a)
-              : _buildProductsTab(context, a),
+          child: RefreshIndicator(
+            onRefresh: () async {
+              final next = _load();
+              setState(() {
+                _future = next;
+              });
+              await next.then<void>((_) {}).catchError((_) {});
+            },
+            child: _tabIndex == 0
+                ? _buildSalesTab(context, a)
+                : _buildProductsTab(context, a),
+          ),
         ),
       ],
     );
@@ -313,6 +330,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     final t = Language.of(context);
     final c = context.colors;
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: 72),
       children: [
         IntrinsicHeight(
@@ -499,6 +517,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     );
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.only(bottom: 72),
       children: [
         _AnalyticsCard(
@@ -945,7 +964,7 @@ class _KpiTile extends StatelessWidget {
                     '${isPositive ? '↑' : '↓'} ${d.abs().toStringAsFixed(0)}%',
                     style: TextStyle(
                       color: deltaColor,
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -956,7 +975,7 @@ class _KpiTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: subtitleColor ?? c.textSecondary,
-                    fontSize: 11.5,
+                    fontSize: 12,
                   ),
                 ),
               ],
@@ -1062,7 +1081,7 @@ class _ProductRankRow extends StatelessWidget {
                 '#$rank',
                 style: TextStyle(
                   color: rank <= 3 ? c.primaryStrong : c.textSecondary,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -1119,7 +1138,7 @@ class _ProductRankRow extends StatelessWidget {
                 t('Missing cost', 'Walang puhunan'),
                 style: TextStyle(
                   color: c.warning,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               )
@@ -1128,7 +1147,7 @@ class _ProductRankRow extends StatelessWidget {
                 '${t('Profit', 'Tubo')} ${pesos(row.knownProfit)} (${margin.toStringAsFixed(0)}%)',
                 style: TextStyle(
                   color: c.success,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),

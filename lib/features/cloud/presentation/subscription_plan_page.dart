@@ -675,13 +675,13 @@ class _SubscriptionPlanPageState extends State<SubscriptionPlanPage> {
               _tierBadge(ent, t),
               style: TextStyle(
                 color: isHighlighted ? c.onPrimary : c.primaryStrong,
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.6,
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Text(
             _planHeadline(ent, t),
             style: TextStyle(

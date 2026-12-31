@@ -162,29 +162,20 @@ class _ReportsPageState extends State<ReportsPage> {
     return DemoPage(
       title: t('Reports', 'Mga ulat'),
       showBottomNav: false,
+      maxContentWidth: 640,
       back: () => Navigator.maybePop(context),
       child: FutureBuilder<StoreReport>(
         future: _reportFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  Text(
-                    t(
-                      'Could not load reports. Check storage and retry.',
-                      'Hindi mabuksan ang mga ulat. Subukang muli.',
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  gap,
-                  FilledButton(
-                    onPressed: () => setState(() => _reportFuture = _load()),
-                    child: Text(t('Retry', 'Subukang muli')),
-                  ),
-                ],
+            return SariEmptyState(
+              icon: Icons.error_outline_rounded,
+              title: t(
+                'Could not load reports. Check storage and retry.',
+                'Hindi mabuksan ang mga ulat. Subukang muli.',
               ),
+              actionLabel: t('Retry', 'Subukang muli'),
+              onAction: () => setState(() => _reportFuture = _load()),
             );
           }
           if (snapshot.connectionState != ConnectionState.done ||
@@ -228,316 +219,333 @@ class _ReportsPageState extends State<ReportsPage> {
               ),
               gap,
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.only(bottom: 56),
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_showSection(ReportSection.profitLoss)) ...[
-                          _ReportCard(
-                            title: t(
-                              '1. Sales & 2. Profit and Loss',
-                              '1. Benta at 2. Tubo',
-                            ),
-                            children: [
-                              _RowLine(
-                                t('Transactions', 'Bilang ng benta'),
-                                '${r.saleCount}',
+                child: RefreshIndicator(
+                  onRefresh: () async {
+                    final next = _load();
+                    setState(() {
+                      _reportFuture = next;
+                    });
+                    await next.then<void>((_) {}).catchError((_) {});
+                  },
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(bottom: 56),
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_showSection(ReportSection.profitLoss)) ...[
+                            _ReportCard(
+                              title: t(
+                                '1. Sales & 2. Profit and Loss',
+                                '1. Benta at 2. Tubo',
                               ),
-                              _RowLine(
-                                t('Gross sales', 'Kabuuang benta'),
-                                pesos(r.salesTotal),
-                              ),
-                              _RowLine(
-                                t('Known COGS', 'Puhunan'),
-                                pesos(r.knownCogs),
-                              ),
-                              _RowLine(
-                                t('Known gross profit', 'Gross profit'),
-                                pesos(r.knownGrossProfit),
-                                bold: true,
-                              ),
-                              if (r.hasMissingCosts)
-                                Container(
-                                  margin: const EdgeInsets.symmetric(
-                                    vertical: 6,
-                                  ),
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: c.warningSoft,
-                                    borderRadius: innerCorners,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        t(
-                                          'Warning: ${pesos(r.unknownCostSales)} of sales are missing costs.',
-                                          'Babala: ${pesos(r.unknownCostSales)} ng benta ay walang puhunan.',
-                                        ),
-                                        key: const ValueKey(
-                                          'report-missing-cost-warning',
-                                        ),
-                                        style: TextStyle(
-                                          color: c.warning,
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 12.5,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        t(
-                                          'Historical cost corrections update known profit for the original sale period.',
-                                          'Ina-update ng pagtatama ng puhunan ang alam na tubo sa orihinal na petsa ng benta.',
-                                        ),
-                                        style: TextStyle(
-                                          color: c.textSecondary,
-                                          fontSize: 11.5,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      OutlinedButton.icon(
-                                        key: const ValueKey(
-                                          'report-fix-costs-button',
-                                        ),
-                                        style: OutlinedButton.styleFrom(
-                                          visualDensity: VisualDensity.compact,
-                                          foregroundColor: c.warning,
-                                        ),
-                                        onPressed: _openCostCorrections,
-                                        icon: const Icon(
-                                          Icons.edit_note,
-                                          size: 16,
-                                        ),
-                                        label: Text(
-                                          t(
-                                            'Fix missing costs',
-                                            'Ayusin ang puhunan',
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              _RowLine(
-                                t('Operating expenses', 'Mga gastos'),
-                                pesos(r.expensesTotal),
-                              ),
-                              _RowLine(
-                                t('Inventory losses', 'Lugi sa stock'),
-                                pesos(r.inventoryLosses),
-                              ),
-                              if (r.inventoryLosses > 0)
-                                Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: 2,
-                                    bottom: 4,
-                                  ),
-                                  child: Text(
-                                    t(
-                                      'Expired, damaged, or missing stock reduces operating profit without changing cash or sales.',
-                                      'Binabawasan ng paso, sira, o nawawalang stock ang netong tubo nang walang bawas sa cash o benta.',
-                                    ),
-                                    style: TextStyle(
-                                      color: c.textSecondary,
-                                      fontSize: 11.5,
-                                    ),
-                                  ),
-                                ),
-                              const Divider(),
-                              _RowLine(
-                                t('Operating profit', 'Netong tubo'),
-                                pesos(r.operatingProfit),
-                                bold: true,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                t(
-                                  'Known gross profit covers only sales with known costs. Operating profit = Known gross profit − Operating expenses − Inventory losses.',
-                                  'Saklaw lang ng gross profit ang bentang may alam na puhunan. Netong tubo = Gross profit − Mga gastos − Lugi sa stock.',
-                                ),
-                                key: const ValueKey(
-                                  'report-profit-explanation',
-                                ),
-                                style: TextStyle(
-                                  color: c.textSecondary,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                          gap,
-                        ],
-                        if (_showSection(ReportSection.payments)) ...[
-                          _ReportCard(
-                            title: t(
-                              '3. Payment Breakdown',
-                              '3. Paraan ng Bayad',
-                            ),
-                            children: [
-                              _RowLine('Cash', pesos(r.cashSales)),
-                              _RowLine('GCash', pesos(r.gcashSales)),
-                              _RowLine('Maya', pesos(r.mayaSales)),
-                              _RowLine(
-                                t('New Utang', 'Bagong Utang'),
-                                pesos(r.newUtangSales),
-                              ),
-                              const Divider(),
-                              _RowLine(
-                                t(
-                                  'Utang collections (Cash)',
-                                  'Bayad utang (Cash)',
-                                ),
-                                pesos(r.cashRepaymentsNet),
-                              ),
-                              _RowLine(
-                                t(
-                                  'Utang collections (Digital)',
-                                  'Bayad utang (Digital)',
-                                ),
-                                pesos(r.digitalRepaymentsNet),
-                              ),
-                            ],
-                          ),
-                          gap,
-                        ],
-                        if (_showSection(ReportSection.expenses)) ...[
-                          _ReportCard(
-                            title: t(
-                              '4. Expenses by Category',
-                              '4. Gastos bawat Kategorya',
-                            ),
-                            children: [
-                              if (r.expensesByCategory.isEmpty)
-                                Text(
-                                  t(
-                                    'No expenses in this period.',
-                                    'Walang gastos.',
-                                  ),
-                                )
-                              else
-                                for (final cat in r.expensesByCategory)
-                                  _RowLine(
-                                    '${cat.category} (${cat.count})',
-                                    pesos(cat.total),
-                                  ),
-                            ],
-                          ),
-                          gap,
-                        ],
-                        if (_showSection(ReportSection.utang)) ...[
-                          _ReportCard(
-                            title: t('5. Utang Summary', '5. Buod ng Utang'),
-                            children: [
-                              _RowLine(
-                                t('Total outstanding', 'Kabuuang utang'),
-                                pesos(r.currentTotalUtang),
-                                bold: true,
-                              ),
-                              for (final cust in r.customerBalances)
-                                _RowLine(cust.nickname, pesos(cust.balance)),
-                            ],
-                          ),
-                          gap,
-                        ],
-                        if (_showSection(ReportSection.cash)) ...[
-                          _ReportCard(
-                            title: t('6. Cash Movement', '6. Galaw ng Cash'),
-                            children: [
-                              _RowLine(
-                                t('Cash sales', 'Cash na benta'),
-                                pesos(r.cashSales),
-                              ),
-                              _RowLine(
-                                t('Cash repayments', 'Bayad utang (Cash)'),
-                                pesos(r.cashRepaymentsNet),
-                              ),
-                              _RowLine(
-                                t('Owner capital added', 'Dagdag puhunan'),
-                                pesos(r.ownerCapitalIn),
-                              ),
-                              _RowLine(
-                                t('Cash purchases', 'Cash na bili ng stock'),
-                                pesos(-r.cashPurchases),
-                              ),
-                              _RowLine(
-                                t('Cash expenses', 'Cash na gastos'),
-                                pesos(-r.cashExpenses),
-                              ),
-                              _RowLine(
-                                t(
-                                  'Owner cash withdrawals',
-                                  'Kinuha ng may-ari',
-                                ),
-                                pesos(-r.ownerCashWithdrawals),
-                              ),
-                              const Divider(),
-                              _RowLine(
-                                t('Net cash movement', 'Kabuuang galaw'),
-                                signedPesos(r.netCashMovement),
-                                bold: true,
-                              ),
-                              if (r.openingCash != null) ...[
+                              children: [
                                 _RowLine(
-                                  t('Opening cash', 'Panukli'),
-                                  pesos(r.openingCash!),
+                                  t('Transactions', 'Bilang ng benta'),
+                                  '${r.saleCount}',
                                 ),
                                 _RowLine(
-                                  t('Expected drawer cash', 'Inaasahang cash'),
-                                  pesos(r.expectedCash!),
+                                  t('Gross sales', 'Kabuuang benta'),
+                                  pesos(r.salesTotal),
+                                ),
+                                _RowLine(
+                                  t('Known COGS', 'Puhunan'),
+                                  pesos(r.knownCogs),
+                                ),
+                                _RowLine(
+                                  t('Known gross profit', 'Gross profit'),
+                                  pesos(r.knownGrossProfit),
                                   bold: true,
                                 ),
-                              ],
-                            ],
-                          ),
-                          gap,
-                        ],
-                        if (_showSection(ReportSection.products)) ...[
-                          _ReportCard(
-                            title: t('7. Product Sales', '7. Benta ng Paninda'),
-                            children: [
-                              if (r.productSales.isEmpty)
+                                if (r.hasMissingCosts)
+                                  Container(
+                                    margin: const EdgeInsets.symmetric(
+                                      vertical: 6,
+                                    ),
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: c.warningSoft,
+                                      borderRadius: innerCorners,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          t(
+                                            'Warning: ${pesos(r.unknownCostSales)} of sales are missing costs.',
+                                            'Babala: ${pesos(r.unknownCostSales)} ng benta ay walang puhunan.',
+                                          ),
+                                          key: const ValueKey(
+                                            'report-missing-cost-warning',
+                                          ),
+                                          style: TextStyle(
+                                            color: c.warning,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          t(
+                                            'Historical cost corrections update known profit for the original sale period.',
+                                            'Ina-update ng pagtatama ng puhunan ang alam na tubo sa orihinal na petsa ng benta.',
+                                          ),
+                                          style: TextStyle(
+                                            color: c.textSecondary,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        OutlinedButton.icon(
+                                          key: const ValueKey(
+                                            'report-fix-costs-button',
+                                          ),
+                                          style: OutlinedButton.styleFrom(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            foregroundColor: c.warning,
+                                          ),
+                                          onPressed: _openCostCorrections,
+                                          icon: const Icon(
+                                            Icons.edit_note,
+                                            size: 16,
+                                          ),
+                                          label: Text(
+                                            t(
+                                              'Fix missing costs',
+                                              'Ayusin ang puhunan',
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                _RowLine(
+                                  t('Operating expenses', 'Mga gastos'),
+                                  pesos(r.expensesTotal),
+                                ),
+                                _RowLine(
+                                  t('Inventory losses', 'Lugi sa stock'),
+                                  pesos(r.inventoryLosses),
+                                ),
+                                if (r.inventoryLosses > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: 2,
+                                      bottom: 4,
+                                    ),
+                                    child: Text(
+                                      t(
+                                        'Expired, damaged, or missing stock reduces operating profit without changing cash or sales.',
+                                        'Binabawasan ng paso, sira, o nawawalang stock ang netong tubo nang walang bawas sa cash o benta.',
+                                      ),
+                                      style: TextStyle(
+                                        color: c.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                const Divider(),
+                                _RowLine(
+                                  t('Operating profit', 'Netong tubo'),
+                                  pesos(r.operatingProfit),
+                                  bold: true,
+                                ),
+                                const SizedBox(height: 4),
                                 Text(
                                   t(
-                                    'No product sales in this period.',
-                                    'Walang benta.',
+                                    'Known gross profit covers only sales with known costs. Operating profit = Known gross profit − Operating expenses − Inventory losses.',
+                                    'Saklaw lang ng gross profit ang bentang may alam na puhunan. Netong tubo = Gross profit − Mga gastos − Lugi sa stock.',
                                   ),
-                                )
-                              else
-                                for (final p in r.productSales)
-                                  _RowLine(
-                                    '${p.productName} (${p.piecesSold} pcs)',
-                                    pesos(p.revenue),
+                                  key: const ValueKey(
+                                    'report-profit-explanation',
                                   ),
-                            ],
-                          ),
-                          gap,
-                        ],
-                        if (_showSection(ReportSection.inventory))
-                          _ReportCard(
-                            title: t('8. Inventory', '8. Imbentaryo'),
-                            children: [
-                              _RowLine(
-                                t('Known inventory value', 'Alam na halaga'),
-                                pesos(r.totalKnownInventoryValue),
-                                bold: true,
-                              ),
-                              _RowLine(
-                                t('Low-stock alerts', 'Mababang stock'),
-                                '${r.lowStockCount}',
-                              ),
-                              for (final inv in r.inventory)
-                                _RowLine(
-                                  '${inv.productName}${inv.available <= 0 ? ' (OUT)' : (inv.isLowStock ? ' (LOW)' : '')}',
-                                  '${inv.available} pcs',
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 12,
+                                  ),
                                 ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ],
+                              ],
+                            ),
+                            gap,
+                          ],
+                          if (_showSection(ReportSection.payments)) ...[
+                            _ReportCard(
+                              title: t(
+                                '3. Payment Breakdown',
+                                '3. Paraan ng Bayad',
+                              ),
+                              children: [
+                                _RowLine('Cash', pesos(r.cashSales)),
+                                _RowLine('GCash', pesos(r.gcashSales)),
+                                _RowLine('Maya', pesos(r.mayaSales)),
+                                _RowLine(
+                                  t('New Utang', 'Bagong Utang'),
+                                  pesos(r.newUtangSales),
+                                ),
+                                const Divider(),
+                                _RowLine(
+                                  t(
+                                    'Utang collections (Cash)',
+                                    'Bayad utang (Cash)',
+                                  ),
+                                  pesos(r.cashRepaymentsNet),
+                                ),
+                                _RowLine(
+                                  t(
+                                    'Utang collections (Digital)',
+                                    'Bayad utang (Digital)',
+                                  ),
+                                  pesos(r.digitalRepaymentsNet),
+                                ),
+                              ],
+                            ),
+                            gap,
+                          ],
+                          if (_showSection(ReportSection.expenses)) ...[
+                            _ReportCard(
+                              title: t(
+                                '4. Expenses by Category',
+                                '4. Gastos bawat Kategorya',
+                              ),
+                              children: [
+                                if (r.expensesByCategory.isEmpty)
+                                  Text(
+                                    t(
+                                      'No expenses in this period.',
+                                      'Walang gastos.',
+                                    ),
+                                  )
+                                else
+                                  for (final cat in r.expensesByCategory)
+                                    _RowLine(
+                                      '${cat.category} (${cat.count})',
+                                      pesos(cat.total),
+                                    ),
+                              ],
+                            ),
+                            gap,
+                          ],
+                          if (_showSection(ReportSection.utang)) ...[
+                            _ReportCard(
+                              title: t('5. Utang Summary', '5. Buod ng Utang'),
+                              children: [
+                                _RowLine(
+                                  t('Total outstanding', 'Kabuuang utang'),
+                                  pesos(r.currentTotalUtang),
+                                  bold: true,
+                                ),
+                                for (final cust in r.customerBalances)
+                                  _RowLine(cust.nickname, pesos(cust.balance)),
+                              ],
+                            ),
+                            gap,
+                          ],
+                          if (_showSection(ReportSection.cash)) ...[
+                            _ReportCard(
+                              title: t('6. Cash Movement', '6. Galaw ng Cash'),
+                              children: [
+                                _RowLine(
+                                  t('Cash sales', 'Cash na benta'),
+                                  pesos(r.cashSales),
+                                ),
+                                _RowLine(
+                                  t('Cash repayments', 'Bayad utang (Cash)'),
+                                  pesos(r.cashRepaymentsNet),
+                                ),
+                                _RowLine(
+                                  t('Owner capital added', 'Dagdag puhunan'),
+                                  pesos(r.ownerCapitalIn),
+                                ),
+                                _RowLine(
+                                  t('Cash purchases', 'Cash na bili ng stock'),
+                                  pesos(-r.cashPurchases),
+                                ),
+                                _RowLine(
+                                  t('Cash expenses', 'Cash na gastos'),
+                                  pesos(-r.cashExpenses),
+                                ),
+                                _RowLine(
+                                  t(
+                                    'Owner cash withdrawals',
+                                    'Kinuha ng may-ari',
+                                  ),
+                                  pesos(-r.ownerCashWithdrawals),
+                                ),
+                                const Divider(),
+                                _RowLine(
+                                  t('Net cash movement', 'Kabuuang galaw'),
+                                  signedPesos(r.netCashMovement),
+                                  bold: true,
+                                ),
+                                if (r.openingCash != null) ...[
+                                  _RowLine(
+                                    t('Opening cash', 'Panukli'),
+                                    pesos(r.openingCash!),
+                                  ),
+                                  _RowLine(
+                                    t(
+                                      'Expected drawer cash',
+                                      'Inaasahang cash',
+                                    ),
+                                    pesos(r.expectedCash!),
+                                    bold: true,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            gap,
+                          ],
+                          if (_showSection(ReportSection.products)) ...[
+                            _ReportCard(
+                              title: t(
+                                '7. Product Sales',
+                                '7. Benta ng Paninda',
+                              ),
+                              children: [
+                                if (r.productSales.isEmpty)
+                                  Text(
+                                    t(
+                                      'No product sales in this period.',
+                                      'Walang benta.',
+                                    ),
+                                  )
+                                else
+                                  for (final p in r.productSales)
+                                    _RowLine(
+                                      '${p.productName} (${p.piecesSold} pcs)',
+                                      pesos(p.revenue),
+                                    ),
+                              ],
+                            ),
+                            gap,
+                          ],
+                          if (_showSection(ReportSection.inventory))
+                            _ReportCard(
+                              title: t('8. Inventory', '8. Imbentaryo'),
+                              children: [
+                                _RowLine(
+                                  t('Known inventory value', 'Alam na halaga'),
+                                  pesos(r.totalKnownInventoryValue),
+                                  bold: true,
+                                ),
+                                _RowLine(
+                                  t('Low-stock alerts', 'Mababang stock'),
+                                  '${r.lowStockCount}',
+                                ),
+                                for (final inv in r.inventory)
+                                  _RowLine(
+                                    '${inv.productName}${inv.available <= 0 ? ' (OUT)' : (inv.isLowStock ? ' (LOW)' : '')}',
+                                    '${inv.available} pcs',
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
               gap,

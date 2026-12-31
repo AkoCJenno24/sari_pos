@@ -223,74 +223,77 @@ class _SettingsPageState extends State<SettingsPage> {
     return DemoPage(
       title: t('Settings', 'Mga Setting'),
       activeTab: AppTab.settings,
+      maxContentWidth: 640,
       back: () => Navigator.maybePop(context),
       child: _loading
           ? const SariLoadingView()
           : ListView(
               padding: const EdgeInsets.only(top: 8, bottom: 60),
               children: [
-                Container(
-                  key: const ValueKey('settings-status-summary'),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: c.surface,
-                    borderRadius: corners,
-                    border: Border.all(color: c.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        t('Current Status', 'Kasalukuyang Status'),
-                        style: context.strongStyle.copyWith(fontSize: 15),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          _StatusPill(
-                            icon: Icons.workspace_premium_outlined,
-                            label: _planSummary(_entitlement, t.call),
-                            bg: c.primarySoft,
-                            fg: c.primaryStrong,
-                          ),
-                          _StatusPill(
-                            icon: _recovery.hasPendingChanges
-                                ? Icons.cloud_upload_outlined
-                                : Icons.cloud_done_outlined,
-                            label: _account == null
-                                ? t('Backup off', 'Walang backup')
-                                : (_recovery.hasPendingChanges
-                                      ? t(
-                                          '${_recovery.pendingCount} pending',
-                                          '${_recovery.pendingCount} nakabinbin',
-                                        )
-                                      : t('Backed up', 'Naka-backup')),
-                            bg: _recovery.hasPendingChanges
-                                ? c.warningSoft
-                                : c.elevatedSurface,
-                            fg: _recovery.hasPendingChanges
-                                ? c.warning
-                                : c.textSecondary,
-                          ),
-                          _StatusPill(
-                            icon: _lockConfig.enabled
-                                ? Icons.lock_outline
-                                : Icons.lock_open_outlined,
-                            label: _lockConfig.enabled
-                                ? t('Lock ON', 'Lock ON')
-                                : t('Lock OFF', 'Lock OFF'),
-                            bg: _lockConfig.enabled
-                                ? c.primarySoft
-                                : c.elevatedSurface,
-                            fg: _lockConfig.enabled
-                                ? c.primaryStrong
-                                : c.textSecondary,
-                          ),
-                        ],
-                      ),
-                    ],
+                MergeSemantics(
+                  child: Container(
+                    key: const ValueKey('settings-status-summary'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: corners,
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t('Current Status', 'Kasalukuyang Status'),
+                          style: context.strongStyle.copyWith(fontSize: 15),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _StatusPill(
+                              icon: Icons.workspace_premium_outlined,
+                              label: _planSummary(_entitlement, t.call),
+                              bg: c.primarySoft,
+                              fg: c.primaryStrong,
+                            ),
+                            _StatusPill(
+                              icon: _recovery.hasPendingChanges
+                                  ? Icons.cloud_upload_outlined
+                                  : Icons.cloud_done_outlined,
+                              label: _account == null
+                                  ? t('Backup off', 'Walang backup')
+                                  : (_recovery.hasPendingChanges
+                                        ? t(
+                                            '${_recovery.pendingCount} pending',
+                                            '${_recovery.pendingCount} nakabinbin',
+                                          )
+                                        : t('Backed up', 'Naka-backup')),
+                              bg: _recovery.hasPendingChanges
+                                  ? c.warningSoft
+                                  : c.elevatedSurface,
+                              fg: _recovery.hasPendingChanges
+                                  ? c.warning
+                                  : c.textSecondary,
+                            ),
+                            _StatusPill(
+                              icon: _lockConfig.enabled
+                                  ? Icons.lock_outline
+                                  : Icons.lock_open_outlined,
+                              label: _lockConfig.enabled
+                                  ? t('Lock ON', 'Lock ON')
+                                  : t('Lock OFF', 'Lock OFF'),
+                              bg: _lockConfig.enabled
+                                  ? c.primarySoft
+                                  : c.elevatedSurface,
+                              fg: _lockConfig.enabled
+                                  ? c.primaryStrong
+                                  : c.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -693,7 +696,7 @@ class _StatusPill extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: fg,
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
           ),

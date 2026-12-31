@@ -251,6 +251,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
     final t = Language.of(context);
     return DemoPage(
       title: t('Expenses', 'Mga gastos'),
+      maxContentWidth: 640,
       back: _saving ? null : () => Navigator.maybePop(context),
       child: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 56),

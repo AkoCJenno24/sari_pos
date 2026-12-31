@@ -24,6 +24,58 @@ const warning = Color(0xff92400e); // Warning / Utang Amber (AA+ on warm tint)
 const info = Color(0xff0369a1); // Sky Info
 const infoTint = Color(0xffe0f2fe); // Sky Info Soft BG
 
+/// Accessible category swatch palettes shared by category badges and product
+/// avatars across Light and Dark themes.
+({Color bg, Color fg, Color swatch}) sariCategoryPalette(
+  String colorKey, {
+  required bool dark,
+}) => switch (colorKey) {
+  'emerald' => (
+    bg: dark ? const Color(0x66065f46) : const Color(0xffd1fae5),
+    fg: dark ? const Color(0xff6ee7b7) : const Color(0xff065f46),
+    swatch: const Color(0xff10b981),
+  ),
+  'sky' => (
+    bg: dark ? const Color(0x66075985) : const Color(0xffe0f2fe),
+    fg: dark ? const Color(0xff7dd3fc) : const Color(0xff0369a1),
+    swatch: const Color(0xff0ea5e9),
+  ),
+  'amber' => (
+    bg: dark ? const Color(0x6692400e) : const Color(0xfffef3c7),
+    fg: dark ? const Color(0xfffcd34d) : const Color(0xff92400e),
+    swatch: const Color(0xfff59e0b),
+  ),
+  'orange' => (
+    bg: dark ? const Color(0x669a3412) : const Color(0xffffedd5),
+    fg: dark ? const Color(0xfffdba74) : const Color(0xff9a3412),
+    swatch: const Color(0xfff97316),
+  ),
+  'rose' => (
+    bg: dark ? const Color(0x669f1239) : const Color(0xffffe4e6),
+    fg: dark ? const Color(0xfffda4af) : const Color(0xff9f1239),
+    swatch: const Color(0xfff43f5e),
+  ),
+  'violet' => (
+    bg: dark ? const Color(0x665b21b6) : const Color(0xffede9fe),
+    fg: dark ? const Color(0xffc4b5fd) : const Color(0xff5b21b6),
+    swatch: const Color(0xff8b5cf6),
+  ),
+  'teal' => (
+    bg: dark ? const Color(0x66115e59) : const Color(0xffccfbf1),
+    fg: dark ? const Color(0xff5eead4) : const Color(0xff115e59),
+    swatch: const Color(0xff14b8a6),
+  ),
+  _ => (
+    bg: dark ? const Color(0x66334155) : const Color(0xfff1f5f9),
+    fg: dark ? const Color(0xffcbd5e1) : const Color(0xff334155),
+    swatch: const Color(0xff64748b),
+  ),
+};
+
+/// Accessible Maya e-wallet accent for payment-mix charts.
+Color sariMayaColor({required bool dark}) =>
+    dark ? const Color(0xffa78bfa) : const Color(0xff7c3aed);
+
 const double kRadiusCard = 16;
 const double kRadiusControl = 12;
 const double kRadiusInner = 10;
@@ -580,6 +632,8 @@ ThemeData _buildTheme(Brightness brightness, SariColors c) {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: c.primaryStrong,
+        minimumSize: const Size(48, 40),
+        tapTargetSize: MaterialTapTargetSize.padded,
         textStyle: const TextStyle(
           fontFamily: kFontBody,
           fontWeight: FontWeight.w600,
@@ -675,6 +729,7 @@ class DemoPage extends StatelessWidget {
     this.floatingActionButton,
     this.floatingActionButtonLocation,
     this.bottomNavigationBar,
+    this.maxContentWidth,
   });
   final Widget child;
   final String? title;
@@ -687,6 +742,7 @@ class DemoPage extends StatelessWidget {
   final Widget? floatingActionButton;
   final FloatingActionButtonLocation? floatingActionButtonLocation;
   final Widget? bottomNavigationBar;
+  final double? maxContentWidth;
   @override
   Widget build(BuildContext context) {
     final t = Language.of(context);
@@ -727,7 +783,7 @@ class DemoPage extends StatelessWidget {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: isWide ? 1040 : 480,
+                        maxWidth: isWide ? (maxContentWidth ?? 1040) : 480,
                       ),
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
@@ -883,7 +939,7 @@ class _GlobalBottomBar extends StatelessWidget {
       elevation: 10,
       shadowColor: Colors.black.withValues(alpha: 0.12),
       height:
-          68 + (MediaQuery.textScalerOf(context).scale(11) - 11).clamp(0, 24),
+          68 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0, 24),
       padding: EdgeInsets.zero,
       child: Center(
         child: ConstrainedBox(
@@ -898,6 +954,7 @@ class _GlobalBottomBar extends StatelessWidget {
                   label: t('Home', 'Home'),
                   tooltip: t('Dashboard', 'Dashboard'),
                   active: activeTab == AppTab.dashboard,
+                  pillHighlight: true,
                   onTap: () => actions.onDashboard(context),
                 ),
               ),
@@ -911,6 +968,7 @@ class _GlobalBottomBar extends StatelessWidget {
                       ? t('Products', 'Paninda')
                       : t('Products (Preview)', 'Paninda (Preview)'),
                   active: activeTab == AppTab.products,
+                  pillHighlight: true,
                   muted: !actions.productsAvailable,
                   onTap: activeTab == AppTab.products
                       ? null
@@ -962,6 +1020,7 @@ class _GlobalBottomBar extends StatelessWidget {
                       ? t('Customers', 'Mga Suki')
                       : t('Customers (Preview)', 'Mga Suki (Preview)'),
                   active: activeTab == AppTab.customers,
+                  pillHighlight: true,
                   muted: !actions.customersAvailable,
                   onTap: activeTab == AppTab.customers
                       ? null
@@ -977,6 +1036,7 @@ class _GlobalBottomBar extends StatelessWidget {
                   tooltip: t('More', 'Iba pa'),
                   active:
                       activeTab == AppTab.more || activeTab == AppTab.settings,
+                  pillHighlight: true,
                   onTap: activeTab == AppTab.more
                       ? null
                       : () => actions.onMore(context),
@@ -1154,42 +1214,53 @@ class _GlobalNavShortcut extends StatelessWidget {
     final color = muted
         ? c.textMuted
         : (active ? c.primaryStrong : c.textSecondary);
-    return Tooltip(
-      message: tooltip,
-      child: Opacity(
-        opacity: muted ? 0.55 : 1.0,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            decoration: pillHighlight && active
-                ? BoxDecoration(
-                    color: c.primarySoft,
-                    borderRadius: BorderRadius.circular(16),
-                  )
-                : null,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(active ? activeIcon : icon, color: color, size: 23),
-                const SizedBox(height: 2),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontFamily: kFontBody,
-                      color: color,
-                      fontSize: 11,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+    return Semantics(
+      button: true,
+      selected: active,
+      enabled: !muted,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Opacity(
+          opacity: muted ? 0.55 : 1.0,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: onTap,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                decoration: pillHighlight && active
+                    ? BoxDecoration(
+                        color: c.primarySoft,
+                        borderRadius: BorderRadius.circular(14),
+                      )
+                    : null,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(active ? activeIcon : icon, color: color, size: 23),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontFamily: kFontBody,
+                          color: color,
+                          fontSize: 12,
+                          fontWeight: active
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),

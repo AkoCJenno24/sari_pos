@@ -200,16 +200,22 @@ Future<void> _handleShortage(
         ),
       );
       if (updated == true && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              t(
-                'Stock updated. Tap confirm again to finish the sale.',
-                'Naayos ang stock. Pindutin ulit ang kumpirma.',
+        final remaining = await workspace.checkShortages(checkout.value);
+        if (!context.mounted) return;
+        if (remaining.isEmpty) {
+          await _submit(context, checkout);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                t(
+                  'Stock updated. Tap confirm again to finish the sale.',
+                  'Naayos ang stock. Pindutin ulit ang kumpirma.',
+                ),
               ),
             ),
-          ),
-        );
+          );
+        }
       }
     } finally {
       for (final c in controllers.values) {

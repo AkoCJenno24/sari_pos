@@ -43,6 +43,7 @@ class _AuthGateState extends State<AuthGate> {
       : null;
 
   bool _loading = true;
+  bool _loadError = false;
   AccountBinding? _account;
 
   @override
@@ -54,15 +55,37 @@ class _AuthGateState extends State<AuthGate> {
   Future<void> _loadAccount() async {
     final ws = _workspace;
     if (!widget.requireAuth || ws == null) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadError = false;
+        });
+      }
       return;
     }
-    final acct = await ws.getAccountBinding();
-    if (!mounted) return;
+    try {
+      final acct = await ws.getAccountBinding();
+      if (!mounted) return;
+      setState(() {
+        _account = acct;
+        _loading = false;
+        _loadError = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = true;
+      });
+    }
+  }
+
+  void _retryLoad() {
     setState(() {
-      _account = acct;
-      _loading = false;
+      _loading = true;
+      _loadError = false;
     });
+    _loadAccount();
   }
 
   @override
@@ -78,6 +101,23 @@ class _AuthGateState extends State<AuthGate> {
     }
     if (_loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_loadError) {
+      final t = Language.of(context);
+      return Scaffold(
+        body: SafeArea(
+          child: SariEmptyState(
+            icon: Icons.error_outline_rounded,
+            title: t('Cannot open local store', 'Hindi mabuksan ang tindahan'),
+            subtitle: t(
+              'Check device storage and retry.',
+              'Tingnan ang espasyo at subukang muli.',
+            ),
+            actionLabel: t('Retry', 'Subukang muli'),
+            onAction: _retryLoad,
+          ),
+        ),
+      );
     }
     final account = _account;
     if (account == null) {
@@ -725,7 +765,7 @@ class _LoginPageState extends State<LoginPage> {
                         kAppVersion,
                         style: TextStyle(
                           color: context.colors.textMuted,
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -782,7 +822,7 @@ class _PasswordStrengthIndicator extends StatelessWidget {
               empty ? t('Password strength', 'Lakas ng password') : label,
               style: TextStyle(
                 color: empty ? c.textSecondary : color,
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -831,7 +871,7 @@ class _RuleCheck extends StatelessWidget {
           label,
           style: TextStyle(
             color: color,
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: met ? FontWeight.w700 : FontWeight.w500,
           ),
         ),

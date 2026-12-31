@@ -181,11 +181,15 @@ class _CustomersPageState extends State<CustomersPage> {
         future: _customersFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError && _cachedCustomers == null) {
-            return Center(
-              child: FilledButton(
-                onPressed: _reload,
-                child: Text(t('Retry', 'Subukang muli')),
+            return SariEmptyState(
+              icon: Icons.error_outline_rounded,
+              title: t('Cannot load customers', 'Hindi mabuksan ang mga suki'),
+              subtitle: t(
+                'Check device storage and retry.',
+                'Tingnan ang espasyo at subukang muli.',
               ),
+              actionLabel: t('Retry', 'Subukang muli'),
+              onAction: _reload,
             );
           }
           if (snapshot.connectionState != ConnectionState.done &&
@@ -432,162 +436,188 @@ class _CustomersPageState extends State<CustomersPage> {
                           ),
                         ),
                       )
-                    : ListView.separated(
-                        padding: const EdgeInsets.only(top: 2, bottom: 16),
-                        itemCount: visible.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) {
-                          final customer = visible[index];
-                          final colors = context.colors;
-                          final hasDebt = customer.hasBalance;
-                          final availCredit = customer.availableCredit;
-                          return Container(
-                            decoration: BoxDecoration(
-                              borderRadius: corners,
-                              boxShadow: context.cardShadow,
-                            ),
-                            child: Material(
-                              color: colors.surface,
-                              borderRadius: corners,
-                              child: InkWell(
-                                key: ValueKey(
-                                  'customer-card-${customer.nickname}',
-                                ),
-                                borderRadius: corners,
-                                onTap: () async {
-                                  await Navigator.push<void>(
-                                    context,
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => CustomerDetailPage(
-                                        widget.workspace,
-                                        customer,
-                                        checkout: widget.checkout,
-                                        scanner: widget.scanner,
-                                      ),
-                                    ),
-                                  );
-                                  if (mounted) _reload();
-                                },
+                    : RefreshIndicator(
+                        onRefresh: () async {
+                          final next = _loadCustomers();
+                          setState(() {
+                            _customersFuture = next;
+                          });
+                          await next.then<void>((_) {}).catchError((_) {});
+                        },
+                        child: ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.only(top: 2, bottom: 16),
+                          itemCount: visible.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            final customer = visible[index];
+                            final colors = context.colors;
+                            final hasDebt = customer.hasBalance;
+                            final availCredit = customer.availableCredit;
+                            return MergeSemantics(
+                              child: Semantics(
+                                button: true,
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 12,
-                                  ),
                                   decoration: BoxDecoration(
                                     borderRadius: corners,
-                                    border: Border.all(
-                                      color: customer.isOverLimit
-                                          ? colors.danger.withValues(alpha: 0.5)
-                                          : colors.border,
-                                    ),
+                                    boxShadow: context.cardShadow,
                                   ),
-                                  child: Row(
-                                    children: [
-                                      CircleAvatar(
-                                        backgroundColor: customer.isOverLimit
-                                            ? colors.dangerSoft
-                                            : (hasDebt
-                                                  ? colors.warningSoft
-                                                  : colors.primarySoft),
-                                        child: Icon(
-                                          Icons.person_outline,
-                                          color: customer.isOverLimit
-                                              ? colors.danger
-                                              : (hasDebt
-                                                    ? colors.warning
-                                                    : colors.primary),
-                                        ),
+                                  child: Material(
+                                    color: colors.surface,
+                                    borderRadius: corners,
+                                    child: InkWell(
+                                      key: ValueKey(
+                                        'customer-card-${customer.nickname}',
                                       ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              customer.nickname,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: context.strongStyle
-                                                  .copyWith(fontSize: 15.5),
+                                      borderRadius: corners,
+                                      onTap: () async {
+                                        await Navigator.push<void>(
+                                          context,
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => CustomerDetailPage(
+                                              widget.workspace,
+                                              customer,
+                                              checkout: widget.checkout,
+                                              scanner: widget.scanner,
                                             ),
-                                            if (customer.creditLimit !=
-                                                null) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                customer.isOverLimit
-                                                    ? '${t("Over limit by", "Lampas nang")} ${pesos(customer.overLimitBy)}'
-                                                    : '${t("Limit", "Limit")} ${pesos(customer.creditLimit!)} · ${t("Avail", "Natitira")} ${pesos(availCredit!)}',
-                                                style: TextStyle(
-                                                  color: customer.isOverLimit
-                                                      ? colors.danger
-                                                      : colors.textSecondary,
-                                                  fontSize: 12,
-                                                  fontWeight:
+                                          ),
+                                        );
+                                        if (mounted) _reload();
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 12,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: corners,
+                                          border: Border.all(
+                                            color: customer.isOverLimit
+                                                ? colors.danger.withValues(
+                                                    alpha: 0.5,
+                                                  )
+                                                : colors.border,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            CircleAvatar(
+                                              backgroundColor:
+                                                  customer.isOverLimit
+                                                  ? colors.dangerSoft
+                                                  : (hasDebt
+                                                        ? colors.warningSoft
+                                                        : colors.primarySoft),
+                                              child: Icon(
+                                                Icons.person_outline,
+                                                color: customer.isOverLimit
+                                                    ? colors.danger
+                                                    : (hasDebt
+                                                          ? colors.warning
+                                                          : colors.primary),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    customer.nickname,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: context.strongStyle
+                                                        .copyWith(
+                                                          fontSize: 15.5,
+                                                        ),
+                                                  ),
+                                                  if (customer.creditLimit !=
+                                                      null) ...[
+                                                    const SizedBox(height: 2),
+                                                    Text(
                                                       customer.isOverLimit
-                                                      ? FontWeight.w700
-                                                      : FontWeight.normal,
-                                                ),
+                                                          ? '${t("Over limit by", "Lampas nang")} ${pesos(customer.overLimitBy)}'
+                                                          : '${t("Limit", "Limit")} ${pesos(customer.creditLimit!)} · ${t("Avail", "Natitira")} ${pesos(availCredit!)}',
+                                                      style: TextStyle(
+                                                        color:
+                                                            customer.isOverLimit
+                                                            ? colors.danger
+                                                            : colors
+                                                                  .textSecondary,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            customer.isOverLimit
+                                                            ? FontWeight.w700
+                                                            : FontWeight.normal,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                  if (customer.mobile !=
+                                                      null) ...[
+                                                    const SizedBox(height: 2),
+                                                    Text(
+                                                      customer.mobile!,
+                                                      style: TextStyle(
+                                                        color: colors.textMuted,
+                                                        fontSize: 12,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
                                               ),
-                                            ],
-                                            if (customer.mobile != null) ...[
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                customer.mobile!,
-                                                style: TextStyle(
-                                                  color: colors.textMuted,
-                                                  fontSize: 12,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.end,
+                                              children: [
+                                                MoneyText(
+                                                  pesos(customer.balance),
+                                                  style: TextStyle(
+                                                    color: customer.isOverLimit
+                                                        ? colors.danger
+                                                        : (hasDebt
+                                                              ? colors.warning
+                                                              : colors
+                                                                    .primaryStrong),
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.w800,
+                                                    fontFeatures: const [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
+                                                Text(
+                                                  hasDebt
+                                                      ? t('Owed', 'Utang')
+                                                      : t('Settled', 'Bayad'),
+                                                  style: TextStyle(
+                                                    color: colors.textMuted,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(width: 2),
+                                            Icon(
+                                              Icons.chevron_right,
+                                              size: 18,
+                                              color: colors.textMuted,
+                                            ),
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          MoneyText(
-                                            pesos(customer.balance),
-                                            style: TextStyle(
-                                              color: customer.isOverLimit
-                                                  ? colors.danger
-                                                  : (hasDebt
-                                                        ? colors.warning
-                                                        : colors.primaryStrong),
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w800,
-                                              fontFeatures: const [
-                                                FontFeature.tabularFigures(),
-                                              ],
-                                            ),
-                                          ),
-                                          Text(
-                                            hasDebt
-                                                ? t('Owed', 'Utang')
-                                                : t('Settled', 'Bayad'),
-                                            style: TextStyle(
-                                              color: colors.textMuted,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.chevron_right,
-                                        size: 18,
-                                        color: colors.textMuted,
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
               ),
             ],

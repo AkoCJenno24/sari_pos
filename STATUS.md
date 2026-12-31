@@ -741,3 +741,76 @@ The owner explicitly approved POS-001. POS-002 can proceed. No physical device r
 - Checks skipped and why
 - Owner feedback
 - Next action
+
+
+## 2026-12-31 | Dashboard critique pass (`/impeccable critique` then "run all")
+
+- Critique of `lib/features/dashboard`: 26/40 (Acceptable), 14 findings (0 P0, 3 P1, 8 P2, 3 P3). Snapshot in `.impeccable/critique/`.
+- Implemented in [dashboard.dart](lib/features/dashboard/dashboard.dart) and new [metric_card.dart](lib/features/dashboard/presentation/metric_card.dart):
+  - **F3:** Net profit card shows an amber warning icon and tint when some sales have no cost recorded ("partial" profit). The `missing cost` note is unchanged.
+  - **F6/F7:** The header date line now adds `N not backed up` when changes are pending, or `Backup failed` when auto-sync fails while online. Background sync failures are no longer fully silent.
+  - **F14:** Extracted the KPI tile into `MetricCard` (dashboard.dart: 2,351 to about 2,230 lines).
+- Tried and reverted because they pushed the stock alert and digital receipts cards below the fold and broke 3 existing tests: an "all days" scope label on the Utang card (F2), counted-cash and variance on the cash card (F8), and 13sp KPI subtitles (F5).
+- Not done: F1/F10/F13 (earlier distill pass already simplified the screen; owner direction needed), F4 (KPI chevrons were removed deliberately in an earlier pass), F9, F11, F12 (need owner decisions or storage design).
+- Verification: `dart format` clean; `flutter test` **201 / 201** passed; `flutter analyze` reports 46 infos, all `deprecated_member_use` for `package:flutter/material.dart` across the repo (SDK deprecation, one more in the new file), no errors or warnings. Not run on a physical device.
+- Next: owner decides on F2 scope labelling and F8 closing-cash display in a layout that keeps the alert visible; then `/impeccable polish`.
+- Owner acceptance: Pending.
+
+
+## 2026-12-31 | App-wide P1 foundations pass (`/impeccable critique lib` -> `typeset`, `audit`, `harden`, `polish`)
+
+- App-wide critique of `lib/` (32 presentation files): **27/40 (Acceptable)**, 16 findings (0 P0, 6 P1, 9 P2, 1 P3). Snapshot in `.impeccable/critique/2026-12-31T07-08-39Z__lib.md`.
+- Implemented P1 foundations (`F1–F5`) across 19 presentation files while preserving all existing widget `ValueKey`s and test strings:
+  - **F1 (Typography floor):** Raised all 38 sub-12sp (`10–11.5sp`) font sizes across `design.dart`, `analytics_charts.dart`, `analytics_page.dart`, `auth_gate.dart`, `categories_page.dart`, `edit_product_page.dart`, `inventory_page.dart`, `products_page.dart`, `receive_stock_page.dart`, `stock_adjustment_page.dart`, `subscription_plan_page.dart`, `customers_page.dart`, `history_page.dart`, `cash_drawer_page.dart`, `reports_page.dart`, `owner_lock_page.dart`, and `settings_page.dart` to a 12sp absolute floor (`0` sub-12sp occurrences remaining).
+  - **F2 & F3 (Navigation semantics, M3 active pill, touch targets):** Updated [design.dart](lib/app/design.dart) to add `Semantics(button: true, selected: active, enabled: !muted, label: tooltip)` and the M3 tonal active indicator pill (`pillHighlight: true`) to phone `_GlobalBottomBar` tabs, set `minimumSize: Size(48, 40)` + `tapTargetSize: MaterialTapTargetSize.padded` globally in `textButtonTheme`, and added `Semantics` to interactive chart bars in [analytics_charts.dart](lib/features/analytics/presentation/analytics_charts.dart) and product photo taps in [edit_product_page.dart](lib/features/catalog/presentation/edit_product_page.dart) and [products_page.dart](lib/features/catalog/presentation/products_page.dart).
+  - **F4 & F5 (Error recovery & launch safety):** Wrapped `AuthGate._loadAccount()` in [auth_gate.dart](lib/features/auth/presentation/auth_gate.dart) with `try/catch` and a `SariEmptyState` retry screen, and standardized 10 full-page `snapshot.hasError` branches (`customers_page.dart`, `analytics_page.dart`, `receive_stock_page.dart`, `selection.dart`, `categories_page.dart`, `inventory_page.dart`, `products_page.dart`, `history_page.dart`, `cash_drawer_page.dart`, `reports_page.dart`) onto `SariEmptyState`.
+- Verification: `dart format` clean across all 19 touched files; `flutter analyze` returned **0 errors / 0 warnings** (46 pre-existing SDK `deprecated_member_use` infos for `package:flutter/material.dart`); `flutter test` **201 / 201** passed; hot-reloaded live onto connected `itel S688LN` (Android 15).
+- Unresolved / Next: P2/P3 items from the `lib/` critique (`F6` dashboard KPI scope, `F7` wide/tablet layouts on secondary screens, `F8` raw hex colors outside `SariColors`, `F11` pull-to-refresh on secondary lists, `F12` `ThemeMode.system`, `F14` `Receipt` predictive Back, `F16` splitting large presentation files) remain open. Re-run `/impeccable critique lib` after visual review to check score progression.
+- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+
+
+## 2026-12-31 | App-wide Quick UX & visual wins (`F7`, `F8`, `F11`; `F10` preserved)
+
+- Re-ran `/impeccable critique lib`: score improved **27 → 30 / 40 (Good)** (snapshot `.impeccable/critique/2026-12-31T07-25-41Z__lib.md`), including live hardware visual verification on `itel S688LN` (Android 15).
+- Implemented the selected quick UX & visual wins across 8 files while keeping all existing widget `ValueKey`s and test strings intact:
+  - **F11 (Bottom-bar active pill inset):** Added `4dp` horizontal/vertical padding around `_GlobalNavShortcut` (`borderRadius: 14`) in [design.dart](lib/app/design.dart) so the active pill on `More` and other tabs has clean breathing room from `BottomAppBar` edges.
+  - **F8 (`ThemeMode.system` default):** Updated [main.dart](lib/main.dart) so `SariPos.initialDarkMode` is nullable and defaults to `ThemeMode.system` when no manual theme preference is saved, while `AppThemeMode` and `settings-dark-mode-toggle` reflect effective platform brightness and persist manual overrides.
+  - **F7 (Pull-to-refresh on secondary screens):** Added `RefreshIndicator` with `AlwaysScrollableScrollPhysics` to [products_page.dart](lib/features/catalog/presentation/products_page.dart), [customers_page.dart](lib/features/customers/presentation/customers_page.dart), [history_page.dart](lib/features/history/presentation/history_page.dart), [reports_page.dart](lib/features/reports/presentation/reports_page.dart), [analytics_page.dart](lib/features/analytics/presentation/analytics_page.dart), and [cash_drawer_page.dart](lib/features/money/presentation/cash_drawer_page.dart).
+  - **F10 (`Receipt` Back preserved):** Left `Receipt`'s `PopScope(canPop: false)` untouched because `widget_test.dart:1521` explicitly enforces the POS safety invariant (`Back immediately after confirmation keeps the receipt` so sukli/change is never accidentally dismissed).
+- Verification: `dart format` clean across all 8 touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
+- Unresolved / Next: Remaining open items from the `lib/` critique are `F1` (Dashboard KPI time-scope clarity), `F2` (consolidate inline `fontSize` overrides into `Theme.textTheme`), `F3` (list-card `MergeSemantics`), `F4` (move raw hex colors into `SariColors`), `F5` (wide/tablet layouts on secondary screens), and `F6`/`F9`/`F12`/`F13`/`F14`.
+- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+
+
+## 2026-12-31 | App-wide accessibility & design-token hygiene (`F3`, `F4`)
+
+- Re-ran `/impeccable critique lib`: score improved **27 → 30 → 32 / 40 (Good, 80%)** (snapshot `.impeccable/critique/2026-12-31T07-40-48Z__lib.md`), with live hardware Dashboard verification on `itel S688LN`.
+- Implemented `F3` and `F4` across 8 files while keeping all existing widget `ValueKey`s and test strings intact:
+  - **F4 (Design-token hygiene):** Centralized all 8 category swatch palettes (`sariCategoryPalette`) and the Maya e-wallet accent (`sariMayaColor`) in [design.dart](lib/app/design.dart), removing 38 raw `Color(0x...)` literals from [categories_page.dart](lib/features/catalog/presentation/categories_page.dart), [product_icons.dart](lib/features/catalog/presentation/product_icons.dart), and [analytics_charts.dart](lib/features/analytics/presentation/analytics_charts.dart). Only the 5 dark-backdrop/white-grid crop canvas colors in `product_photo_crop_page.dart` remain outside `design.dart`.
+  - **F3 (List-card `MergeSemantics`):** Wrapped primary interactive list cards (`_ProductGridCard`, `_ProductCard`, `customer-card-*`, `history-entry-*`) and the Settings `Current Status` summary card in `MergeSemantics` / `Semantics(button: ...)` across [products_page.dart](lib/features/catalog/presentation/products_page.dart), [customers_page.dart](lib/features/customers/presentation/customers_page.dart), [history_page.dart](lib/features/history/presentation/history_page.dart), and [settings_page.dart](lib/features/settings/presentation/settings_page.dart).
+- Verification: `dart format` clean across all 8 touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
+- Unresolved / Next: Remaining open items are `F1` (Dashboard KPI time-scope clarity), `F2` (inline `fontSize` consolidation), `F5` (wide/tablet layouts on secondary screens), `F6` (Filipino labels + inline help), `F7`–`F10`. Re-run `/impeccable critique lib` to verify the next score progression.
+- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+
+
+## 2026-12-31 | Wide-screen caps & contextual inline help (`F3`, `F4`)
+
+- Re-ran `/impeccable critique lib`: score improved **27 → 30 → 32 → 34 / 40 (Good, 85%)** (snapshot `.impeccable/critique/2026-12-31T07-47-49Z__lib.md`).
+- Implemented `F3` and `F4` across 8 files while preserving all existing widget `ValueKey`s and test strings:
+  - **F3 (Wide-screen width caps):** Added optional `maxContentWidth` to `DemoPage` in [design.dart](lib/app/design.dart) and applied a centered `640dp` wide-screen cap (`>= 600dp`) to [settings_page.dart](lib/features/settings/presentation/settings_page.dart), [reports_page.dart](lib/features/reports/presentation/reports_page.dart), [history_page.dart](lib/features/history/presentation/history_page.dart) (`Financial History` & `Sale Details`), [analytics_page.dart](lib/features/analytics/presentation/analytics_page.dart), [expenses_page.dart](lib/features/money/presentation/expenses_page.dart), [cash_drawer_page.dart](lib/features/money/presentation/cash_drawer_page.dart), and [stock_adjustment_page.dart](lib/features/catalog/presentation/stock_adjustment_page.dart), leaving Dashboard's 2-pane `1040dp` layout and compact phones untouched.
+  - **F4 (Contextual `?` help sheets):** Added trailing `?` help icon buttons with bilingual bottom sheets explaining Expected Drawer Cash / Closing Variance / Owner Moves on [cash_drawer_page.dart](lib/features/money/presentation/cash_drawer_page.dart) (`cash-drawer-help-button`) and Count Correction / Stock Loss on [stock_adjustment_page.dart](lib/features/catalog/presentation/stock_adjustment_page.dart) (`stock-adjustment-help-button`).
+- Verification: `dart format` clean across all 8 touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
+- Unresolved / Next: Re-run `/impeccable critique lib` to verify progression into the **Excellent (36+/40)** band.
+- Owner acceptance: Pending owner visual verification on `itel S688LN`.
+
+
+## 2026-12-31 | Final Dashboard & checkout shortage polish (`F1`, `F3`, `F5`, `F6`)
+
+- Re-ran `/impeccable critique lib`: score reached **36 / 40 (Excellent, 90%)** (`27 → 30 → 32 → 34 → 36`, snapshot `.impeccable/critique/2026-12-31T07-53-36Z__lib.md`).
+- Implemented the remaining quick polish items across [dashboard.dart](lib/features/dashboard/dashboard.dart) and [payment.dart](lib/features/checkout/presentation/payment.dart) while preserving all existing `ValueKey`s and test strings:
+  - **F1 (Scope cue & Filipino polish):** Updated `kpi-utang` label to `Total Utang` (`Kabuuang Utang`) on a single line (verified zero truncation on `itel S688LN` at elevated font scale, preserving above-the-fold alert visibility), and localized `Analytics` (`Pagsusuri`) and `Free` (`Libre`) in Filipino mode.
+  - **F5 (Morning prompt deduplication):** Hid the duplicate `No opening cash` subtitle on `kpi-cash` while `showMorningPrompt` is active.
+  - **F6 (Header `?` guide):** Added `dashboard-header-help` (`?` icon button) beside the connectivity icon in Dashboard's top bar, matching Cash Drawer and Stock Adjustments while keeping the bottom guide button intact.
+  - **F3 (1-tap shortage recovery):** After saving stock counts in `payment.dart`'s inline "Update Stock" dialog, re-checks shortages and automatically completes the sale (`_submit`) when no shortage remains.
+- Verification: `dart format` clean across both touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
+- Owner acceptance: Pending owner visual verification on `itel S688LN`.

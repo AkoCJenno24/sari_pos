@@ -144,25 +144,15 @@ class _SelectionState extends State<Selection> {
   Widget _catalog(AsyncSnapshot<List<StoreProduct>> snapshot, Sale sale) {
     final t = Language.of(context);
     if (snapshot.hasError && _cachedProducts == null) {
-      return Center(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                t(
-                  'Could not load products.',
-                  'Hindi mabuksan ang mga paninda.',
-                ),
-              ),
-              gap,
-              OutlinedButton(
-                onPressed: _refreshStock,
-                child: Text(t('Retry', 'Subukang muli')),
-              ),
-            ],
-          ),
+      return SariEmptyState(
+        icon: Icons.error_outline_rounded,
+        title: t('Could not load products.', 'Hindi mabuksan ang mga paninda.'),
+        subtitle: t(
+          'Check device storage and retry.',
+          'Tingnan ang espasyo at subukang muli.',
         ),
+        actionLabel: t('Retry', 'Subukang muli'),
+        onAction: _refreshStock,
       );
     }
     // The built-in demo catalog is only for sessions without a workspace.

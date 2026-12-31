@@ -73,6 +73,7 @@ class _HistoryPageState extends State<HistoryPage> {
     final t = Language.of(context);
     return DemoPage(
       title: t('Financial History', 'Kasaysayan'),
+      maxContentWidth: 640,
       back: () => Navigator.maybePop(context),
       trailing: TextButton.icon(
         key: const ValueKey('open-cost-corrections'),
@@ -96,24 +97,14 @@ class _HistoryPageState extends State<HistoryPage> {
         future: _historyFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  Text(
-                    t(
-                      'Could not load financial history. Check storage and retry.',
-                      'Hindi mabuksan ang kasaysayan. Subukang muli.',
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  gap,
-                  FilledButton(
-                    onPressed: _reload,
-                    child: Text(t('Retry', 'Subukang muli')),
-                  ),
-                ],
+            return SariEmptyState(
+              icon: Icons.error_outline_rounded,
+              title: t(
+                'Could not load financial history. Check storage and retry.',
+                'Hindi mabuksan ang kasaysayan. Subukang muli.',
               ),
+              actionLabel: t('Retry', 'Subukang muli'),
+              onAction: _reload,
             );
           }
           if (snapshot.connectionState != ConnectionState.done) {
@@ -173,202 +164,238 @@ class _HistoryPageState extends State<HistoryPage> {
                           ),
                         ),
                       )
-                    : ListView(
-                        padding: const EdgeInsets.only(bottom: 56),
-                        children: [
-                          for (final group in groups) ...[
-                            Padding(
-                              key: ValueKey(
-                                'history-day-${group.businessDate}',
-                              ),
-                              padding: const EdgeInsets.only(top: 6, bottom: 6),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    group.businessDate,
-                                    style: context.strongStyle.copyWith(
-                                      fontSize: 13.5,
-                                      color: c.textSecondary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: c.elevatedSurface,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      '${group.entries.length}',
-                                      style: TextStyle(
+                    : RefreshIndicator(
+                        onRefresh: () async {
+                          final next = widget.workspace.listFinancialHistory();
+                          setState(() {
+                            _historyFuture = next;
+                          });
+                          await next.then<void>((_) {}).catchError((_) {});
+                        },
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.only(bottom: 56),
+                          children: [
+                            for (final group in groups) ...[
+                              Padding(
+                                key: ValueKey(
+                                  'history-day-${group.businessDate}',
+                                ),
+                                padding: const EdgeInsets.only(
+                                  top: 6,
+                                  bottom: 6,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      group.businessDate,
+                                      style: context.strongStyle.copyWith(
+                                        fontSize: 13.5,
                                         color: c.textSecondary,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            for (final e in group.entries)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Material(
-                                  color: c.surface,
-                                  borderRadius: corners,
-                                  child: InkWell(
-                                    key: ValueKey(
-                                      'history-entry-${e.sequence}',
-                                    ),
-                                    borderRadius: corners,
-                                    onTap: e.kind == 'sale'
-                                        ? () async {
-                                            final changed =
-                                                await Navigator.push<bool>(
-                                                  context,
-                                                  MaterialPageRoute<bool>(
-                                                    builder: (_) =>
-                                                        SaleCorrectionPage(
-                                                          widget.workspace,
-                                                          e.operationId,
-                                                        ),
-                                                  ),
-                                                );
-                                            if (changed == true && mounted) {
-                                              _reload();
-                                            }
-                                          }
-                                        : null,
-                                    child: Container(
-                                      padding: const EdgeInsets.all(12),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
                                       decoration: BoxDecoration(
-                                        borderRadius: corners,
-                                        border: Border.all(
-                                          color: e.isVoided
-                                              ? c.danger
-                                              : (e.kind == 'sale_return'
-                                                    ? c.warning
-                                                    : c.border),
+                                        color: c.elevatedSurface,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        '${group.entries.length}',
+                                        style: TextStyle(
+                                          color: c.textSecondary,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              for (final e in group.entries)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: MergeSemantics(
+                                    child: Semantics(
+                                      button: e.kind == 'sale',
+                                      child: Material(
+                                        color: c.surface,
+                                        borderRadius: corners,
+                                        child: InkWell(
+                                          key: ValueKey(
+                                            'history-entry-${e.sequence}',
+                                          ),
+                                          borderRadius: corners,
+                                          onTap: e.kind == 'sale'
+                                              ? () async {
+                                                  final changed =
+                                                      await Navigator.push<
+                                                        bool
+                                                      >(
+                                                        context,
+                                                        MaterialPageRoute<bool>(
+                                                          builder: (_) =>
+                                                              SaleCorrectionPage(
+                                                                widget
+                                                                    .workspace,
+                                                                e.operationId,
+                                                              ),
+                                                        ),
+                                                      );
+                                                  if (changed == true &&
+                                                      mounted) {
+                                                    _reload();
+                                                  }
+                                                }
+                                              : null,
+                                          child: Container(
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              borderRadius: corners,
+                                              border: Border.all(
+                                                color: e.isVoided
+                                                    ? c.danger
+                                                    : (e.kind == 'sale_return'
+                                                          ? c.warning
+                                                          : c.border),
+                                              ),
+                                            ),
+                                            child: Row(
                                               children: [
-                                                Wrap(
-                                                  spacing: 6,
-                                                  runSpacing: 4,
-                                                  crossAxisAlignment:
-                                                      WrapCrossAlignment.center,
-                                                  children: [
-                                                    Text(
-                                                      e.title,
-                                                      style: context.strongStyle
-                                                          .copyWith(
-                                                            fontSize: 14.5,
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Wrap(
+                                                        spacing: 6,
+                                                        runSpacing: 4,
+                                                        crossAxisAlignment:
+                                                            WrapCrossAlignment
+                                                                .center,
+                                                        children: [
+                                                          Text(
+                                                            e.title,
+                                                            style: context
+                                                                .strongStyle
+                                                                .copyWith(
+                                                                  fontSize:
+                                                                      14.5,
+                                                                ),
                                                           ),
-                                                    ),
-                                                    if (e.isVoided)
-                                                      Container(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 6,
-                                                              vertical: 2,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color: c.dangerSoft,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                6,
+                                                          if (e.isVoided)
+                                                            Container(
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        6,
+                                                                    vertical: 2,
+                                                                  ),
+                                                              decoration: BoxDecoration(
+                                                                color: c
+                                                                    .dangerSoft,
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      6,
+                                                                    ),
                                                               ),
-                                                        ),
-                                                        child: Text(
-                                                          'VOIDED',
-                                                          style: TextStyle(
-                                                            color: c.danger,
-                                                            fontSize: 10.5,
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                          ),
-                                                        ),
-                                                      )
-                                                    else if (e.kind ==
-                                                        'sale_return')
-                                                      Container(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 6,
-                                                              vertical: 2,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color: c.warningSoft,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                6,
+                                                              child: Text(
+                                                                'VOIDED',
+                                                                style: TextStyle(
+                                                                  color:
+                                                                      c.danger,
+                                                                  fontSize: 12,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w800,
+                                                                ),
                                                               ),
-                                                        ),
-                                                        child: Text(
-                                                          t(
-                                                            'Item Return',
-                                                            'Balik Paninda',
-                                                          ),
-                                                          style: TextStyle(
-                                                            color: c.warning,
-                                                            fontSize: 10.5,
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                          ),
+                                                            )
+                                                          else if (e.kind ==
+                                                              'sale_return')
+                                                            Container(
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        6,
+                                                                    vertical: 2,
+                                                                  ),
+                                                              decoration: BoxDecoration(
+                                                                color: c
+                                                                    .warningSoft,
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      6,
+                                                                    ),
+                                                              ),
+                                                              child: Text(
+                                                                t(
+                                                                  'Item Return',
+                                                                  'Balik Paninda',
+                                                                ),
+                                                                style: TextStyle(
+                                                                  color:
+                                                                      c.warning,
+                                                                  fontSize: 12,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w800,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                        ],
+                                                      ),
+                                                      const SizedBox(height: 2),
+                                                      Text(
+                                                        e.summary,
+                                                        style: TextStyle(
+                                                          color:
+                                                              c.textSecondary,
+                                                          fontSize: 12.5,
                                                         ),
                                                       ),
-                                                  ],
-                                                ),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  e.summary,
-                                                  style: TextStyle(
-                                                    color: c.textSecondary,
-                                                    fontSize: 12.5,
+                                                      if (e.notes != null)
+                                                        Text(
+                                                          e.notes!,
+                                                          style:
+                                                              const TextStyle(
+                                                                fontSize: 12.5,
+                                                              ),
+                                                        ),
+                                                    ],
                                                   ),
                                                 ),
-                                                if (e.notes != null)
-                                                  Text(
-                                                    e.notes!,
-                                                    style: const TextStyle(
-                                                      fontSize: 12.5,
-                                                    ),
+                                                if (e.amount != null)
+                                                  MoneyText(
+                                                    pesos(e.amount!),
+                                                    style: context.strongStyle
+                                                        .copyWith(
+                                                          color: e.isVoided
+                                                              ? c.danger
+                                                              : c.primaryStrong,
+                                                        ),
+                                                  ),
+                                                if (e.kind == 'sale')
+                                                  Icon(
+                                                    Icons.chevron_right,
+                                                    color: c.textSecondary,
                                                   ),
                                               ],
                                             ),
                                           ),
-                                          if (e.amount != null)
-                                            MoneyText(
-                                              pesos(e.amount!),
-                                              style: context.strongStyle
-                                                  .copyWith(
-                                                    color: e.isVoided
-                                                        ? c.danger
-                                                        : c.primaryStrong,
-                                                  ),
-                                            ),
-                                          if (e.kind == 'sale')
-                                            Icon(
-                                              Icons.chevron_right,
-                                              color: c.textSecondary,
-                                            ),
-                                        ],
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
               ),
             ],
@@ -688,6 +715,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
     return DemoPage(
       title: t('Sale Details', 'Detalye ng Benta'),
       showBottomNav: false,
+      maxContentWidth: 640,
       back: () => Navigator.pop(context, _changed),
       child: FutureBuilder<SaleDetailRecord?>(
         future: _detailFuture,
@@ -738,7 +766,7 @@ class _SaleCorrectionPageState extends State<SaleCorrectionPage> {
                               t('Has returns', 'May naibalik'),
                               style: TextStyle(
                                 color: c.warning,
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),

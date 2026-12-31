@@ -281,23 +281,14 @@ class _ProductsPageState extends State<ProductsPage> {
             future: _dataFuture,
             builder: (context, snapshot) {
               if (snapshot.hasError && _cachedData == null) {
-                return Center(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      Text(
-                        t(
-                          'Cannot load products. Check device storage and retry.',
-                          'Hindi mabuksan ang mga paninda. Subukang muli.',
-                        ),
-                      ),
-                      gap,
-                      FilledButton(
-                        onPressed: _reload,
-                        child: Text(t('Retry', 'Subukang muli')),
-                      ),
-                    ],
+                return SariEmptyState(
+                  icon: Icons.error_outline_rounded,
+                  title: t(
+                    'Cannot load products. Check device storage and retry.',
+                    'Hindi mabuksan ang mga paninda. Subukang muli.',
                   ),
+                  actionLabel: t('Retry', 'Subukang muli'),
+                  onAction: _reload,
                 );
               }
               if (snapshot.connectionState != ConnectionState.done &&
@@ -584,79 +575,102 @@ class _ProductsPageState extends State<ProductsPage> {
                                     if (added == true && mounted) _reload();
                                   },
                           )
-                        : _gridView
-                        ? GridView.builder(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  mainAxisSpacing: 10,
-                                  crossAxisSpacing: 10,
-                                  mainAxisExtent: gridExtent,
-                                ),
-                            itemCount: visible.length,
-                            itemBuilder: (context, index) {
-                              final prod = visible[index];
-                              final catColor = prod.category == null
-                                  ? null
-                                  : resolveCategoryColorKey(
-                                      prod.category!,
-                                      customColors: categoryColors,
-                                    );
-                              return _ProductGridCard(
-                                prod,
-                                categoryColorKey: catColor,
-                                onTap: () async {
-                                  final changed = await Navigator.push<bool>(
-                                    context,
-                                    MaterialPageRoute<bool>(
-                                      builder: (_) => ProductUnitsPage(
-                                        widget.workspace,
-                                        prod,
-                                        scanner: widget.scanner,
-                                        photoPicker: widget.photoPicker,
-                                        categoryColorKey: catColor,
-                                      ),
-                                    ),
-                                  );
-                                  if (changed == true && mounted) _reload();
-                                },
-                              );
+                        : RefreshIndicator(
+                            onRefresh: () async {
+                              final next = _loadData();
+                              setState(() {
+                                _dataFuture = next;
+                              });
+                              await next.then<void>((_) {}).catchError((_) {});
                             },
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            itemCount: visible.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) {
-                              final prod = visible[index];
-                              final catColor = prod.category == null
-                                  ? null
-                                  : resolveCategoryColorKey(
-                                      prod.category!,
-                                      customColors: categoryColors,
-                                    );
-                              return _ProductCard(
-                                prod,
-                                categoryColorKey: catColor,
-                                onTap: () async {
-                                  final changed = await Navigator.push<bool>(
-                                    context,
-                                    MaterialPageRoute<bool>(
-                                      builder: (_) => ProductUnitsPage(
-                                        widget.workspace,
+                            child: _gridView
+                                ? GridView.builder(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    padding: const EdgeInsets.only(bottom: 16),
+                                    gridDelegate:
+                                        SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: 2,
+                                          mainAxisSpacing: 10,
+                                          crossAxisSpacing: 10,
+                                          mainAxisExtent: gridExtent,
+                                        ),
+                                    itemCount: visible.length,
+                                    itemBuilder: (context, index) {
+                                      final prod = visible[index];
+                                      final catColor = prod.category == null
+                                          ? null
+                                          : resolveCategoryColorKey(
+                                              prod.category!,
+                                              customColors: categoryColors,
+                                            );
+                                      return _ProductGridCard(
                                         prod,
-                                        scanner: widget.scanner,
-                                        photoPicker: widget.photoPicker,
                                         categoryColorKey: catColor,
-                                      ),
-                                    ),
-                                  );
-                                  if (changed == true && mounted) _reload();
-                                },
-                              );
-                            },
+                                        onTap: () async {
+                                          final changed =
+                                              await Navigator.push<bool>(
+                                                context,
+                                                MaterialPageRoute<bool>(
+                                                  builder: (_) =>
+                                                      ProductUnitsPage(
+                                                        widget.workspace,
+                                                        prod,
+                                                        scanner: widget.scanner,
+                                                        photoPicker:
+                                                            widget.photoPicker,
+                                                        categoryColorKey:
+                                                            catColor,
+                                                      ),
+                                                ),
+                                              );
+                                          if (changed == true && mounted)
+                                            _reload();
+                                        },
+                                      );
+                                    },
+                                  )
+                                : ListView.separated(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    padding: const EdgeInsets.only(bottom: 16),
+                                    itemCount: visible.length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(height: 10),
+                                    itemBuilder: (context, index) {
+                                      final prod = visible[index];
+                                      final catColor = prod.category == null
+                                          ? null
+                                          : resolveCategoryColorKey(
+                                              prod.category!,
+                                              customColors: categoryColors,
+                                            );
+                                      return _ProductCard(
+                                        prod,
+                                        categoryColorKey: catColor,
+                                        onTap: () async {
+                                          final changed =
+                                              await Navigator.push<bool>(
+                                                context,
+                                                MaterialPageRoute<bool>(
+                                                  builder: (_) =>
+                                                      ProductUnitsPage(
+                                                        widget.workspace,
+                                                        prod,
+                                                        scanner: widget.scanner,
+                                                        photoPicker:
+                                                            widget.photoPicker,
+                                                        categoryColorKey:
+                                                            catColor,
+                                                      ),
+                                                ),
+                                              );
+                                          if (changed == true && mounted)
+                                            _reload();
+                                        },
+                                      );
+                                    },
+                                  ),
                           ),
                   ),
                 ],
@@ -850,7 +864,7 @@ class _ProductStockBadge extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: fg,
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           fontFeatures: const [FontFeature.tabularFigures()],
         ),
@@ -874,97 +888,102 @@ class _ProductGridCard extends StatelessWidget {
     final c = context.colors;
     final hasBadges =
         product.category != null || product.hasPackUnits || product.tracked;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: corners,
-        boxShadow: context.cardShadow,
-      ),
-      child: Material(
-        color: c.surface,
-        borderRadius: corners,
-        child: InkWell(
-          key: ValueKey('product-card-${product.name}'),
-          borderRadius: corners,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: corners,
+            boxShadow: context.cardShadow,
+          ),
+          child: Material(
+            color: c.surface,
+            borderRadius: corners,
+            child: InkWell(
+              key: ValueKey('product-card-${product.name}'),
               borderRadius: corners,
-              border: Border.all(color: c.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+              onTap: onTap,
+              child: Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  borderRadius: corners,
+                  border: Border.all(color: c.border),
+                ),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ProductAvatar(
-                      imageKey: product.imageKey,
-                      radius: 20,
-                      iconSize: 22,
-                    ),
-                    const Spacer(),
-                    if (product.favorite)
-                      Icon(Icons.star, color: c.warning, size: 18),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: Text(
-                      product.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.strongStyle.copyWith(
-                        fontSize: 14,
-                        height: 1.2,
-                      ),
-                    ),
-                  ),
-                ),
-                if (hasBadges) ...[
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 3,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (product.category != null)
-                        CategoryBadge(
-                          name: product.category!,
-                          colorKey:
-                              categoryColorKey ??
-                              resolveCategoryColorKey(product.category!),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ProductAvatar(
+                          imageKey: product.imageKey,
+                          radius: 20,
+                          iconSize: 22,
                         ),
-                      if (product.tracked) _ProductStockBadge(product),
-                      if (product.hasPackUnits)
-                        Text(
-                          '+${product.packUnits.length} ${product.packUnits.length == 1 ? 'pack' : 'packs'}',
-                          style: TextStyle(
-                            color: c.textSecondary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
+                        const Spacer(),
+                        if (product.favorite)
+                          Icon(Icons.star, color: c.warning, size: 18),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: Text(
+                          product.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.strongStyle.copyWith(
+                            fontSize: 14,
+                            height: 1.2,
                           ),
                         ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    pesos(product.price),
-                    style: TextStyle(
-                      color: c.primaryStrong,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
+                    if (hasBadges) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 3,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (product.category != null)
+                            CategoryBadge(
+                              name: product.category!,
+                              colorKey:
+                                  categoryColorKey ??
+                                  resolveCategoryColorKey(product.category!),
+                            ),
+                          if (product.tracked) _ProductStockBadge(product),
+                          if (product.hasPackUnits)
+                            Text(
+                              '+${product.packUnits.length} ${product.packUnits.length == 1 ? 'pack' : 'packs'}',
+                              style: TextStyle(
+                                color: c.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        pesos(product.price),
+                        style: TextStyle(
+                          color: c.primaryStrong,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -988,112 +1007,123 @@ class _ProductCard extends StatelessWidget {
     final c = context.colors;
     final hasBadges =
         product.category != null || product.hasPackUnits || product.tracked;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: corners,
-        boxShadow: context.cardShadow,
-      ),
-      child: Material(
-        color: c.surface,
-        borderRadius: corners,
-        child: InkWell(
-          key: ValueKey('product-card-${product.name}'),
-          borderRadius: corners,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: corners,
+            boxShadow: context.cardShadow,
+          ),
+          child: Material(
+            color: c.surface,
+            borderRadius: corners,
+            child: InkWell(
+              key: ValueKey('product-card-${product.name}'),
               borderRadius: corners,
-              border: Border.all(color: c.border),
-            ),
-            child: Row(
-              children: [
-                ProductAvatar(
-                  imageKey: product.imageKey,
-                  radius: 22,
-                  iconSize: 24,
+              onTap: onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          text: product.name,
-                          children: [
-                            if (product.favorite)
-                              WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 4),
-                                  child: Icon(
-                                    Icons.star,
-                                    color: c.warning,
-                                    size: 16,
+                decoration: BoxDecoration(
+                  borderRadius: corners,
+                  border: Border.all(color: c.border),
+                ),
+                child: Row(
+                  children: [
+                    ProductAvatar(
+                      imageKey: product.imageKey,
+                      radius: 22,
+                      iconSize: 24,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text.rich(
+                            TextSpan(
+                              text: product.name,
+                              children: [
+                                if (product.favorite)
+                                  WidgetSpan(
+                                    alignment: PlaceholderAlignment.middle,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 4),
+                                      child: Icon(
+                                        Icons.star,
+                                        color: c.warning,
+                                        size: 16,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
+                              ],
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.strongStyle.copyWith(
+                              fontSize: 15,
+                              height: 1.2,
+                            ),
+                          ),
+                          if (hasBadges) ...[
+                            const SizedBox(height: 5),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (product.category != null)
+                                  CategoryBadge(
+                                    name: product.category!,
+                                    colorKey:
+                                        categoryColorKey ??
+                                        resolveCategoryColorKey(
+                                          product.category!,
+                                        ),
+                                  ),
+                                if (product.tracked)
+                                  _ProductStockBadge(product),
+                                if (product.hasPackUnits)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c.elevatedSurface,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '+${product.packUnits.length} ${product.packUnits.length == 1 ? 'pack' : 'packs'}',
+                                      style: TextStyle(
+                                        color: c.textSecondary,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ],
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.strongStyle.copyWith(
-                          fontSize: 15,
-                          height: 1.2,
-                        ),
+                        ],
                       ),
-                      if (hasBadges) ...[
-                        const SizedBox(height: 5),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (product.category != null)
-                              CategoryBadge(
-                                name: product.category!,
-                                colorKey:
-                                    categoryColorKey ??
-                                    resolveCategoryColorKey(product.category!),
-                              ),
-                            if (product.tracked) _ProductStockBadge(product),
-                            if (product.hasPackUnits)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: c.elevatedSurface,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  '+${product.packUnits.length} ${product.packUnits.length == 1 ? 'pack' : 'packs'}',
-                                  style: TextStyle(
-                                    color: c.textSecondary,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      pesos(product.price),
+                      style: TextStyle(
+                        color: c.primaryStrong,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Text(
-                  pesos(product.price),
-                  style: TextStyle(
-                    color: c.primaryStrong,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -2188,15 +2218,19 @@ class _AddProductPageState extends State<AddProductPage> {
                       children: [
                         Row(
                           children: [
-                            GestureDetector(
-                              onTap: hasPhoto && _rawPhotoBytes != null
-                                  ? _adjustPhoto
-                                  : null,
-                              child: ProductAvatar(
-                                key: const ValueKey('product-photo-preview'),
-                                imageKey: _imageKey,
-                                radius: 24,
-                                iconSize: 26,
+                            Semantics(
+                              button: hasPhoto && _rawPhotoBytes != null,
+                              label: t('Product photo', 'Larawan ng paninda'),
+                              child: GestureDetector(
+                                onTap: hasPhoto && _rawPhotoBytes != null
+                                    ? _adjustPhoto
+                                    : null,
+                                child: ProductAvatar(
+                                  key: const ValueKey('product-photo-preview'),
+                                  imageKey: _imageKey,
+                                  radius: 24,
+                                  iconSize: 26,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 10),

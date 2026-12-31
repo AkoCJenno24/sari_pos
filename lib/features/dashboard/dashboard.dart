@@ -32,6 +32,7 @@ import '../security/domain/owner_lock.dart';
 import '../security/presentation/owner_lock_page.dart';
 import '../settings/presentation/settings_page.dart';
 import 'domain/daily_summary.dart';
+import 'presentation/metric_card.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard(
@@ -71,6 +72,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   bool _locked = false;
   bool _isOnline = false;
   bool _autoSyncInFlight = false;
+  bool _syncFailed = false;
   bool _dismissedMorningPrompt = false;
   AppTab _activeTab = AppTab.dashboard;
   bool _productsMounted = false;
@@ -293,8 +295,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       await SyncActivity.instance.track(
         () => ws.autoSyncIfEligible(_gateway, recordDailyPoint: true),
       );
+      if (mounted && _syncFailed) setState(() => _syncFailed = false);
     } catch (_) {
       // Non-blocking: offline or transient cloud failures never interrupt POS.
+      // Surface a quiet status in the header so pending changes are explained.
+      if (mounted && !_syncFailed) setState(() => _syncFailed = true);
     } finally {
       _autoSyncInFlight = false;
     }
@@ -437,6 +442,19 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     ]);
   }
 
+  String _headerCaption(Language t, String businessDate) {
+    final date = _businessDate(t, businessDate);
+    if (_workspace == null) return date;
+    if (_syncFailed && _isOnline) {
+      return '$date · ${t('Backup failed', 'Hindi na-backup')}';
+    }
+    if (_recovery.hasPendingChanges) {
+      final n = _recovery.pendingCount;
+      return '$date · ${t('$n not backed up', '$n hindi pa naka-backup')}';
+    }
+    return date;
+  }
+
   Widget _buildDashboardHeader(
     BuildContext context,
     Language t,
@@ -455,7 +473,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         style: context.strongStyle.copyWith(fontSize: 19),
       ),
       Text(
-        _businessDate(t, businessDate),
+        _headerCaption(t, businessDate),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: context.captionStyle,
@@ -875,7 +893,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       PlanStatus.trialExpired ||
       PlanStatus.paidExpired ||
       PlanStatus.setupIncomplete => (
-        t('Free', 'Free'),
+        t('Free', 'Libre'),
         c.elevatedSurface,
         c.textSecondary,
         c.border,
@@ -1279,6 +1297,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }
 
     final profitIsLoss = summary.operatingProfit < 0;
+    // Profit is only partly known while some sales have no cost recorded.
+    final partialProfit = summary.hasMissingCosts && !profitIsLoss;
     final profitNotes = <String>[
       if (summary.hasMissingCosts)
         t(
@@ -1311,22 +1331,50 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     return DemoPage(
       header: _buildDashboardHeader(context, t, summary.businessDate),
       activeTab: AppTab.dashboard,
-      trailing: _buildConnectivityButton(context, t),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            key: const ValueKey('dashboard-header-help'),
+            tooltip: t(
+              'How daily totals work',
+              'Paano kinukwenta ang mga numero',
+            ),
+            onPressed: () => _showDailyTotalsGuide(context),
+            icon: Icon(
+              Icons.help_outline_rounded,
+              color: c.textSecondary,
+              size: 22,
+            ),
+          ),
+          _buildConnectivityButton(context, t),
+        ],
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxHeight < 620;
           final stackKpis = textScale >= 1.35 && constraints.maxWidth < 360;
 
-          final profitCard = _MetricCard(
+          final profitCard = MetricCard(
             key: const ValueKey('kpi-net-profit'),
             label: t('Net profit', 'Malinis na tubo'),
             value: pesos(summary.operatingProfit),
             valueColor: profitIsLoss ? c.danger : null,
             icon: profitIsLoss
                 ? Icons.trending_down_rounded
+                : partialProfit
+                ? Icons.warning_amber_rounded
                 : Icons.trending_up_rounded,
-            iconColor: profitIsLoss ? c.danger : c.primary,
-            iconBg: profitIsLoss ? c.dangerSoft : c.primarySoft,
+            iconColor: profitIsLoss
+                ? c.danger
+                : partialProfit
+                ? c.warning
+                : c.primary,
+            iconBg: profitIsLoss
+                ? c.dangerSoft
+                : partialProfit
+                ? c.warningSoft
+                : c.primarySoft,
             subtitle: profitNotes.isEmpty ? null : profitNotes.join(' · '),
             subtitleColor: summary.hasMissingCosts ? c.warning : null,
             compact: compact,
@@ -1343,7 +1391,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   ),
           );
 
-          final expensesCard = _MetricCard(
+          final expensesCard = MetricCard(
             key: const ValueKey('kpi-expenses'),
             label: t('Expenses', 'Gastos'),
             value: pesos(summary.expensesTotal),
@@ -1359,7 +1407,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 : () => open(ExpensesPage(workspace)),
           );
 
-          final cashCard = _MetricCard(
+          final cashCard = MetricCard(
             key: const ValueKey('kpi-cash'),
             label: summary.hasOpeningCash
                 ? t('Drawer cash', 'Cash sa kaha')
@@ -1370,12 +1418,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             icon: Icons.account_balance_wallet_outlined,
             iconColor: c.primary,
             iconBg: c.primarySoft,
-            subtitle: summary.hasOpeningCash
+            subtitle: summary.hasOpeningCash || showMorningPrompt
                 ? null
                 : t('No opening cash', 'Walang panukli'),
-            subtitleColor: summary.hasOpeningCash
+            subtitleColor: summary.hasOpeningCash || showMorningPrompt
                 ? null
-                : (showMorningPrompt ? c.textMuted : c.primaryStrong),
+                : c.primaryStrong,
             compact: compact,
             semanticHint: workspace == null
                 ? null
@@ -1385,9 +1433,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 : () => open(CashDrawerPage(workspace)),
           );
 
-          final utangCard = _MetricCard(
+          final utangCard = MetricCard(
             key: const ValueKey('kpi-utang'),
-            label: t('Utang', 'Utang'),
+            label: t('Total Utang', 'Kabuuang Utang'),
             value: pesos(summary.outstandingUtang),
             icon: Icons.assignment_outlined,
             iconColor: c.warning,
@@ -1548,7 +1596,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                                           Flexible(
                                             child: Text(
                                               isPremium
-                                                  ? 'Analytics'
+                                                  ? t('Analytics', 'Pagsusuri')
                                                   : t('Reports', 'Mga Ulat'),
                                               style: context.captionStyle
                                                   .copyWith(
@@ -2230,121 +2278,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
-    required this.compact,
-    this.valueColor,
-    this.subtitle,
-    this.subtitleColor,
-    this.semanticHint,
-    this.onTap,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
-  final bool compact;
-  final Color? valueColor;
-  final String? subtitle;
-  final Color? subtitleColor;
-  final String? semanticHint;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return MergeSemantics(
-      child: Semantics(
-        button: onTap != null,
-        hint: semanticHint,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: corners,
-            boxShadow: context.cardShadow,
-          ),
-          child: Material(
-            color: c.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: corners,
-              side: BorderSide(color: c.border),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              child: Container(
-                constraints: BoxConstraints(minHeight: compact ? 66 : 78),
-                padding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: compact ? 7 : 10,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: iconBg,
-                            borderRadius: innerCorners,
-                          ),
-                          child: Icon(icon, color: iconColor, size: 16),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.captionStyle.copyWith(
-                              color: c.textSecondary,
-                              fontSize: 13,
-                              height: 1.15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: compact ? 6 : 9),
-                    MoneyText(
-                      value,
-                      style: context.kpiAmountStyle.copyWith(color: valueColor),
-                    ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle!,
-                        style: context.captionStyle.copyWith(
-                          color: subtitleColor,
-                          height: 1.2,
-                          fontWeight: subtitleColor != null
-                              ? FontWeight.w600
-                              : null,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

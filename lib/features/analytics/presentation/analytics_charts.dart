@@ -339,54 +339,59 @@ class _BarColumn extends StatelessWidget {
         : 3.0;
     final barVisualWidth = math.max(6.0, math.min(width - 6, 22.0));
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        width: width,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            SizedBox(
-              height: chartHeight,
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: barVisualWidth,
-                  height: barHeight,
-                  decoration: BoxDecoration(
-                    color: fraction <= 0
-                        ? zeroTrack
-                        : (selected ? primary : muted),
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(6),
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: width,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              SizedBox(
+                height: chartHeight,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: barVisualWidth,
+                    height: barHeight,
+                    decoration: BoxDecoration(
+                      color: fraction <= 0
+                          ? zeroTrack
+                          : (selected ? primary : muted),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(6),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 16,
-              child: showLabel
-                  ? FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        style: TextStyle(
-                          color: selected ? primary : labelColor,
-                          fontSize: 10,
-                          fontWeight: selected
-                              ? FontWeight.w800
-                              : FontWeight.w500,
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 16,
+                child: showLabel
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: selected ? primary : labelColor,
+                            fontSize: 12,
+                            fontWeight: selected
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                          ),
                         ),
-                      ),
-                    )
-                  : null,
-            ),
-          ],
+                      )
+                    : null,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -404,7 +409,7 @@ class PaymentMixBar extends StatelessWidget {
     return switch (method) {
       'cash' => c.primary,
       'gcash' => c.info,
-      'maya' => isDark ? const Color(0xffa78bfa) : const Color(0xff7c3aed),
+      'maya' => sariMayaColor(dark: isDark),
       'utang' => c.warning,
       _ => c.textMuted,
     };

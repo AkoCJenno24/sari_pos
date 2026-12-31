@@ -76,23 +76,14 @@ class _InventoryPageState extends State<InventoryPage> {
         future: _dataFuture,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  Text(
-                    t(
-                      'Cannot load inventory. Check device storage and retry.',
-                      'Hindi mabuksan ang imbentaryo. Subukang muli.',
-                    ),
-                  ),
-                  gap,
-                  FilledButton(
-                    onPressed: _reload,
-                    child: Text(t('Retry', 'Subukang muli')),
-                  ),
-                ],
+            return SariEmptyState(
+              icon: Icons.error_outline_rounded,
+              title: t(
+                'Cannot load inventory. Check device storage and retry.',
+                'Hindi mabuksan ang imbentaryo. Subukang muli.',
               ),
+              actionLabel: t('Retry', 'Subukang muli'),
+              onAction: _reload,
             );
           }
           if (snapshot.connectionState != ConnectionState.done) {
@@ -485,7 +476,7 @@ class _InventoryStat extends StatelessWidget {
               maxLines: 1,
               style: TextStyle(
                 color: c.textSecondary,
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -674,7 +665,7 @@ class _InventoryCard extends StatelessWidget {
                               t('Shortage', 'Kulang (negatibo)'),
                               style: TextStyle(
                                 color: c.danger,
-                                fontSize: 11,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -696,7 +687,7 @@ class _InventoryCard extends StatelessWidget {
                               t('Out of stock', 'Ubos na'),
                               style: TextStyle(
                                 color: c.danger,
-                                fontSize: 11,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -718,7 +709,7 @@ class _InventoryCard extends StatelessWidget {
                               '${t("Low stock", "Mababa")} (< ${product.lowStockThreshold})',
                               style: TextStyle(
                                 color: c.warning,
-                                fontSize: 11,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -740,7 +731,7 @@ class _InventoryCard extends StatelessWidget {
                               t('Missing cost', 'Walang puhunan'),
                               style: TextStyle(
                                 color: c.warning,
-                                fontSize: 11,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -793,7 +784,7 @@ class _InventoryCard extends StatelessWidget {
                     t('Adjust ›', 'Ayusin ›'),
                     style: TextStyle(
                       color: c.textSecondary,
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

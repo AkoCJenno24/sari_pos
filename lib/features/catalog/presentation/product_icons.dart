@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/design.dart';
 import 'product_photo_image_native.dart'
     if (dart.library.html) 'product_photo_image_web.dart';
 
@@ -26,38 +27,18 @@ String productIconLabel(String key, String Function(String, String) t) =>
 ({IconData icon, Color fg, Color bg}) productVisual(
   String? key, {
   bool dark = false,
-}) => switch (key) {
-  'coffee' => (
-    icon: Icons.coffee,
-    fg: dark ? const Color(0xfffcd34d) : const Color(0xffb45309),
-    bg: dark ? const Color(0x6692400e) : const Color(0xfffef3c7),
-  ),
-  'soap' => (
-    icon: Icons.soap_outlined,
-    fg: dark ? const Color(0xffc4b5fd) : const Color(0xff7c3aed),
-    bg: dark ? const Color(0x665b21b6) : const Color(0xffede9fe),
-  ),
-  'drink' => (
-    icon: Icons.local_drink_outlined,
-    fg: dark ? const Color(0xff7dd3fc) : const Color(0xff0284c7),
-    bg: dark ? const Color(0x66075985) : const Color(0xffe0f2fe),
-  ),
-  'snack' => (
-    icon: Icons.cookie_outlined,
-    fg: dark ? const Color(0xfffbbf24) : const Color(0xffd97706),
-    bg: dark ? const Color(0x6692400e) : const Color(0xfffef3c7),
-  ),
-  'canned' => (
-    icon: Icons.inventory_2_outlined,
-    fg: dark ? const Color(0xfffdba74) : const Color(0xffea580c),
-    bg: dark ? const Color(0x669a3412) : const Color(0xffffedd5),
-  ),
-  _ => (
-    icon: Icons.shopping_bag_outlined,
-    fg: dark ? const Color(0xff6ee7b7) : const Color(0xff059669),
-    bg: dark ? const Color(0x66065f46) : const Color(0xffdcfce7),
-  ),
-};
+}) {
+  final (IconData icon, String paletteKey) = switch (key) {
+    'coffee' => (Icons.coffee, 'amber'),
+    'soap' => (Icons.soap_outlined, 'violet'),
+    'drink' => (Icons.local_drink_outlined, 'sky'),
+    'snack' => (Icons.cookie_outlined, 'amber'),
+    'canned' => (Icons.inventory_2_outlined, 'orange'),
+    _ => (Icons.shopping_bag_outlined, 'emerald'),
+  };
+  final palette = sariCategoryPalette(paletteKey, dark: dark);
+  return (icon: icon, fg: palette.fg, bg: palette.bg);
+}
 
 /// Renders a product's local photo when available, or gracefully falls back to
 /// its colored category icon (including on Web or after cross-device restore).

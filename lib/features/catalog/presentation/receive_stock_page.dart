@@ -331,13 +331,20 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
           future: _productsFuture,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return Center(
-                child: FilledButton(
-                  onPressed: () => setState(() {
-                    _productsFuture = widget.workspace.listProducts();
-                  }),
-                  child: Text(t('Retry', 'Subukang muli')),
+              return SariEmptyState(
+                icon: Icons.error_outline_rounded,
+                title: t(
+                  'Cannot load products',
+                  'Hindi mabuksan ang mga paninda',
                 ),
+                subtitle: t(
+                  'Check device storage and retry.',
+                  'Tingnan ang espasyo at subukang muli.',
+                ),
+                actionLabel: t('Retry', 'Subukang muli'),
+                onAction: () => setState(() {
+                  _productsFuture = widget.workspace.listProducts();
+                }),
               );
             }
             if (snapshot.connectionState != ConnectionState.done) {
@@ -428,7 +435,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                         : '${_selectedProduct!.available ?? 0} ${t("pcs", "piraso")}',
                                     style: TextStyle(
                                       color: context.colors.textSecondary,
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -696,7 +703,7 @@ class _ReceiveStockPageState extends State<ReceiveStockPage> {
                                         ),
                                   style: TextStyle(
                                     color: context.colors.textSecondary,
-                                    fontSize: 11.5,
+                                    fontSize: 12,
                                   ),
                                 ),
                               ],

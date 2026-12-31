@@ -346,14 +346,18 @@ class _EditProductPageState extends State<EditProductPage> {
                       children: [
                         Row(
                           children: [
-                            GestureDetector(
-                              onTap: hasPhoto && _rawPhotoBytes != null
-                                  ? _adjustPhoto
-                                  : null,
-                              child: ProductAvatar(
-                                imageKey: _imageKey,
-                                radius: 24,
-                                iconSize: 26,
+                            Semantics(
+                              button: hasPhoto && _rawPhotoBytes != null,
+                              label: t('Product photo', 'Larawan ng paninda'),
+                              child: GestureDetector(
+                                onTap: hasPhoto && _rawPhotoBytes != null
+                                    ? _adjustPhoto
+                                    : null,
+                                child: ProductAvatar(
+                                  imageKey: _imageKey,
+                                  radius: 24,
+                                  iconSize: 26,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -375,7 +379,7 @@ class _EditProductPageState extends State<EditProductPage> {
                                       ),
                                       style: TextStyle(
                                         color: c.textSecondary,
-                                        fontSize: 11.5,
+                                        fontSize: 12,
                                       ),
                                     ),
                                 ],
