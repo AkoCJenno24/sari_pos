@@ -88,10 +88,75 @@ class _SelectionState extends State<Selection> {
     });
   }
 
+  ContinuousScanFeedback _applyScannedBarcode(
+    Language t,
+    List<StoreProduct> products,
+    String code,
+  ) {
+    final match = findUnitByBarcode(products, code);
+    if (match == null) {
+      return (
+        found: false,
+        message: t(
+          'No product found for barcode $code.',
+          'Walang panindang tugma sa barcode $code.',
+        ),
+      );
+    }
+    if (match.unit.isBase) {
+      checkout.add(match.product.toSaleProduct());
+    } else {
+      checkout.addUnit(match.product.toUnitSaleLine(match.unit));
+    }
+    final addedLabel = match.unit.isBase
+        ? match.product.name
+        : '${match.product.name} (${match.unit.label})';
+    return (
+      found: true,
+      message: t('Added 1 $addedLabel', 'Nadagdag: 1 $addedLabel'),
+    );
+  }
+
   Future<void> _scanBarcode(List<StoreProduct> products) async {
     final t = Language.of(context);
     final messenger = ScaffoldMessenger.of(context);
     FocusScope.of(context).unfocus();
+
+    if (widget.scanner case final ContinuousBarcodeScanner continuous) {
+      final status = await continuous.scanContinuous(
+        context,
+        onCode: (code) {
+          if (mounted && _scannerNotice != null) {
+            setState(() => _scannerNotice = null);
+          }
+          return _applyScannedBarcode(t, products, code);
+        },
+        summaryListenable: checkout,
+        summaryBuilder: () {
+          final sale = checkout.value;
+          final count = sale.count;
+          if (count == 0) {
+            return t('Scan items to add', 'Mag-scan ng paninda');
+          }
+          return t(
+            '$count ${count == 1 ? 'item' : 'items'} · ${pesos(sale.total)}',
+            '$count piraso · ${pesos(sale.total)}',
+          );
+        },
+      );
+      if (!mounted) return;
+      if (status == ScanStatus.permissionDenied ||
+          status == ScanStatus.unavailable) {
+        setState(() {
+          _scannerNotice = t(
+            'Camera access is unavailable. Use name search or tap items below.',
+            'Hindi magamit ang camera. Maghanap gamit ang pangalan o pumili sa ibaba.',
+          );
+        });
+      }
+      return;
+    }
+
     final result = await widget.scanner.scan(context);
     if (!mounted) return;
 
@@ -109,33 +174,12 @@ class _SelectionState extends State<Selection> {
         return;
       case ScanStatus.scanned:
         final code = result.code ?? '';
-        final match = findUnitByBarcode(products, code);
         setState(() => _scannerNotice = null);
-        if (match == null) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                t(
-                  'No product found for barcode $code.',
-                  'Walang panindang tugma sa barcode $code.',
-                ),
-              ),
-            ),
-          );
-          return;
-        }
-        if (match.unit.isBase) {
-          checkout.add(match.product.toSaleProduct());
-        } else {
-          checkout.addUnit(match.product.toUnitSaleLine(match.unit));
-        }
-        final addedLabel = match.unit.isBase
-            ? match.product.name
-            : '${match.product.name} (${match.unit.label})';
+        final feedback = _applyScannedBarcode(t, products, code);
         messenger.showSnackBar(
           SnackBar(
-            duration: const Duration(seconds: 2),
-            content: Text(t('Added 1 $addedLabel', 'Nadagdag: 1 $addedLabel')),
+            duration: Duration(seconds: feedback.found ? 2 : 4),
+            content: Text(feedback.message),
           ),
         );
     }

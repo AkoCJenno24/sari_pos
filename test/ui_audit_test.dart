@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:sari_pos/app/design.dart';
+import 'package:sari_pos/features/catalog/application/barcode_scanner.dart';
 import 'package:sari_pos/features/catalog/domain/product.dart';
 import 'package:sari_pos/features/catalog/domain/stock_adjustment.dart';
 import 'package:sari_pos/features/checkout/domain/quick_sale.dart';
@@ -937,4 +938,77 @@ void main() {
       expect(sukiOpacity.opacity, lessThan(1.0));
     },
   );
+
+  testWidgets(
+    'Checkout continuous barcode scan adds multiple items without closing and updates live summary',
+    (tester) async {
+      final db = StoreDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final store = LocalSales(db);
+      await store.addProduct(
+        const NewProductInput(
+          name: 'Lucky Me',
+          price: 1500,
+          barcode: '480001',
+          tracked: false,
+        ),
+      );
+      final feedbacks = <ContinuousScanFeedback>[];
+      final summaries = <String>[];
+      final scanner = _FakeContinuousScanner((onCode, summaryBuilder) {
+        feedbacks.add(onCode('480001'));
+        summaries.add(summaryBuilder!());
+        feedbacks.add(onCode('480001'));
+        summaries.add(summaryBuilder());
+        feedbacks.add(onCode('999999'));
+        summaries.add(summaryBuilder());
+      });
+
+      await tester.pumpWidget(SariPos(store: store, scanner: scanner));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('fab-new-sale')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('scan-barcode')));
+      await tester.pumpAndSettle();
+
+      expect(feedbacks.length, 3);
+      expect(feedbacks[0].found, isTrue);
+      expect(feedbacks[0].message, 'Added 1 Lucky Me');
+      expect(feedbacks[1].found, isTrue);
+      expect(feedbacks[2].found, isFalse);
+      expect(feedbacks[2].message, contains('999999'));
+      expect(summaries, [
+        '1 item · ₱15.00',
+        '2 items · ₱30.00',
+        '2 items · ₱30.00',
+      ]);
+      // Basket on Selection reflects both scanned items.
+      expect(find.textContaining('₱30.00'), findsWidgets);
+    },
+  );
+}
+
+class _FakeContinuousScanner implements ContinuousBarcodeScanner {
+  _FakeContinuousScanner(this.onOpen);
+  final void Function(
+    ContinuousScanFeedback Function(String code) onCode,
+    String Function()? summaryBuilder,
+  )
+  onOpen;
+
+  @override
+  Future<ScanResult> scan(BuildContext context) async =>
+      (status: ScanStatus.cancelled, code: null);
+
+  @override
+  Future<ScanStatus> scanContinuous(
+    BuildContext context, {
+    required ContinuousScanFeedback Function(String code) onCode,
+    Listenable? summaryListenable,
+    String Function()? summaryBuilder,
+  }) async {
+    onOpen(onCode, summaryBuilder);
+    return ScanStatus.scanned;
+  }
 }

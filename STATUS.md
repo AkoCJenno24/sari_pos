@@ -815,3 +815,22 @@ The owner explicitly approved POS-001. POS-002 can proceed. No physical device r
   - **F3 (1-tap shortage recovery):** After saving stock counts in `payment.dart`'s inline "Update Stock" dialog, re-checks shortages and automatically completes the sale (`_submit`) when no shortage remains.
 - Verification: `dart format` clean across both touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **201 / 201** passed; hot-reloaded live onto `itel S688LN`.
 - Owner acceptance: Approved 31 December 2026 by owner (verified on physical `itel S688LN`).
+
+
+## 2026-12-31 | Continuous barcode scan mode during checkout
+
+- Added continuous multi-item barcode scanning for `+ Sell` checkout while preserving single-scan behavior for product search, product forms, and stock receiving:
+  - Added `ContinuousBarcodeScanner` interface and `ContinuousScanFeedback` typedef in [barcode_scanner.dart](lib/features/catalog/application/barcode_scanner.dart) so existing `BarcodeScanner` implementations remain backwards-compatible.
+  - Updated [native_barcode_scanner.dart](lib/features/catalog/application/native_barcode_scanner.dart) (`_CameraBarcodePage`) to stay open in continuous mode with a 1.4s same-item cooldown (0.5s between distinct barcodes), haptic feedback, an inline top emerald/red scan feedback banner (`continuous-scan-feedback`), manual barcode entry without closing, a live basket count/total bar, and a **Done** (`Tapos na`, `continuous-scan-done`) button.
+  - Wired [selection.dart](lib/features/checkout/presentation/selection.dart) (`_scanBarcode`) to use `scanContinuous` when the scanner supports it, updating the basket and live summary on every scan.
+- Verification: `dart format` clean across all 4 touched files; `flutter analyze` returned **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); `flutter test` **202 / 202** passed (including the new continuous-scan widget test in [ui_audit_test.dart](test/ui_audit_test.dart)); hot-reloaded live onto `itel S688LN`.
+- Owner acceptance: Pending owner physical-camera verification on `itel S688LN`.
+
+
+## 2026-12-31 | Native POS barcode scan beep sound
+
+- Added offline native barcode scan audio feedback with zero extra dependencies:
+  - Added `MethodChannel("ph.saripos.app/scan_sound")` in [MainActivity.kt](android/app/src/main/kotlin/ph/saripos/app/MainActivity.kt) backed by Android `ToneGenerator` (`TONE_PROP_BEEP` 120ms for matched scans, `TONE_PROP_NACK` 200ms for unknown barcodes; cleanly released in `onDestroy()`).
+  - Wired `_playScanSound` (with graceful `SystemSound.play(SystemSoundType.click)` fallback on non-Android/test environments) and a top-bar mute/unmute toggle (`scanner-sound-toggle`) in [native_barcode_scanner.dart](lib/features/catalog/application/native_barcode_scanner.dart).
+- Verification: `dart format` clean; `flutter analyze` **0 errors / 0 warnings** (48 pre-existing SDK `deprecated_member_use` infos); rebuilding debug APK on `itel S688LN` so native Kotlin changes take effect.
+- Owner acceptance: Pending owner physical-device audio check on `itel S688LN`.

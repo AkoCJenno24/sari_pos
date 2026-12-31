@@ -7,8 +7,21 @@ enum ScanStatus { scanned, cancelled, permissionDenied, unavailable }
 
 typedef ScanResult = ({ScanStatus status, String? code});
 
+typedef ContinuousScanFeedback = ({bool found, String message});
+
 abstract interface class BarcodeScanner {
   Future<ScanResult> scan(BuildContext context);
+}
+
+/// Optional capability for camera scanners that stay open across multiple scans
+/// during checkout until the cashier taps Done or navigates back.
+abstract interface class ContinuousBarcodeScanner implements BarcodeScanner {
+  Future<ScanStatus> scanContinuous(
+    BuildContext context, {
+    required ContinuousScanFeedback Function(String code) onCode,
+    Listenable? summaryListenable,
+    String Function()? summaryBuilder,
+  });
 }
 
 /// Offline barcode entry dialog that works without camera plugins and supports
